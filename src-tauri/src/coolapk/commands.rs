@@ -3146,6 +3146,9 @@ pub async fn open_url(app: tauri::AppHandle, url: String, mode: Option<String>) 
         .on_page_load(move |window, payload| {
             if !equipment_page || payload.event() != tauri::webview::PageLoadEvent::Finished { return; }
             if payload.url().scheme() != "https" || payload.url().host_str() != Some("m.coolapk.com") { return; }
+            // 官方页面把产品缩略图写成 http://image.coolapk.com/…，Android WebView 默认禁止混合内容，
+            // 缩略图会全部加载失败；同一张图 https 也提供，升级子资源协议即可恢复。
+            let _ = window.eval(equipment_https_upgrade_script());
             tauri::async_runtime::spawn(drop_equipment_host_only_cookies(window));
         })
         .title(title)
@@ -3183,6 +3186,51 @@ pub async fn open_url(app: tauri::AppHandle, url: String, mode: Option<String>) 
 fn equipment_window_error_script(message: &str) -> String {
     let message = serde_json::to_string(message).unwrap();
     format!("document.title = '装备页面打开失败'; const body = document.body || document.documentElement.appendChild(document.createElement('body')); body.style.cssText = 'font:16px system-ui;padding:48px;color:#333;background:#fff'; body.textContent = '装备页面打开失败：' + {message};")
+}
+
+/// 官方装备页把产品缩略图写成 `http://image.coolapk.com/…`：
+/// Android WebView 默认 `MIXED_CONTENT_NEVER_ALLOW`，https 页面里的 http 图片会直接加载失败
+/// （桌面 WebKit/Chrome 会自动升级，所以只有 Android 看到破图）。
+/// 同一张图 https 同样可访问，因此在窗口内把 http 子资源升级为 https，
+/// 并把仍然失败的图隐藏掉，避免新增产品时服务端没给 logo 留下破图占位。
+fn equipment_https_upgrade_script() -> &'static str {
+    r#"(function () {
+  if (window.__coolapkEquipmentImages) return;
+  window.__coolapkEquipmentImages = true;
+  var watch = function (img) {
+    if (!img || img.nodeName !== 'IMG' || img.dataset.coolapkWatch) return;
+    img.dataset.coolapkWatch = '1';
+    img.addEventListener('error', function () { img.style.visibility = 'hidden'; }, { once: true });
+  };
+  var upgrade = function (img) {
+    if (!img || img.nodeName !== 'IMG') return;
+    var raw = img.getAttribute('src') || '';
+    if (!raw) { img.style.visibility = 'hidden'; return; }
+    if (raw.indexOf('http://') === 0) {
+      watch(img);
+      img.setAttribute('src', 'https://' + raw.slice('http://'.length));
+    } else if (raw.indexOf('https://') === 0) {
+      watch(img);
+    }
+  };
+  var scan = function (root) {
+    if (!root || root.nodeType !== 1) return;
+    if (root.nodeName === 'IMG') upgrade(root);
+    var images = root.querySelectorAll ? root.querySelectorAll('img') : [];
+    for (var i = 0; i < images.length; i++) upgrade(images[i]);
+  };
+  var start = function () {
+    scan(document.body || document.documentElement);
+    new MutationObserver(function (records) {
+      for (var i = 0; i < records.length; i++) {
+        var added = records[i].addedNodes;
+        for (var j = 0; j < added.length; j++) scan(added[j]);
+      }
+    }).observe(document.documentElement, { childList: true, subtree: true });
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });
+  else start();
+})();"#
 }
 
 /// 装备页面 Cookie 的核对地址。
@@ -3364,6 +3412,16 @@ fn is_equipment_action_url(url: &reqwest::Url, method: &str) -> bool {
         && url.query_pairs().any(|(key, value)| key == "m" && value == method)
 }
 
+/// 产品 logo 统一升级为 https：官方页面把它直接写进 `<img src>`，而 Android WebView
+/// 默认禁止混合内容，http 图会被拦掉。非 http(s) 地址返回空串，避免页面里出现无效图片。
+fn equipment_product_logo(raw: &str) -> String {
+    let raw = raw.trim();
+    if let Some(rest) = raw.strip_prefix("http://") {
+        return format!("https://{rest}");
+    }
+    if raw.starts_with("https://") { raw.to_string() } else { String::new() }
+}
+
 fn equipment_product_callback(product: &Value) -> Result<String, String> {
     let number = |key: &str| product.get(key).and_then(|v| v.as_i64().or_else(|| v.as_str()?.parse().ok()));
     let second = number("second_category_id").unwrap_or(0);
@@ -3375,12 +3433,14 @@ fn equipment_product_callback(product: &Value) -> Result<String, String> {
     };
     let id = number("id").unwrap_or(0);
     let title = product.get("title").and_then(Value::as_str).unwrap_or("");
-    let logo = product.get("logo").and_then(Value::as_str).unwrap_or("");
+    // 官方页面同样把 logo 直接写进 <img src>，http 图标在 Android WebView 里会被混合内容策略拦掉，
+    // 这里统一升级到 https；非 http(s) 地址不传，页面里由 https 升级脚本隐藏空图。
+    let logo = equipment_product_logo(product.get("logo").and_then(Value::as_str).unwrap_or(""));
     if category <= 0 || id <= 0 || title.is_empty() {
         return Err("产品缺少装备分类或产品信息".to_string());
     }
     // JSON 编码每个参数，名称中的引号、换行等不能变成可执行脚本。
-    let args = [category.to_string(), id.to_string(), title.to_string(), logo.to_string()]
+    let args = [category.to_string(), id.to_string(), title.to_string(), logo]
         .iter().map(|value| serde_json::to_string(value).unwrap()).collect::<Vec<_>>().join(",");
     Ok(format!("if (typeof window.addProductOwner === 'function') {{ window.addProductOwner({args}); }} else {{ window.alert('装备编辑页面尚未就绪，请稍后重新添加'); }}"))
 }
@@ -3434,6 +3494,21 @@ mod equipment_bridge_tests {
             assert_eq!(cookie.expires(), None);
         }
         assert!(equipment_webview_cookies("").is_empty());
+    }
+
+    #[test]
+    fn equipment_thumbnail_never_stays_on_insecure_http() {
+        // 官方页面把 logo 直接写进 <img src>：http 图在 Android WebView（禁止混合内容）必然加载失败。
+        assert_eq!(equipment_product_logo("http://image.coolapk.com/product_logo/a.jpg"), "https://image.coolapk.com/product_logo/a.jpg");
+        assert_eq!(equipment_product_logo(" https://image.coolapk.com/b.png "), "https://image.coolapk.com/b.png");
+        assert_eq!(equipment_product_logo(""), "");
+        assert_eq!(equipment_product_logo("javascript:alert(1)"), "");
+        // 官方页面自身的缩略图同样是 http，需要页内脚本升级到 https 并把空图隐藏。
+        let script = equipment_https_upgrade_script();
+        assert!(script.contains("http://"));
+        assert!(script.contains("https://"));
+        assert!(script.contains("MutationObserver"));
+        assert!(script.contains("visibility"));
     }
 
     #[test]
