@@ -1,8 +1,12 @@
 use webview2_com::{GetCookiesCompletedHandler, Microsoft::Web::WebView2::Win32::ICoreWebView2_2};
 use windows::core::{HSTRING, Interface, PWSTR};
 
-/// Keep the original native cookie objects: cookie::Cookie::domain() strips the
-/// leading dot and cannot faithfully replace inherited WebView2 domain cookies.
+/// 把当前账号的 Cookie 写进装备窗口的原生存储。
+///
+/// 每个 Cookie 名只保留 `.coolapk.com` 域下的一条记录：酷安网页每次 GET 都会用
+/// `domain=.coolapk.com` 轮换 SESSID/uid/token，若再留一份 `m.coolapk.com` host-only 副本，
+/// 浏览器会把旧值排在 Cookie 头前面，服务端就会用过期会话校验 requestHash，
+/// 保存或移除装备返回「服务器错误，请求不合法！」。
 pub(crate) async fn write_equipment_cookies(
     window: &tauri::WebviewWindow,
     cookies: Vec<tauri::webview::Cookie<'static>>,
@@ -22,6 +26,7 @@ pub(crate) async fn write_equipment_cookies(
                     &GetCookiesCompletedHandler::create(Box::new(move |status, existing| {
                         let result = (|| -> windows::core::Result<()> {
                             status?;
+                            // 先清掉同名旧记录（含旧版本写下的 host-only 副本），保证名字唯一。
                             if let Some(existing) = existing {
                                 let mut count = 0;
                                 existing.Count(&mut count)?;
@@ -31,13 +36,8 @@ pub(crate) async fn write_equipment_cookies(
                                     old.Name(&mut name)?;
                                     let text = name.to_string();
                                     windows::Win32::System::Com::CoTaskMemFree(Some(name.0.cast()));
-                                    let name = text?;
-                                    if let Some(cookie) =
-                                        cookies.iter().find(|cookie| cookie.name() == name)
-                                    {
-                                        old.SetValue(&HSTRING::from(cookie.value()))?;
-                                        old.SetExpires(-1.0)?;
-                                        callback_manager.AddOrUpdateCookie(&old)?;
+                                    if cookies.iter().any(|cookie| cookie.name() == text?) {
+                                        callback_manager.DeleteCookie(&old)?;
                                     }
                                 }
                             }
@@ -45,7 +45,7 @@ pub(crate) async fn write_equipment_cookies(
                                 let native = callback_manager.CreateCookie(
                                     &HSTRING::from(cookie.name()),
                                     &HSTRING::from(cookie.value()),
-                                    &HSTRING::from("m.coolapk.com"),
+                                    &HSTRING::from(".coolapk.com"),
                                     &HSTRING::from("/"),
                                 )?;
                                 native.SetExpires(-1.0)?;
