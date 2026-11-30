@@ -19,6 +19,7 @@ import type { ShortcutBranchId } from './shortcuts';
  */
 export const REGISTERED_HOTKEY_IDS: ReadonlySet<ShortcutBranchId> = new Set([
   'closeTab',
+  'reopenTab',
   'tabCycle',
   'homeTabCycle',
   'navBack',
@@ -50,6 +51,7 @@ export const EXTERNAL_HOTKEY_IDS: ReadonlySet<ShortcutBranchId> = new Set([
  *  - Ctrl+1..9 快速切换常用页面
  *  - Ctrl+Shift+B 折叠或展开侧边栏
  *  - Ctrl+W 关闭当前标签页，Ctrl+Tab / Ctrl+Shift+Tab 循环切换标签页
+ *  - Ctrl+Shift+T 恢复最近关闭的标签页
  *  - Ctrl+PageUp / PageDown、⌘⇧[ / ⌘⇧] 切换上一个 / 下一个标签页
  *  - Alt+Left / Alt+Right 前进后退页面
  *  - H / L 循环切换首页栏目
@@ -70,6 +72,7 @@ const OVERLAY_ESCAPE_SELECTOR = '.dialog-wrapper, .image-viewer-backdrop, .login
 export function registerGlobalHotkeys() {
   const router = useRouter();
   const settingsStore = useSettingsStore();
+  let reopeningTab = false;
 
   function isTypingTarget(e: KeyboardEvent): boolean {
     const target = e.target as HTMLElement | null;
@@ -89,6 +92,18 @@ export function registerGlobalHotkeys() {
     const isAltArrow = e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight');
 
     if (isAltArrow && isTypingTarget(e)) return;
+
+    if (ctrl && e.shiftKey && !e.altKey && e.key.toLowerCase() === 't') {
+      e.preventDefault();
+      if (reopeningTab || e.repeat) return;
+      const route = usePageTabsStore().getRecentlyClosedRoute();
+      if (!route || router.currentRoute.value.fullPath === route) return;
+      // 让路由守卫先完成，避免连续按键对同一个页面发起多次离开确认。
+      reopeningTab = true;
+      triggerPageTabTransition();
+      void router.push(route).catch(() => { /* 路由异常由全局处理器记录。 */ }).finally(() => { reopeningTab = false; });
+      return;
+    }
 
     if (ctrl && e.key.toLowerCase() === 'w') {
       e.preventDefault();

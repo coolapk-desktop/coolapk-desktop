@@ -261,10 +261,45 @@ describe('页面标签状态', () => {
     expect(guard).toHaveBeenCalledOnce();
     expect(store.tabs.some((tab) => tab.id === 'settings')).toBe(true);
     expect(store.activeId).toBe('settings');
+    expect(store.getRecentlyClosedRoute()).toBeNull();
 
     guard.mockResolvedValueOnce(true);
     expect(await store.closeTab('settings')).toBe('/feed/100');
     expect(store.tabs.some((tab) => tab.id === 'settings')).toBe(false);
+    expect(store.getRecentlyClosedRoute()).toBe('/settings/network');
+  });
+
+  it('按关闭顺序逐个恢复完整地址，重新打开后用新的页面实例', async () => {
+    const store = usePageTabsStore();
+    const first = route('/feed/100', 'FeedDetail', { feedId: '100' });
+    const second = route('/feed/200', 'FeedDetail', { feedId: '200' }, { replyId: '10' });
+    store.syncRoute(first);
+    store.syncRoute(second);
+
+    // 关闭后台标签无需切路由，也应计入恢复记录。
+    expect(await store.closeTab('FeedDetail:100')).toBeNull();
+    expect(await store.closeTab('FeedDetail:200')).toBe('/');
+    expect(store.getRecentlyClosedRoute()).toBe('/feed/200?replyId=10');
+    store.syncRoute(second);
+    expect(store.activeId).toBe('FeedDetail:200');
+    expect(store.activeTab.generation).toBe(1);
+    expect(store.getRecentlyClosedRoute()).toBe('/feed/100');
+    store.syncRoute(first);
+    expect(store.getRecentlyClosedRoute()).toBeNull();
+  });
+
+  it('批量关闭记录可逐个恢复，重新打开收藏页会消除对应记录', async () => {
+    const store = usePageTabsStore();
+    store.syncRoute(route('/feed/100', 'FeedDetail', { feedId: '100' }));
+    store.toggleFavorite('FeedDetail:100');
+    const last = route('/feed/200', 'FeedDetail', { feedId: '200' });
+    store.syncRoute(last);
+
+    expect(await store.closeRightTabs('home')).toBe('/');
+    expect(store.getRecentlyClosedRoute()).toBe('/feed/200');
+    expect(store.openSaved('FeedDetail:100')).toBe('/feed/100');
+    store.syncRoute(last);
+    expect(store.getRecentlyClosedRoute()).toBeNull();
   });
 
   it('没有守卫时带守卫的关闭入口与直接关闭行为一致', async () => {

@@ -23,6 +23,7 @@ export interface SavedPageTab {
 }
 
 const STORAGE_KEY = 'coolapk_page_tabs_v1';
+const MAX_RECENTLY_CLOSED_TABS = 50;
 const homeTab: PageTab = { id: 'home', route: '/', title: '首页', icon: 'fas fa-house', closable: false, generation: 0, pinned: true, favorite: false };
 
 function loadSavedPages(): SavedPageTab[] {
@@ -56,6 +57,8 @@ export const usePageTabsStore = defineStore('pageTabs', () => {
   const activeId = ref('home');
   const generations = ref<Record<string, number>>({});
   const activationHistory = ref<string[]>(['home']);
+  // 关闭记录仅在本次会话内保留，完整地址包含关闭时的筛选条件和定位参数。
+  const recentlyClosedTabs: Array<Pick<PageTab, 'id' | 'route'>> = [];
   // 关闭页签守卫按标签 id 注册，页面卸载时自行注销；没有守卫时关闭行为完全不变。
   const closeGuards = new Map<string, TabCloseGuard>();
 
@@ -73,6 +76,21 @@ export const usePageTabsStore = defineStore('pageTabs', () => {
 
   function rememberActivation(id: string) {
     activationHistory.value = [...activationHistory.value.filter((item) => item !== id), id];
+  }
+
+  function forgetClosedTab(id: string) {
+    const index = recentlyClosedTabs.findIndex((tab) => tab.id === id);
+    if (index >= 0) recentlyClosedTabs.splice(index, 1);
+  }
+
+  function recordTabClosure(tab: PageTab) {
+    generations.value[tab.id] = (generations.value[tab.id] || tab.generation) + 1;
+    recentlyClosedTabs.push({ id: tab.id, route: tab.route });
+    if (recentlyClosedTabs.length > MAX_RECENTLY_CLOSED_TABS) recentlyClosedTabs.shift();
+  }
+
+  function getRecentlyClosedRoute(): string | null {
+    return recentlyClosedTabs[recentlyClosedTabs.length - 1]?.route ?? null;
   }
 
   function syncSavedFromTab(tab: PageTab) {
@@ -99,6 +117,8 @@ export const usePageTabsStore = defineStore('pageTabs', () => {
       if (saved) syncSavedFromTab(existing);
     } else {
       tabs.value.push({ ...descriptor, title: saved?.title || descriptor.title, icon: saved?.icon || descriptor.icon, closable: descriptor.closable && !saved?.pinned, generation: generations.value[descriptor.id] || 0, pinned: Boolean(saved?.pinned), favorite: Boolean(saved?.favorite) });
+      // 路由确认进入后才移除记录，取消离开当前页时仍可重试恢复。
+      forgetClosedTab(descriptor.id);
     }
     activeId.value = descriptor.id;
     rememberActivation(descriptor.id);
@@ -118,6 +138,7 @@ export const usePageTabsStore = defineStore('pageTabs', () => {
     const saved = savedPages.value.find((page) => page.id === id);
     if (!saved) return null;
     tabs.value.push({ ...saved, closable: !saved.pinned, generation: generations.value[id] || 0 });
+    forgetClosedTab(id);
     return activate(id);
   }
 
@@ -125,7 +146,7 @@ export const usePageTabsStore = defineStore('pageTabs', () => {
     const index = tabs.value.findIndex((tab) => tab.id === id);
     if (index < 0 || !tabs.value[index].closable) return null;
     const wasActive = activeId.value === id;
-    generations.value[id] = (generations.value[id] || tabs.value[index].generation) + 1;
+    recordTabClosure(tabs.value[index]);
     tabs.value.splice(index, 1);
     activationHistory.value = activationHistory.value.filter((item) => item !== id);
     if (!wasActive) return null;
@@ -140,7 +161,7 @@ export const usePageTabsStore = defineStore('pageTabs', () => {
   function closeOthers(id: string): string | null {
     const target = tabs.value.find((tab) => tab.id === id);
     if (!target) return null;
-    tabs.value.filter((tab) => tab.closable && tab.id !== id).forEach((tab) => { generations.value[tab.id] = (generations.value[tab.id] || tab.generation) + 1; });
+    tabs.value.filter((tab) => tab.closable && tab.id !== id).forEach(recordTabClosure);
     tabs.value = tabs.value.filter((tab) => !tab.closable || tab.id === id);
     activationHistory.value = activationHistory.value.filter((item) => tabs.value.some((tab) => tab.id === item));
     activeId.value = id;
@@ -152,7 +173,7 @@ export const usePageTabsStore = defineStore('pageTabs', () => {
     const index = tabs.value.findIndex((tab) => tab.id === id);
     if (index < 0) return null;
     const removed = tabs.value.slice(index + 1).filter((tab) => tab.closable);
-    removed.forEach((tab) => { generations.value[tab.id] = (generations.value[tab.id] || tab.generation) + 1; });
+    removed.forEach(recordTabClosure);
     const removedIds = new Set(removed.map((tab) => tab.id));
     tabs.value = tabs.value.filter((tab, tabIndex) => tabIndex <= index || !tab.closable);
     activationHistory.value = activationHistory.value.filter((item) => !removedIds.has(item));
@@ -284,5 +305,5 @@ export const usePageTabsStore = defineStore('pageTabs', () => {
     return tabs.value.find((tab) => tab.id === id)?.generation || generations.value[id] || 0;
   }
 
-  return { tabs, activeId, activeTab, favoritePages, syncRoute, activate, openSaved, close, closeOthers, closeRight, closeTab, closeOtherTabs, closeRightTabs, registerTabCloseGuard, unregisterTabCloseGuard, cycle, move, toggleFavorite, removeFavorite, togglePin, updateTitle, getGeneration };
+  return { tabs, activeId, activeTab, favoritePages, syncRoute, activate, openSaved, close, closeOthers, closeRight, closeTab, closeOtherTabs, closeRightTabs, getRecentlyClosedRoute, registerTabCloseGuard, unregisterTabCloseGuard, cycle, move, toggleFavorite, removeFavorite, togglePin, updateTitle, getGeneration };
 });

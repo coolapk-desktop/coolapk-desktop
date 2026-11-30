@@ -1,16 +1,18 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { flushPromises } from '@vue/test-utils';
 import { registerGlobalHotkeys, REGISTERED_HOTKEY_IDS, EXTERNAL_HOTKEY_IDS } from '../hotkeys';
 import { SHORTCUT_BRANCH_IDS, SHORTCUT_DEFINITIONS } from '../shortcuts';
 import * as commentTracker from '../activeCommentTracker';
 import { HOME_TAB_CYCLE_EVENT, HOME_TAB_REFRESH_EVENT } from '../homeTab';
 import { consumePageTabTransition, resetPageTabTransition } from '../routeTransition';
 
-const { push, replace, back, cycle, closeTab, historyState, currentRoute } = vi.hoisted(() => ({
+const { push, replace, back, cycle, closeTab, getRecentlyClosedRoute, historyState, currentRoute } = vi.hoisted(() => ({
   push: vi.fn(),
   replace: vi.fn(),
   back: vi.fn(),
   cycle: vi.fn(),
   closeTab: vi.fn(),
+  getRecentlyClosedRoute: vi.fn(),
   historyState: { state: { back: null as string | null, forward: null as string | null } },
   currentRoute: { path: '/' },
 }));
@@ -33,6 +35,7 @@ vi.mock('../../stores/pageTabs', () => ({
     cycle,
     // Ctrl+W 走带守卫的异步关闭入口。
     closeTab,
+    getRecentlyClosedRoute,
   }),
 }));
 
@@ -111,6 +114,8 @@ describe('registerGlobalHotkeys', () => {
     historyState.state.back = null;
     // `vi.clearAllMocks` 会清掉实现，这里每个用例重新给出关闭结果。
     closeTab.mockResolvedValue('/feed/123');
+    getRecentlyClosedRoute.mockReturnValue(null);
+    push.mockResolvedValue(undefined);
     currentRoute.path = '/';
     cycle.mockReturnValue('/feed/123');
     commentTracker.resetActiveComments();
@@ -227,6 +232,35 @@ describe('registerGlobalHotkeys', () => {
     await Promise.resolve();
     expect(replace).not.toHaveBeenCalled();
     expect(consumePageTabTransition()).toBe(false);
+  });
+
+  it.each([{ ctrlKey: true }, { metaKey: true }])('恢复标签快捷键 %j 使用 push 打开完整地址', (modifier) => {
+    const closedRoute = '/feed/123?replyId=10';
+    getRecentlyClosedRoute.mockReturnValue(closedRoute);
+    const event = new KeyboardEvent('keydown', { key: 'T', shiftKey: true, ...modifier, cancelable: true });
+    window.dispatchEvent(event);
+    expect(push).toHaveBeenCalledExactlyOnceWith(closedRoute);
+    expect(replace).not.toHaveBeenCalled();
+    expect(consumePageTabTransition()).toBe(true);
+    expect(event.defaultPrevented).toBe(true);
+  });
+
+  it('无关闭记录时不导航，导航进行中只处理一次，结束后可以再次恢复', async () => {
+    const press = (repeat = false) => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'T', ctrlKey: true, shiftKey: true, repeat, cancelable: true }));
+    press();
+    expect(push).not.toHaveBeenCalled();
+
+    getRecentlyClosedRoute.mockReturnValue('/feed/123');
+    press(true);
+    expect(push).not.toHaveBeenCalled();
+    press();
+    press();
+    expect(push).toHaveBeenCalledExactlyOnceWith('/feed/123');
+
+    await flushPromises();
+    getRecentlyClosedRoute.mockReturnValue('/feed/456');
+    press();
+    expect(push).toHaveBeenNthCalledWith(2, '/feed/456');
   });
 
   it('Alt+← 有应用内上一页时后退', () => {

@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { invoke } from '@tauri-apps/api/core';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import { APP_VERSION } from '../../../constants/version';
+import { SHORTCUT_DEFINITIONS } from '../../../utils/shortcuts';
 
 const mocks = vi.hoisted(() => ({
   getCacheInfo: vi.fn().mockResolvedValue({ bytes: 52.8 * 1024 * 1024, imageBytes: 48.4 * 1024 * 1024, webviewBytes: 0, updateBytes: 4.4 * 1024 * 1024, path: 'C:\\Cache' }),
@@ -678,7 +679,7 @@ describe('设置页面交互', () => {
 
   it('快捷键页展示全部快捷键并可设置私信回车行为', async () => {
     const { wrapper, settings } = mountPage(ShortcutSettingsPage);
-    expect(wrapper.findAll('.setting-row')).toHaveLength(20);
+    expect(wrapper.findAll('kbd').map((key) => key.text())).toEqual(SHORTCUT_DEFINITIONS.map(({ key }) => key));
     expect(wrapper.text()).toContain('上一个 / 下一个首页栏目');
     expect(wrapper.text()).toContain('H / L');
     expect(wrapper.text()).toContain('下一个标签页');
@@ -686,6 +687,8 @@ describe('设置页面交互', () => {
     expect(wrapper.text()).toContain('Ctrl+Shift+Tab');
     expect(wrapper.text()).toContain('Ctrl+PageUp / Ctrl+PageDown');
     expect(wrapper.text()).toContain('关闭当前标签页');
+    expect(wrapper.text()).toContain('恢复最近关闭的标签页');
+    expect(wrapper.text()).toContain('Ctrl+Shift+T');
     expect(wrapper.text()).toContain('Ctrl+K');
     expect(wrapper.text()).toContain('Esc');
     expect(wrapper.text()).toContain('C');
