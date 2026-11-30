@@ -1,6 +1,8 @@
 use webview2_com::{GetCookiesCompletedHandler, Microsoft::Web::WebView2::Win32::ICoreWebView2_2};
 use windows::core::{HSTRING, Interface, PWSTR};
 
+use super::commands::EQUIPMENT_SERVER_COOKIE_ATTR;
+
 /// 把当前账号的 Cookie 写进装备窗口的原生存储。
 ///
 /// 每个 Cookie 名只保留 `.coolapk.com` 域下的一条记录：酷安网页每次 GET 都会用
@@ -36,7 +38,8 @@ pub(crate) async fn write_equipment_cookies(
                                     old.Name(&mut name)?;
                                     let text = name.to_string();
                                     windows::Win32::System::Com::CoTaskMemFree(Some(name.0.cast()));
-                                    if cookies.iter().any(|cookie| cookie.name() == text?) {
+                                    let name = text?;
+                                    if cookies.iter().any(|cookie| cookie.name() == name) {
                                         callback_manager.DeleteCookie(&old)?;
                                     }
                                 }
@@ -45,7 +48,7 @@ pub(crate) async fn write_equipment_cookies(
                                 let native = callback_manager.CreateCookie(
                                     &HSTRING::from(cookie.name()),
                                     &HSTRING::from(cookie.value()),
-                                    &HSTRING::from(".coolapk.com"),
+                                    &HSTRING::from(EQUIPMENT_SERVER_COOKIE_ATTR),
                                     &HSTRING::from("/"),
                                 )?;
                                 native.SetExpires(-1.0)?;

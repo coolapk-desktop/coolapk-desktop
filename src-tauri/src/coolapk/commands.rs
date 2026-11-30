@@ -1465,7 +1465,8 @@ const EQUIPMENT_COOKIE_URL: &str = "https://m.coolapk.com/mp/do";
 /// 窗口打开时网页还没有任何会话，首次 GET 只能靠这份 host-only 登录身份。
 const EQUIPMENT_HOST_ONLY_DOMAIN: &str = "m.coolapk.com";
 /// 酷安网页自己下发的域 Cookie（写入时带前导点，Android/Windows 走这条）。
-const EQUIPMENT_SERVER_COOKIE_ATTR: &str = ".coolapk.com";
+#[cfg(any(windows, target_os = "android"))]
+pub(super) const EQUIPMENT_SERVER_COOKIE_ATTR: &str = ".coolapk.com";
 /// 同上，cookie crate 读回时会去掉前导点的形式。Linux/macOS 既不能替换也不能删除这类记录，
 /// 只能由网页与服务端维护；注入的 host-only 副本必须在页面拿到它之后清掉
 /// （见 `equipment_host_only_cleanup`）。
@@ -1675,6 +1676,15 @@ fn equipment_product_callback(product: &Value) -> Result<String, String> {
 mod equipment_bridge_tests {
     use super::*;
 
+    // 模拟各平台从 WebView 读回的 Cookie，写入前的 Cookie 仍由通用解析函数构造。
+    fn equipment_stored_cookies(header: &str) -> Vec<tauri::webview::Cookie<'static>> {
+        let mut cookies = equipment_webview_cookies(header);
+        for cookie in &mut cookies {
+            cookie.set_domain(equipment_managed_cookie_domain());
+        }
+        cookies
+    }
+
     #[test]
     fn equipment_window_errors_are_rendered_as_text() {
         let message = "错误\"内容\\\n<script>alert(1)</script>";
@@ -1687,17 +1697,17 @@ mod equipment_bridge_tests {
     #[test]
     fn equipment_cookie_verification_rejects_stale_duplicate_identity() {
         let expected = equipment_webview_cookies("SESSID=current; uid=123");
-        assert_eq!(equipment_cookie_identity_conflict(&expected, &expected), None);
+        let mut stored = equipment_stored_cookies("SESSID=current; uid=123");
+        assert_eq!(equipment_cookie_identity_conflict(&expected, &stored), None);
         assert_eq!(equipment_cookie_identity_conflict(&expected, &[]), Some("SESSID"));
-        let mut stale = expected.clone();
-        stale.extend(equipment_webview_cookies("uid=other-account"));
-        assert_eq!(equipment_cookie_identity_conflict(&expected, &stale), Some("uid"));
+        stored.extend(equipment_stored_cookies("uid=other-account"));
+        assert_eq!(equipment_cookie_identity_conflict(&expected, &stored), Some("uid"));
     }
 
     #[test]
     fn equipment_cookie_verification_ignores_browser_managed_cookie_differences() {
         let expected = equipment_webview_cookies("SESSID=current; uid=123; token=auth; ntes_utid=old-tracker; forward=old-page; displayVersion=old-version; username=encoded-name");
-        let mut stored = equipment_webview_cookies("SESSID=current; uid=123; token=auth; ntes_utid=new-tracker; username=decoded-name");
+        let mut stored = equipment_stored_cookies("SESSID=current; uid=123; token=auth; ntes_utid=new-tracker; username=decoded-name");
         assert_eq!(equipment_cookie_identity_conflict(&expected, &stored), None);
         stored.iter_mut().find(|cookie| cookie.name() == "SESSID").unwrap().set_value("old-session");
         assert_eq!(equipment_cookie_identity_conflict(&expected, &stored), Some("SESSID"));
@@ -1740,14 +1750,11 @@ mod equipment_bridge_tests {
     #[test]
     fn equipment_cookie_conflict_names_the_duplicated_identity() {
         let expected = equipment_webview_cookies("SESSID=current; uid=123; token=auth");
-        let mut stored = expected.clone();
-        // 服务端轮换后新增的会话 + 旧 host-only 副本共存：必须报冲突，而不是当作已同步成功。
-        let mut rotated = expected[0].clone();
-        rotated.set_value("rotated");
-        stored.push(rotated);
+        let mut stored = equipment_stored_cookies("SESSID=current; uid=123; token=auth");
+        assert_eq!(equipment_cookie_identity_conflict(&expected, &stored), None);
+        // 同一受管域内读到两个不同的会话值时，指出冲突的 Cookie 名。
+        stored.extend(equipment_stored_cookies("SESSID=rotated"));
         assert_eq!(equipment_cookie_identity_conflict(&expected, &stored), Some("SESSID"));
-        // 只有一条且值相同才算同步成功（浏览器自管的非身份 Cookie 不参与核对）。
-        assert_eq!(equipment_cookie_identity_conflict(&expected, &expected), None);
     }
 
     #[test]
