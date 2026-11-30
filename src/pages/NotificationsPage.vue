@@ -1000,7 +1000,7 @@ async function handleNotifyClick(e: Event, item: any) {
     const targetRoute = await resolveNotificationTarget(notification);
     if (targetRoute) return didNavigate(await router.push(targetRoute));
     if (getNotificationProductName(notification)) return false;
-    const result = await handleAnchorClick(e);
+    const result = await handleAnchorClick(router, e);
     return typeof result === 'boolean' ? result : didNavigate(result);
   }, href);
 }

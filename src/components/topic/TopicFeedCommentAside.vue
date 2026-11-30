@@ -67,8 +67,11 @@
         <FeedCommentSection
           aside-layout
           :feed-id="feed.id"
+          :pinned-comments="feed.topReplyRows || []"
+          @pinned-comments-change="feed.topReplyRows = $event"
           :default-sort-mode="commentsSortMode"
           :feed-uid="authorUid"
+          :reply-control="feed.replyControl ?? feed.disallow_reply ?? feed.disallowReply"
           :feed-username="authorName"
           :total-comment-count="commentCount"
           :comments="comments"

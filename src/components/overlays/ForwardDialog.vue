@@ -1,5 +1,5 @@
 <template>
-  <AppDialog :is-open="show" title="转发动态" :width="600" @close="close">
+  <AppDialog :is-open="show" title="转发动态" :width="600" :close-on-backdrop="!submitting" @close="close">
     <div class="forward-container">
       <div class="source-feed-box">
         <AppAvatar :src="sourceAvatar" size="sm" />
@@ -14,7 +14,8 @@
         v-model="message"
         placeholder="说说你的看法..."
         rows="4"
-        maxlength="1000"
+        :maxlength="messageLimit"
+        :disabled="submitting"
         class="forward-textarea custom-scrollbar"
       ></textarea>
 
@@ -41,11 +42,11 @@
 
       <div class="forward-toolbar">
         <div class="toolbar-tools">
-          <button class="tool-btn" title="添加图片" @click="triggerImageUpload">
+          <button class="tool-btn" title="添加图片" :disabled="submitting" @click="triggerImageUpload">
             <i class="fas fa-image"></i> 图片
           </button>
         </div>
-        <span class="word-count">{{ message.length }} / 1000</span>
+        <span class="word-count">{{ message.length }} / {{ messageLimit }}</span>
       </div>
 
       <div v-if="errorMessage" class="error-tip">
@@ -54,7 +55,7 @@
     </div>
 
     <template #footer>
-      <AppButton variant="ghost" @click="close">取消</AppButton>
+      <AppButton variant="ghost" :disabled="submitting" @click="close">取消</AppButton>
       <AppButton variant="primary" :disabled="submitting" :loading="submitting" @click="handleSubmit">
         转发
       </AppButton>
@@ -72,10 +73,12 @@ import AppButton from '../common/AppButton.vue';
 import AppAvatar from '../common/AppAvatar.vue';
 import { showToast } from '../../utils/toast';
 import { isCoarsePointer } from '../../utils/platform';
+import { extractCaptchaParamsFromError, verifyWithCaptcha } from '../../utils/neteaseCaptcha';
 
 const props = defineProps<{
   feed: any;
   show: boolean;
+  replyLink?: string;
 }>();
 
 const emit = defineEmits<{
@@ -85,6 +88,7 @@ const emit = defineEmits<{
 
 const authStore = useAuthStore();
 const MAX_IMAGES = 9;
+const messageLimit = computed(() => props.replyLink ? 1000 - props.replyLink.length - 2 : 1000);
 const message = ref('');
 const images = ref<{ file: File; preview: string }[]>([]);
 const uploadingImages = ref(false);
@@ -95,13 +99,13 @@ const messageInput = ref<HTMLTextAreaElement | null>(null);
 const imageInputRef = ref<HTMLInputElement | null>(null);
 
 const sourceAvatar = computed(
-  () => props.feed?.userAvatar || props.feed?.userInfo?.userAvatar || ''
+  () => props.feed?.userAvatar || props.feed?.fromUserAvatar || props.feed?.userInfo?.userAvatar || ''
 );
 const sourceUsername = computed(
-  () => props.feed?.username || props.feed?.userInfo?.username || '酷友'
+  () => props.feed?.username || props.feed?.fromUserName || props.feed?.userInfo?.username || '酷友'
 );
 const sourceMessage = computed(() => {
-  const raw = props.feed?.message || props.feed?.message_raw_output || props.feed?.title || '';
+  const raw = props.feed?.message || props.feed?.message_raw_output || props.feed?.replyRowsText || props.feed?.title || '';
   const text = htmlToPlainText(String(raw)).trim();
   if (!text) return '（无文字内容）';
   return text.length > 200 ? `${text.slice(0, 200)}...` : text;
@@ -118,11 +122,12 @@ watch(
       // 手机上自动抢焦点会立刻顶起软键盘，把被转发的原帖盖住，交给用户自己点输入框。
       if (!isCoarsePointer()) nextTick(() => messageInput.value?.focus());
     }
-  }
+  },
+  { immediate: true }
 );
 
 function close() {
-  emit('update:show', false);
+  if (!submitting.value) emit('update:show', false);
 }
 
 function triggerImageUpload() {
@@ -177,6 +182,15 @@ async function handleSubmit() {
     errorMessage.value = '请先登录后再转发动态';
     return;
   }
+  const sourceId = String(props.feed?.id ?? '');
+  const replyLink = props.replyLink;
+  const text = message.value.trim();
+  const account = authStore.user?.uid;
+  function assertCurrentForward() {
+    if (!props.show || String(props.feed?.id ?? '') !== sourceId || props.replyLink !== replyLink) throw new Error('转发内容已切换，请重新打开弹窗');
+    if (!authStore.isLoggedIn || authStore.user?.uid !== account) throw new Error('账号已切换，已停止转发');
+  }
+
   submitting.value = true;
   uploadingImages.value = images.value.length > 0;
   uploadedCount.value = 0;
@@ -188,21 +202,35 @@ async function handleSubmit() {
       for (const img of images.value) {
         const bytes = new Uint8Array(await img.file.arrayBuffer());
         const contentType = img.file.type || 'image/jpeg';
+        assertCurrentForward();
         const res = await CoolapkTauriAPI.uploadImage(bytes, img.file.name, contentType, 'feed');
         urls.push(resolveUploadedUrl(res?.data));
         uploadedCount.value += 1;
       }
       pic = urls.join(',');
     }
-    const res = await CoolapkTauriAPI.createForward(
-      String(props.feed?.id),
-      message.value.trim(),
-      pic || undefined
-    );
+    assertCurrentForward();
+    let res;
+    if (replyLink) {
+      // 酷安转发回复以普通动态附带原楼层链接，回复 ID 不作为整帖转发的原动态 ID。
+      const body = text ? `${text}\n\n${replyLink}` : replyLink;
+      try {
+        res = await CoolapkTauriAPI.createFeed(body, pic || undefined);
+      } catch (error) {
+        const captcha = extractCaptchaParamsFromError(error);
+        if (!captcha) throw error;
+        const token = await verifyWithCaptcha(captcha.captchaId);
+        assertCurrentForward();
+        res = await CoolapkTauriAPI.createFeed(body, pic || undefined, token);
+      }
+    } else {
+      res = await CoolapkTauriAPI.createForward(sourceId, text, pic || undefined);
+    }
+    assertCurrentForward();
     if (res && res.code === 200) {
       showToast('转发成功！');
       emit('success');
-      close();
+      emit('update:show', false);
     } else {
       errorMessage.value = res?.message || '转发动态失败';
     }

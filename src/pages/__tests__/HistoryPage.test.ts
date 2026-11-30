@@ -8,6 +8,9 @@ const mocks = vi.hoisted(() => ({
   getHitHistory: vi.fn(),
   getPublicFeedDetail: vi.fn(),
   getRecentHistory: vi.fn(),
+  deleteViewHistory: vi.fn(),
+  clearViewHistory: vi.fn(),
+  confirm: vi.fn(),
 }));
 
 vi.mock('vue-router', () => ({
@@ -18,11 +21,15 @@ vi.mock('../../router', () => ({
   router: mocks.router,
 }));
 
+vi.mock('../../utils/confirm', () => ({ requestConfirmation: mocks.confirm }));
+
 vi.mock('../../api/coolapk', () => ({
   CoolapkTauriAPI: {
     getHitHistory: mocks.getHitHistory,
     getPublicFeedDetail: mocks.getPublicFeedDetail,
     getRecentHistory: mocks.getRecentHistory,
+    deleteViewHistory: mocks.deleteViewHistory,
+    clearViewHistory: mocks.clearViewHistory,
     openUrl: mocks.openUrl,
   },
 }));
@@ -77,6 +84,36 @@ describe('HistoryPage 点击行为', () => {
     vi.clearAllMocks();
     mocks.getHitHistory.mockReset();
     mocks.getPublicFeedDetail.mockReset().mockResolvedValue({ data: null });
+  });
+
+  it('删除使用云端历史记录 ID，写成功后拒绝迟到的翻页结果', async () => {
+    mocks.confirm.mockResolvedValue(true);
+    mocks.deleteViewHistory.mockResolvedValue({ code: 200 });
+    const { wrapper } = await mountPage();
+    let resolvePage!: (value: unknown) => void;
+    mocks.getHitHistory.mockImplementationOnce(() => new Promise(resolve => { resolvePage = resolve; }));
+    try {
+      await wrapper.get('.pagination-footer button').trigger('click');
+      await wrapper.get('button[aria-label="删除这条浏览记录"]').trigger('click');
+      await flushPromises();
+      expect(mocks.deleteViewHistory).toHaveBeenCalledExactlyOnceWith('feed:72727311');
+      expect(mocks.router.push).not.toHaveBeenCalled();
+      resolvePage({ code: 200, data: [feedItem] });
+      await flushPromises();
+      expect(wrapper.find('.feed-history-card').exists()).toBe(false);
+    } finally { wrapper.unmount(); }
+  });
+
+  it('没有帖子记录时仍可清空该账号其他类型的浏览历史', async () => {
+    mocks.confirm.mockResolvedValue(true);
+    mocks.clearViewHistory.mockResolvedValue({ code: 200 });
+    const { wrapper } = await mountPage([userItem]);
+    try {
+      await wrapper.get('.section-title-row button').trigger('click');
+      await flushPromises();
+      expect(mocks.clearViewHistory).toHaveBeenCalledTimes(1);
+      expect(wrapper.find('.section-title-row button').exists()).toBe(false);
+    } finally { wrapper.unmount(); }
   });
 
   it('有标题文章使用详情正文和首图，不重复显示历史中的标题摘要', async () => {

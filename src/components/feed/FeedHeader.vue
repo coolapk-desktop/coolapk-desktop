@@ -78,15 +78,17 @@
           variant="subtle"
           tooltip="更多选项"
           aria-label="更多选项"
-          @click.stop="emit('more')"
+          @click.stop="handleMore"
         />
       </slot>
+      <AppIconButton v-if="$slots.actions && canManageThisFeed" icon="fas fa-ellipsis-h" size="sm" variant="subtle" tooltip="管理动态" aria-label="管理动态" @click.stop="handleMore" />
     </div>
+    <FeedManagementDialog v-if="manageMenuOpen && managedFeed && canManageThisFeed" :feed="managedFeed" mode="menu" @close="manageMenuOpen = false" />
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useDeviceModelNames } from '../../utils/deviceModelNames';
 import { useRouter } from 'vue-router';
 import { useSettingsStore } from '../../stores/settings';
@@ -97,6 +99,8 @@ import AppIconButton from '../common/AppIconButton.vue';
 import UserHoverCard from '../user/UserHoverCard.vue';
 import { reactiveUserProfileMap, getCachedUserProfileSync } from '../../utils/userProfilePreloader';
 import { normalizeUserUid } from '../../utils/userRoute';
+import type { FeedItem } from '../../types/feed';
+import FeedManagementDialog from './FeedManagementDialog.vue';
 
 const props = withDefaults(defineProps<{
   uid?: string | number;
@@ -122,6 +126,7 @@ const props = withDefaults(defineProps<{
   showEditStatus?: boolean;
   editHistoryAvailable?: boolean;
   selfOnly?: boolean;
+  managedFeed?: FeedItem;
 }>(), {
   showDeviceInfo: true,
   showEditStatus: true,
@@ -148,6 +153,14 @@ const emit = defineEmits<{
 }>();
 
 const currentUid = computed(() => normalizeUserUid(props.uid));
+const canManageThisFeed = computed(() => Boolean(props.managedFeed && currentUid.value && authStore.isLoggedIn && currentUid.value === String(authStore.user?.uid)));
+const manageMenuOpen = ref(false);
+watch([() => props.managedFeed?.id, canManageThisFeed], () => { manageMenuOpen.value = false; });
+
+function handleMore() {
+  if (canManageThisFeed.value) manageMenuOpen.value = true;
+  else emit('more');
+}
 const preloadedProfile = computed(() => {
   if (!currentUid.value) return null;
   return reactiveUserProfileMap[currentUid.value] || getCachedUserProfileSync(currentUid.value);

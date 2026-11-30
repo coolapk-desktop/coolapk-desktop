@@ -1218,6 +1218,14 @@ export class CoolapkTauriAPI {
     return await invokeNative('get_hit_history', args);
   }
 
+  static async deleteViewHistory(historyId: string) {
+    return await invokeNative('delete_view_history', { historyId });
+  }
+
+  static async clearViewHistory() {
+    return await invokeNative('clear_view_history');
+  }
+
   static async getRecentHistory(page: number = 1, firstItem?: string, lastItem?: string) {
     const args: Record<string, unknown> = { page };
     if (firstItem) args.firstItem = firstItem;
@@ -1325,6 +1333,28 @@ export class CoolapkTauriAPI {
     // 动态已删除，旧的全文缓存不可再复用。
     invalidateFeedFullText(feedId);
     return result;
+  }
+
+  static async setFeedVisibility(feedId: string, privateOnly: boolean) {
+    const response = await invokeNative('set_feed_visibility', { feedId, private: privateOnly });
+    invalidateFeedFullText(feedId);
+    return response;
+  }
+
+  static async setFeedReplyControl(feedId: string, value: number) {
+    return await invokeNative('set_feed_reply_control', { feedId, value });
+  }
+
+  static async setFeedReplyTop(feedId: string, replyId: string, top: boolean) {
+    const response = await invokeNative('set_feed_reply_top', { feedId, replyId, top });
+    invalidateFeedStatisticsReplies(feedId);
+    return response;
+  }
+
+  static async setFeedReplyHidden(feedId: string, replyId: string, hidden: boolean) {
+    const response = await invokeNative('set_feed_reply_hidden', { replyId, hidden });
+    invalidateFeedStatisticsReplies(feedId);
+    return response;
   }
 
   static async deleteReply(replyId: string) {

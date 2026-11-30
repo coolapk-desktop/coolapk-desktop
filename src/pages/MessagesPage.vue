@@ -159,7 +159,7 @@
                     <div v-if="getPicUrl(msg)" class="msg-pic-container" :data-context-image-url="getPicUrl(msg)" @click.stop="openMessageImage(msg, $event)">
                       <AppImage :src="getPicUrl(msg)" fit="contain" image-class="msg-img" />
                     </div>
-                    <div v-if="getMessageText(msg)" class="msg-text" v-html="renderMessageContent(msg)" @click="handleAnchorClick"></div>
+                    <div v-if="getMessageText(msg)" class="msg-text" v-html="renderMessageContent(msg)" @click="handleAnchorClick(router, $event)"></div>
                   </div>
                 </div>
                 <div class="msg-time">{{ formatMessageTime(getDateline(msg)) }}</div>

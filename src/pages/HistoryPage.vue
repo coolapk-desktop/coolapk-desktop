@@ -14,6 +14,7 @@
       <main class="history-main-timeline">
         <div class="section-title-row">
           <h2>帖子浏览历史</h2>
+          <AppButton v-if="hasViewHistory" size="sm" variant="ghost" :disabled="Boolean(historyMutation) || loading" @click="manageHistory()">清空浏览历史</AppButton>
         </div>
 
         <div v-if="loading && filteredMainTimelineItems.length === 0" class="loading-wrapper">
@@ -44,7 +45,7 @@
             <div class="feed-posts-list">
               <div
                 v-for="item in group.items"
-                :key="item.id"
+                :key="historyRowKey(item)"
                 class="feed-history-card history-item"
                 @click="openItem(item)"
               >
@@ -85,9 +86,7 @@
                     <AppImage :src="itemCoverPic(item)" class="card-thumb-img" fit="cover" />
                   </div>
 
-                  <div class="card-arrow-wrap">
-                    <i class="fas fa-chevron-right arrow-icon"></i>
-                  </div>
+                  <AppButton v-if="item.id" class="history-remove" size="sm" variant="ghost" icon="fas fa-trash-can" aria-label="删除这条浏览记录" title="删除这条浏览记录" :disabled="Boolean(historyMutation)" @click.stop="manageHistory(String(item.id))" />
                 </div>
               </div>
             </div>
@@ -112,7 +111,7 @@
 <script setup lang="ts">
 import DemoLoginState from '../components/common/DemoLoginState.vue';
 import { vPullRefresh } from '../directives/pullRefresh';
-import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
+import { ref, computed, watch, onUnmounted } from 'vue';
 import { useRouter } from 'vue-router';
 import AppButton from '../components/common/AppButton.vue';
 import LoadingState from '../components/common/LoadingState.vue';
@@ -127,6 +126,9 @@ import { useAppStore } from '../stores/app';
 import { htmlToPlainText } from '../utils/htmlText';
 import { handleAnchorClick } from '../utils/anchorClick';
 import { openFeedDetail } from '../utils/feedNavigation';
+import { requestConfirmation } from '../utils/confirm';
+import { getErrorMessage } from '../utils/errors';
+import { showToast } from '../utils/toast';
 
 const router = useRouter();
 const authStore = useAuthStore();
@@ -138,6 +140,9 @@ const feeds = ref<any[]>([]);
 const page = ref(1);
 const error = ref('');
 const paginationError = ref('');
+const historyMutation = ref<symbol | null>(null);
+let historyRequest = 0;
+const hasViewHistory = ref(false);
 const historyPageCursor = ref<{ firstItem?: string; lastItem?: string }>({});
 const feedDetails = ref<Record<string, any>>({});
 let metadataGeneration = 0;
@@ -500,13 +505,62 @@ function handleDescClick(e: Event, item: any) {
     openFeedDetail(router, feedMatch[1], item);
     return;
   }
-  handleAnchorClick(e);
+  handleAnchorClick(router, e);
+}
+
+async function manageHistory(historyId?: string) {
+  if (historyMutation.value || !authStore.isLoggedIn) return;
+  const account = authStore.user?.uid;
+  const mutation = Symbol('history-mutation');
+  historyMutation.value = mutation;
+  const isCurrent = () => historyMutation.value === mutation && authStore.isLoggedIn && authStore.user?.uid === account;
+  try {
+    const confirmed = await requestConfirmation(historyId
+      ? { title: '删除浏览记录', message: '确定删除这条云端浏览记录吗？', confirmText: '删除', danger: true }
+      : { title: '清空浏览历史', message: '确定清空此酷安账号的全部云端浏览历史吗？此操作无法撤销。', confirmText: '清空', danger: true });
+    if (!confirmed || !isCurrent()) return;
+
+    if (historyId) await CoolapkTauriAPI.deleteViewHistory(historyId);
+    else await CoolapkTauriAPI.clearViewHistory();
+    if (!isCurrent()) return;
+
+    // 旧请求可能仍包含已删记录，写成功后使这些响应失效。
+    historyRequest++;
+    loading.value = false;
+    loadingMore.value = false;
+    error.value = '';
+    paginationError.value = '';
+    if (!historyId) {
+      feeds.value = [];
+      page.value = 1;
+      historyPageCursor.value = {};
+      noMore.value = true;
+      hasViewHistory.value = false;
+      resetMetadata();
+    } else {
+      feeds.value = feeds.value.filter(item => String(item.id) !== historyId);
+      if (historyCursor().firstItem === historyId || historyCursor().lastItem === historyId) {
+        historyPageCursor.value = {};
+        page.value = 1;
+      }
+    }
+    showToast(historyId ? '浏览记录已删除' : '浏览历史已清空');
+  } catch (error) {
+    if (isCurrent()) showToast(getErrorMessage(error, historyId ? '删除浏览记录失败' : '清空浏览历史失败'), 'error');
+  } finally {
+    if (historyMutation.value === mutation) historyMutation.value = null;
+  }
 }
 
 async function fetchHistory(isRefresh = false) {
-  if (loading.value || (loadingMore.value && !isRefresh)) return;
+  if (!authStore.isLoggedIn || historyMutation.value || loading.value || (loadingMore.value && !isRefresh)) return;
+  const request = ++historyRequest;
+  const account = authStore.user?.uid;
+  const isCurrent = () => request === historyRequest && authStore.isLoggedIn && authStore.user?.uid === account;
 
   if (isRefresh) {
+    hasViewHistory.value = false;
+    loadingMore.value = false;
     page.value = 1;
     noMore.value = false;
     feeds.value = [];
@@ -526,8 +580,10 @@ async function fetchHistory(isRefresh = false) {
     for (let attempt = 0; attempt < 5; attempt++) {
       const cursor = historyCursor();
       const res = await CoolapkTauriAPI.getHitHistory(page.value, '', cursor.firstItem, cursor.lastItem);
+      if (!isCurrent()) return;
       const rawItems: any[] = Array.isArray(res?.data) ? res.data : [];
       if (!rawItems.length) { noMore.value = true; break; }
+      hasViewHistory.value = true;
       const lastItem = entityId(rawItems[rawItems.length - 1]) || undefined;
       if (lastItem && lastItem === cursor.lastItem) { noMore.value = true; break; }
       // 游标取完整历史列表，不能用筛选后的帖子替换用户、话题等末尾记录。
@@ -540,13 +596,16 @@ async function fetchHistory(isRefresh = false) {
       if (newFeeds.length) break;
     }
   } catch (err: any) {
+    if (!isCurrent()) return;
     const message = err?.message || '加载失败，请检查网络';
     error.value = message;
     // 翻页失败不能静默吞掉：footer 展示错误并允许手动重试，滚动触底不自动重刷循环。
     if (!isRefresh) paginationError.value = message;
   } finally {
-    loading.value = false;
-    loadingMore.value = false;
+    if (isCurrent()) {
+      loading.value = false;
+      loadingMore.value = false;
+    }
   }
 }
 
@@ -562,23 +621,24 @@ function handleScroll(e: Event) {
   }
 }
 
-watch(
-  () => authStore.user?.uid,
-  () => {
-    resetMetadata();
-    if (!authStore.isLoggedIn) return;
-    if (feeds.value.length === 0) void fetchHistory(true);
-  }
-);
+watch([() => authStore.isLoggedIn, () => authStore.user?.uid], () => {
+  historyRequest++;
+  historyMutation.value = null;
+  loading.value = false;
+  loadingMore.value = false;
+  feeds.value = [];
+  hasViewHistory.value = false;
+  resetMetadata();
+  if (authStore.isLoggedIn) void fetchHistory(true);
+}, { immediate: true });
 
-onMounted(() => {
-  if (authStore.isLoggedIn) {
-    void fetchHistory(true);
-  }
+onUnmounted(() => {
+  historyRequest++;
+  historyMutation.value = null;
 });
 
 // 移动端下拉刷新复用当前页面的数据加载，保留筛选与页面实例。
-const mobileRefreshBusy = computed(() => loading.value || loadingMore.value);
+const mobileRefreshBusy = computed(() => Boolean(historyMutation.value) || loading.value || loadingMore.value);
 async function refreshMobilePage() { await fetchHistory(true); }
 </script>
 
@@ -614,6 +674,8 @@ async function refreshMobilePage() { await fetchHistory(true); }
 .section-title-row {
   display: flex;
   align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   min-width: 0;
   padding: 8px 0 16px;
 }
@@ -829,18 +891,6 @@ async function refreshMobilePage() { await fetchHistory(true); }
   overflow: hidden;
 }
 
-.arrow-icon {
-  font-size: 12px;
-  color: var(--text-tertiary);
-  opacity: 0.4;
-  transition: all 0.2s ease;
-}
-
-.feed-history-card:hover .arrow-icon {
-  transform: translateX(3px);
-  opacity: 1;
-  color: var(--brand-primary);
-}
 
 .feed-text-content {
   font-size: 13.5px;
@@ -895,9 +945,11 @@ async function refreshMobilePage() { await fetchHistory(true); }
   object-fit: cover;
 }
 
-.card-arrow-wrap {
-  align-self: center;
-  padding-left: 2px;
+.history-remove {
+  align-self: flex-start;
+  flex: none;
+  min-width: 36px;
+  min-height: 36px;
 }
 
 .login-hint {
@@ -928,7 +980,6 @@ async function refreshMobilePage() { await fetchHistory(true); }
   .feed-history-card { padding: 12px; }
   .card-main-layout { gap: 8px; }
   .card-thumb-wrap { width: 48px; height: 48px; min-width: 48px; max-width: 48px; }
-  .card-arrow-wrap { display: none; }
   .feed-posts-list { padding-left: 12px; }
 }
 </style>

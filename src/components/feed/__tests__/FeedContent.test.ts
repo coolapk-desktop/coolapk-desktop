@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import { createPinia } from 'pinia';
+import { createMemoryHistory, createRouter } from 'vue-router';
 
 const mocks = vi.hoisted(() => ({
   getFeedDetail: vi.fn(),
@@ -19,6 +20,26 @@ describe('动态正文展开', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     clearFeedFullTextCache();
+  });
+
+  it('转发动态正文中的官方回复链接使用当前路由并保留楼层 ID', async () => {
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [{ path: '/feed/:feedId', component: { template: '<div />' } }],
+    });
+    await router.push('/feed/75355232');
+    const wrapper = mount(FeedContent, {
+      props: {
+        feedId: '75355232',
+        message: '<a class="feed-link-url" href="https://www.coolapk.com/feed/75330788?rid=619107118" target="_blank">【动态】用n+1天了，大家随便提问[受虐滑稽]我...</a>',
+      },
+      global: { plugins: [createPinia(), router] },
+    });
+    try {
+      await wrapper.get('.feed-body a img').trigger('click');
+      await flushPromises();
+      expect(router.currentRoute.value.fullPath).toBe('/feed/75330788?replyId=619107118');
+    } finally { wrapper.unmount(); }
   });
 
   it('接口截断正文会加载完整内容且不保留查看更多', async () => {

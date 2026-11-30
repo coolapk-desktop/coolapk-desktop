@@ -1264,6 +1264,30 @@ async fn set_user_feed_top(state, uid: String, feed_id: String, top: bool) -> Va
     state.client.set_user_feed_top(&uid, &feed_id, top).await
 }
 
+async fn set_feed_visibility(state, feed_id: String, private: bool) -> Value {
+    state.client.set_feed_visibility(&feed_id, private).await
+}
+
+async fn set_feed_reply_control(state, feed_id: String, value: u8) -> Value {
+    state.client.set_feed_reply_control(&feed_id, value).await
+}
+
+async fn set_feed_reply_top(state, feed_id: String, reply_id: String, top: bool) -> Value {
+    state.client.set_feed_reply_top(&feed_id, &reply_id, top).await
+}
+
+async fn set_feed_reply_hidden(state, reply_id: String, hidden: bool) -> Value {
+    state.client.set_feed_reply_hidden(&reply_id, hidden).await
+}
+
+async fn delete_view_history(state, history_id: String) -> Value {
+    state.client.delete_view_history(&history_id).await
+}
+
+async fn clear_view_history(state) -> Value {
+    state.client.clear_view_history().await
+}
+
 async fn delete_feed(state, feed_id: String) -> Value {
     state.client.delete_feed(&feed_id).await
 }

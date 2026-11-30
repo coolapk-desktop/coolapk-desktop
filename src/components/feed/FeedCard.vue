@@ -94,6 +94,8 @@
       <button v-if="isMyFeed && !replyMode" class="more-menu-item" :disabled="!canEditFeed" :title="canEditFeed ? '重新编辑动态' : '此动态当前不能编辑'" @click="handleEditFeed">
         <i class="fas fa-pen"></i> 重新编辑
       </button>
+      <button v-if="isMyFeed && !replyMode" class="more-menu-item" @click="openFeedManagement('visibility')"><i class="far fa-eye"></i> 谁可以看</button>
+      <button v-if="isMyFeed && !replyMode && Number(feed.canDisallowReply ?? feed.can_disallow_reply ?? 1) === 1" class="more-menu-item" @click="openFeedManagement('reply')"><i class="far fa-comment-dots"></i> 回复控制</button>
       <button v-if="canPinFeed" class="more-menu-item" :disabled="pinPending" @click="handlePinFeed">
         <i class="fas fa-thumbtack"></i> {{ isMemberPinned ? '取消置顶' : '置顶' }}
       </button>
@@ -252,11 +254,13 @@
         :target-reply-id="targetReplyId"
         :official-detail="officialMobileDetail"        :feed-id="feed.id"
         :feed-uid="authorUid"
+        :reply-control="feed.replyControl ?? feed.disallow_reply ?? feed.disallowReply"
         :feed-username="feed.username"
         :default-sort-mode="commentsSortMode"
         :total-comment-count="feedReplyCount"
         :comments="comments"
         :pinned-comments="feed.topReplyRows || []"
+        @pinned-comments-change="feed.topReplyRows = $event"
         :loading="commentsLoading"
         :error="commentsError"
         :has-more-comments="hasMoreComments"
@@ -296,13 +300,9 @@
     </div>
 
     <FeedDyhShareDialog :is-open="dyhShareOpen" :feed-id="String(feed.id)" @close="dyhShareOpen = false" />
-    <AppDialog :is-open="privateShareOpen" title="分享动态到私信" :width="420" @close="privateShareOpen = false">
-      <LoadingState v-if="privateShareLoading" text="加载最近联系人..." />
-      <p v-if="privateShareError">{{ privateShareError }}<button @click="openSharePrivate">重试</button></p>
-      <button v-for="contact in privateShareContacts" :key="String(contact.uid)" class="official-share-contact" @click="shareToPrivate(contact)">{{ contact.username }}</button>
-      <p v-if="!privateShareLoading && !privateShareError && !privateShareContacts.length">暂无最近联系人</p>
-    </AppDialog>
-    <ForwardDialog v-model:show="forwardOpen" :feed="feed" @success="handleForwardSuccess" />
+    <PrivateShareDialog v-if="privateShareOpen" :open="privateShareOpen" :title="replyMode ? '分享回复到私信' : '分享动态到私信'" :link="privateShareLink" @close="privateShareOpen = false" />
+    <FeedManagementDialog v-if="feedManagementMode" :feed="feed" :mode="feedManagementMode" @close="feedManagementMode = null" />
+    <ForwardDialog v-model:show="forwardOpen" :feed="feed" :reply-link="forwardReplyLink" @success="handleForwardSuccess" />
 
     <FeedShareImageDialog v-model:show="shareImageOpen" :feed="feed" :images="feedImages" />
     <FeedStatisticsDialog v-if="statisticsOpen" :feed="feed" @close="statisticsOpen = false" />
@@ -385,6 +385,8 @@ import FeedVideoCard from './FeedVideoCard.vue';
 import FeedActionBar from './FeedActionBar.vue';
 import FeedCollectionPickerDialog from './FeedCollectionPickerDialog.vue';
 import FeedCommentSection from './FeedCommentSection.vue';
+import FeedManagementDialog from './FeedManagementDialog.vue';
+import PrivateShareDialog from './PrivateShareDialog.vue';
 import FeedInteractionListDialog from './FeedInteractionListDialog.vue';
 import FeedStatisticsDialog from './FeedStatisticsDialog.vue';
 import ForwardDialog from '../overlays/ForwardDialog.vue';
@@ -420,6 +422,7 @@ import { requestConfirmation } from '../../utils/confirm';
 import { getErrorMessage } from '../../utils/errors';
 import { extractFeedImageInputs, type FeedImageInput } from '../../utils/livePhoto';
 import { normalizeCoolapkNativeRoute, normalizeCoolapkPageRoute, normalizeCoolapkRoute } from '../../utils/coolapkRoute';
+import { buildCoolapkReplyLink } from '../../utils/feedNavigation';
 import { isAnswerSearchEntity } from '../../utils/searchEntities';
 import { getQuestionAnswerCount, getQuestionFeedId, getQuestionFollowCount, isQuestionFeedEntity } from '../../utils/question';
 import {
@@ -534,7 +537,7 @@ async function openReplyDetail() {
   openingReplyDetail = true;
   try {
     const reply = { ...props.feed, entityType: 'reply' };
-    const replyId = getNotificationReplyId(reply);
+    const replyId = actionReplyId.value || getNotificationReplyId(reply);
     if (!replyId) throw new Error('缺少评论标识，无法打开这条回复');
     let feedId = getNotificationFeedId(reply);
     if (!feedId) {
@@ -889,25 +892,44 @@ function openQuotedFeed() {
 const dyhShareOpen = ref(false);
 function openShareDyh() { moreMenuOpen.value = false; if (!authStore.isLoggedIn) { authStore.openLoginModal(); return; } dyhShareOpen.value = true; }
 const privateShareOpen = ref(false);
-const privateShareContacts = ref<any[]>([]);
-const privateShareLoading = ref(false);
-const privateShareError = ref('');
+const privateShareLink = ref('');
+const feedManagementMode = ref<'visibility' | 'reply' | null>(null);
+function openFeedManagement(mode: 'visibility' | 'reply') {
+  moreMenuOpen.value = false;
+  feedManagementMode.value = mode;
+}
+async function resolveShareLink(): Promise<string> {
+  if (!props.replyMode) return `https://www.coolapk.com/feed/${props.feed.id}`;
+  const reply = { ...props.feed, entityType: 'reply' };
+  const replyId = actionReplyId.value || getNotificationReplyId(reply);
+  if (!replyId) throw new Error('缺少回复 ID');
+  const feedId = getNotificationFeedId(reply) || getNotificationFeedId((await CoolapkTauriAPI.getReplyDetail(replyId))?.data);
+  if (!feedId) throw new Error('无法获取这条回复所属的动态');
+  return buildCoolapkReplyLink(feedId, replyId);
+}
 async function copyFeed(link: boolean) {
-  const text = link ? `https://www.coolapk.com/feed/${props.feed.id}` : htmlToPlainText(String(props.feed.message || ''));
-  try { await navigator.clipboard.writeText(text); moreMenuOpen.value = false; showToast('已复制'); }
-  catch { showToast('复制失败，请检查剪贴板权限', 'error'); }
+  try {
+    const text = link ? await resolveShareLink() : htmlToPlainText(String(props.feed.message || ''));
+    await navigator.clipboard.writeText(text);
+    moreMenuOpen.value = false;
+    showToast('已复制');
+  } catch (error) { showToast(getErrorMessage(error, '复制失败，请检查剪贴板权限'), 'error'); }
 }
 function reportOfficialFeed() { moreMenuOpen.value = false; void CoolapkTauriAPI.openUrl(`https://m.coolapk.com/mp/do?c=feed&m=report&type=feed&id=${encodeURIComponent(String(props.feed.id))}`, 'internal'); }
 async function openSharePrivate() {
   moreMenuOpen.value = false;
   if (!authStore.isLoggedIn) { authStore.openLoginModal(); return; }
-  privateShareOpen.value = true; privateShareLoading.value = true; privateShareError.value = '';
-  try { const response = await CoolapkTauriAPI.getRecentChatUsers(); privateShareContacts.value = (Array.isArray(response?.data) ? response.data : []).map((row: any) => ({ ...row, uid: row.uid || row.userInfo?.uid, username: row.username || row.userInfo?.username || '酷友' })).filter((row: any) => row.uid); }
-  catch (error) { privateShareError.value = getErrorMessage(error, '联系人加载失败'); }
-  finally { privateShareLoading.value = false; }
+  const target = props.feed.id;
+  const account = authStore.user?.uid;
+  try {
+    const link = await resolveShareLink();
+    if (props.feed.id !== target || authStore.user?.uid !== account || !authStore.isLoggedIn) return;
+    privateShareLink.value = link;
+    privateShareOpen.value = true;
+  } catch (error) { showToast(getErrorMessage(error, '无法分享到私信'), 'error'); }
 }
-function shareToPrivate(contact: any) { privateShareOpen.value = false; void router.push({ path: '/messages', query: { uid: String(contact.uid), username: contact.username, initialText: `https://www.coolapk.com/feed/${props.feed.id}` } }); }
 const forwardOpen = ref(false);
+const forwardReplyLink = ref('');
 const interactionMode = ref<'likes' | 'forwards' | null>(null);
 const moreMenuOpen = ref(false);
 const moreMenuRef = ref<HTMLElement | null>(null);
@@ -950,7 +972,10 @@ onUnmounted(() => {
 });
 const historyDialogOpen = ref(false);
 const statisticsOpen = ref(false);
-watch(() => [props.feed.id, authStore.user?.uid], () => { statisticsOpen.value = false; });
+watch([() => props.feed.id, () => authStore.user?.uid], () => {
+  statisticsOpen.value = false;
+  if (forwardReplyLink.value) forwardOpen.value = false;
+});
 const historyLoading = ref(false);
 const historyError = ref('');
 const historyList = ref<any[]>([]);
@@ -958,15 +983,28 @@ const historyLoaded = ref(false);
 
 const interactionFeedType = computed(() => getFeedInteractionType(props.feed));
 
-function openForwardDialog() {
+async function openForwardDialog() {
   if (!authStore.isLoggedIn) {
     authStore.openLoginModal();
     return;
   }
+  if (props.replyMode) {
+    const target = props.feed.id;
+    const account = authStore.user?.uid;
+    try {
+      const link = await resolveShareLink();
+      if (props.feed.id !== target || authStore.user?.uid !== account || !authStore.isLoggedIn) return;
+      forwardReplyLink.value = link;
+      forwardOpen.value = true;
+    } catch (error) { showToast(getErrorMessage(error, '无法转发这条回复'), 'error'); }
+    return;
+  }
+  forwardReplyLink.value = '';
   forwardOpen.value = true;
 }
 
 function handleForwardSuccess() {
+  if (forwardReplyLink.value) return;
   props.feed.sharenum = (Number(props.feed.sharenum) || 0) + 1;
   // 底栏共享同一份计数：让操作栏按实体值更新，避免两处各 +1。
   actionBarRef.value?.notifyShareSuccess();
@@ -1275,7 +1313,7 @@ const commentsAuthorOnly = ref(false);
 let commentsFirstItem = '';
 let commentsLastItem = '';
 let commentsRequestVersion = 0;
-const hasBlockingOverlay = computed(() => Boolean(dyhShareOpen.value || privateShareOpen.value || appStore.activeImageViewer || appStore.isSearchOpen || appStore.isPublishOpen || authStore.isLoginModalOpen || forwardOpen.value || interactionMode.value || historyDialogOpen.value || collectionPickerOpen.value || moreMenuOpen.value || statisticsOpen.value));
+const hasBlockingOverlay = computed(() => Boolean(dyhShareOpen.value || privateShareOpen.value || feedManagementMode.value || appStore.activeImageViewer || appStore.isSearchOpen || appStore.isPublishOpen || authStore.isLoginModalOpen || forwardOpen.value || interactionMode.value || historyDialogOpen.value || collectionPickerOpen.value || moreMenuOpen.value || statisticsOpen.value));
 
 /** 收藏状态同样回写实体字段，列表与详情不再各自保存一份副本。 */
 function syncFavoriteToFeed() {
@@ -1773,6 +1811,7 @@ onDeactivated(() => {
   moreMenuOpen.value = false;
   statisticsOpen.value = false;
   privateShareOpen.value = false;
+  feedManagementMode.value = null;
   dyhShareOpen.value = false;
   componentActive.value = false;
   // 页面离开 / 被 keep-alive 缓存休眠时隐藏
@@ -1993,7 +2032,6 @@ defineExpose({
 .official-share-destinations button:not(:last-child) span { background: var(--brand-soft); color: var(--brand-primary); }
 .official-share-tools i, .official-share-destinations i { font-size: 22px; }
 .official-share-cancel { width: 100%; border: 0; padding: 18px 0 max(18px, env(safe-area-inset-bottom)); background: var(--background-secondary); color: var(--text-primary); font: inherit; font-size: 16px; cursor: pointer; }
-.official-share-contact { display: block; width: 100%; border: 0; border-bottom: 1px solid var(--border-light); padding: 14px; background: var(--surface); color: var(--text-primary); text-align: left; font: inherit; }
 .desktop-share-tools { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; width: min(280px, calc(100vw - 48px)); padding: 8px; border-bottom: 1px solid var(--border-light); }
 .desktop-share-tools button { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 4px; border: 0; border-radius: 8px; background: transparent; color: var(--text-primary); font: inherit; font-size: 12px; cursor: pointer; }
 .desktop-share-tools button:hover { background: var(--surface-hover); color: var(--brand-primary); }

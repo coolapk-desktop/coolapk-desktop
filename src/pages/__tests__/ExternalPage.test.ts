@@ -6,7 +6,8 @@ vi.mock('../../api/coolapk', () => ({ CoolapkTauriAPI: mocks }));
 vi.mock('../../utils/anchorClick', () => ({ handleAnchorClick: vi.fn() }));
 vi.mock('../../utils/toast', () => ({ showToast: mocks.showToast }));
 vi.mock('vue-router', () => ({
-  useRoute: () => ({ query: { url: mocks.url } })
+  useRoute: () => ({ query: { url: mocks.url } }),
+  useRouter: () => ({})
 }));
 import ExternalPage from '../ExternalPage.vue';
 

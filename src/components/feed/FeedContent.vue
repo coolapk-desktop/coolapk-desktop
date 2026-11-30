@@ -30,6 +30,7 @@
 </template>
 
 <script setup lang="ts">
+import { useRouter } from 'vue-router';
 import { observeResizeOnFrame } from '../../utils/observeResizeOnFrame';
 import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue';
 import { renderCoolapkRichText } from '../../utils/richText';
@@ -38,6 +39,8 @@ import { useSettingsStore } from '../../stores/settings';
 import { hasFeedMoreSuffix, stripFeedMoreSuffix } from '../../utils/feedContent';
 import { loadFeedFullText } from '../../utils/feedFullTextCache';
 import { logDiagnostic } from '../../utils/diagnosticLogger';
+
+const router = useRouter();
 
 const props = defineProps<{
   feedId?: string | number;
@@ -109,7 +112,7 @@ function onBodyClick(e: Event) {
       return;
     }
   }
-  handleAnchorClick(e, props.feedId);
+  handleAnchorClick(router, e, props.feedId);
 }
 
 async function handleExpand() {

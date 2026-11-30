@@ -2,6 +2,11 @@ import type { Router } from 'vue-router';
 import { useAppStore } from '../stores/app';
 import { captureRouteTransitionAnchor } from './containerTransform';
 
+/** 酷安用 rid 在原动态中定位回复，包括楼中楼。 */
+export function buildCoolapkReplyLink(feedId: string | number, replyId: string | number): string {
+  return `https://www.coolapk.com/feed/${encodeURIComponent(String(feedId))}?rid=${encodeURIComponent(String(replyId))}`;
+}
+
 /** 进入完整动态页，并缓存通知、历史等调用方携带的动态摘要。 */
 export function openFeedDetail(
   router: Router,

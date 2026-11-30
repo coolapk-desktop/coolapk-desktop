@@ -29,7 +29,7 @@
       <strong>{{ child.title }}</strong>
     </button>
   </section>
-  <div v-else-if="templateName.includes('messagecard')" class="discovery-message" v-html="renderCoolapkRichText(title || text)" @click="handleAnchorClick"></div>
+  <div v-else-if="templateName.includes('messagecard')" class="discovery-message" v-html="renderCoolapkRichText(title || text)" @click="handleAnchorClick(router, $event)"></div>
 
   <article v-else-if="entityKind === 'secondhand' && !hasChildren" :class="['discovery-special-card secondhand-card', { 'is-compact': compact }]" @click="emitOpen">
     <AppImage v-if="image" :src="image" fit="contain" image-class="special-card-image" />
@@ -291,6 +291,7 @@
 </template>
 
 <script setup lang="ts">
+import { useRouter } from 'vue-router';
 import { computed, ref } from 'vue';
 import { CoolapkTauriAPI } from '../../api/coolapk';
 import { useAuthStore } from '../../stores/auth';
@@ -319,6 +320,8 @@ import {
 } from '../../utils/discovery';
 import { getDetailTransitionTargetKey } from '../../utils/containerTransform';
 import { isLiveEntity } from '../../utils/live';
+
+const router = useRouter();
 
 defineOptions({ name: 'DiscoveryEntityCard' });
 

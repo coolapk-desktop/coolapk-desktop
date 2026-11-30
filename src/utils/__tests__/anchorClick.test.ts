@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { handleAnchorClick } from '../anchorClick';
 import { CoolapkTauriAPI } from '../../api/coolapk';
-import { router } from '../../router';
+import type { Router } from 'vue-router';
 
-vi.mock('../../router', () => ({ router: { push: vi.fn(), resolve: vi.fn(() => ({ matched: [{}] })) } }));
+const router = { push: vi.fn(), resolve: vi.fn(() => ({ matched: [{}] })) } as unknown as Router;
 vi.mock('../../api/coolapk', () => ({ CoolapkTauriAPI: { openUrl: vi.fn().mockResolvedValue(true) } }));
 vi.mock('../feedNavigation', () => ({ openFeedDetail: vi.fn() }));
 
@@ -19,7 +19,7 @@ describe('富文本 @链接点击', () => {
       anchor.appendChild(text);
       const event = new MouseEvent('click', { cancelable: true });
       Object.defineProperty(event, 'target', { value: text });
-      handleAnchorClick(event);
+      handleAnchorClick(router, event);
       expect(event.defaultPrevented).toBe(true);
       expect(CoolapkTauriAPI.openUrl).toHaveBeenCalledWith(new URL(href, 'https://www.coolapk.com').href, 'internal');
       expect(router.push).not.toHaveBeenCalled();

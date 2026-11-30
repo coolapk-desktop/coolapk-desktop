@@ -80,7 +80,7 @@ const router = useRouter();
 const route = useRoute();
 const targetReplyId = computed(() => {
   if (String(route.params.id || route.params.feedId || '') !== String(props.feedId)) return '';
-  const id = String(route.query.replyId || '');
+  const id = String(route.query.replyId || route.query.rid || '');
   return /^[1-9]\d*$/.test(id) ? id : '';
 });
 const appStore = useAppStore();

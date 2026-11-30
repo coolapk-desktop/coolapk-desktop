@@ -7,7 +7,7 @@
       <h2 class="report-section-title">举报{{ report.type === 'reply' ? '回复' : '动态' }}</h2>
       <div class="report-target">
         <div class="report-author"><AppAvatar :src="report.avatar" :size="28" /><span>{{ report.author }}</span></div>
-        <div class="report-content" v-html="report.content" @click="handleAnchorClick"></div>
+        <div class="report-content" v-html="report.content" @click="handleAnchorClick(router, $event)"></div>
       </div>
       <form @submit.prevent="submit">
         <h2 class="report-section-title">举报原因</h2>

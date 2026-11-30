@@ -205,6 +205,6 @@ router.afterEach((to, from, failure) => {
   setDiagnosticPage(page);
   logDiagnostic('info', 'navigation', 'route_changed', `from=${previousPage} to=${page}`);
   // 主动打开通知显示最新消息；评论入口和目标回复自行定位，不能被旧阅读位置覆盖。
-  if (!routeNavigationIsHistory.value && (to.name === 'Notifications' || (to.name === 'FeedDetail' && (['top', 'comments'].includes(String(to.query.scrollTo || '')) || /^[1-9]\d*$/.test(String(to.query.replyId || '')))))) return;
+  if (!routeNavigationIsHistory.value && (to.name === 'Notifications' || (to.name === 'FeedDetail' && (['top', 'comments'].includes(String(to.query.scrollTo || '')) || /^[1-9]\d*$/.test(String(to.query.replyId || to.query.rid || '')))))) return;
   void restoreRouteScrollPosition(getRouteScrollKey(to));
 });

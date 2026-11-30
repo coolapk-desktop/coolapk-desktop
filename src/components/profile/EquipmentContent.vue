@@ -1,5 +1,5 @@
 <template>
-  <div class="equipment-content" @click="handleAnchorClick">
+  <div class="equipment-content" @click="handleAnchorClick(router, $event)">
     <section class="equipment-summary">
       <div class="equipment-user">
         <AppImage class="equipment-avatar" :src="data.avatar" :alt="data.username" />
@@ -42,11 +42,14 @@
 </template>
 
 <script setup lang="ts">
+import { useRouter } from 'vue-router';
 import type { EquipmentPageData } from '../../utils/equipmentPage';
 import { handleAnchorClick } from '../../utils/anchorClick';
 import AppImage from '../common/AppImage.vue';
 import AppButton from '../common/AppButton.vue';
 import EmptyState from '../common/EmptyState.vue';
+
+const router = useRouter();
 
 defineProps<{ data: EquipmentPageData; opening?: boolean }>();
 const emit = defineEmits<{ 'open-action': [url: string] }>();

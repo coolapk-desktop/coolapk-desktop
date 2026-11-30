@@ -10,7 +10,7 @@
         <span class="dateline">{{ comment.dateline }}</span>
       </div>
 
-      <div class="comment-body" v-html="renderMessage(comment.message)" @click="handleAnchorClick"></div>
+      <div class="comment-body" v-html="renderMessage(comment.message)" @click="handleAnchorClick(router, $event)"></div>
 
       <div class="comment-actions">
         <button :class="['action-link', 'like-btn', { 'is-liked': isLiked }]" @click="toggleLike">
@@ -29,7 +29,7 @@
       <div v-if="displaySubReplies.length > 0" class="sub-comments">
         <div v-for="reply in displaySubReplies" :key="reply.id" class="sub-item">
           <span class="sub-username">{{ reply.username || reply.userInfo?.username || '酷友' }}:</span>
-          <span class="sub-text" v-html="renderMessage(reply.message)" @click="handleAnchorClick"></span>
+          <span class="sub-text" v-html="renderMessage(reply.message)" @click="handleAnchorClick(router, $event)"></span>
           <button
             :class="['sub-like-btn', { 'is-liked': isSubLiked(reply) }]"
             @click.stop="toggleSubLike(reply)"
@@ -73,6 +73,7 @@
 </template>
 
 <script setup lang="ts">
+import { useRouter } from 'vue-router';
 import { ref, computed } from 'vue';
 import type { CommentItem as CommentType } from '../../types/comment';
 import AppAvatar from '../common/AppAvatar.vue';
@@ -86,6 +87,8 @@ import { requestConfirmation } from '../../utils/confirm';
 import { getErrorMessage } from '../../utils/errors';
 // 楼中楼去重用与主列表一致的标识：帖子类数据常 id 为空而 entityId 有值，只看 i.id 会漏判重复。
 import { getReplyEntityId } from '../../utils/commentList';
+
+const router = useRouter();
 
 const authStore = useAuthStore();
 

@@ -1,6 +1,8 @@
 <template>
   <article class="question-header-card">
     <FeedHeader :is-edited="isFeedEdited(question)" :edit-history-available="false"
+      :managed-feed="question"
+      :self-only="Number(question.publishStatus ?? question.publish_status) === 1"
       :uid="authorUid"
       :avatar="question.userAvatar || question.userInfo?.userAvatar"
       :plugin-url="(question.userInfo as any)?.avatar_plugin_url || (question as any).avatar_plugin_url || (question as any).userAvatarPluginUrl"

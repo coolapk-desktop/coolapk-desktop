@@ -25,6 +25,9 @@
         </div>
       </div>
       <div v-if="feedId || (!officialDetail && !hideCollapseButton)" class="comment-toolbar-actions">
+        <button v-if="canManageReplies" type="button" class="comment-toolbar-action" @click.stop="openHiddenReplies">
+          <i class="far fa-eye-slash" aria-hidden="true"></i><span>隐藏的回复</span>
+        </button>
         <button v-if="feedId" type="button" class="comment-toolbar-action comment-search-trigger" title="搜索评论" aria-label="搜索评论" :aria-expanded="commentSearchOpen" @click.stop="toggleCommentSearch">
           <i class="fas fa-search" aria-hidden="true"></i>
         </button>
@@ -56,8 +59,9 @@
     <!-- 回复时保留顶部输入区的占位，浮层打开不会挤动当前楼层。 -->
     <div v-if="floatingReplyComposer" :style="{ height: `${inlineComposerHeight}px` }" aria-hidden="true"></div>
     <!-- 评论发表输入框组件 -->
+    <div v-if="repliesClosed" class="reply-closed-note">动态已关闭回复</div>
     <Teleport to="body" :disabled="!floatingComposer">
-    <div v-if="!floatingComposer || composerOpen" :class="floatingComposer ? ['official-composer-layer', { 'desktop-reply-composer': !officialDetail }] : 'inline-composer-layer'" @pointerdown.capture="composerBackdropPressed = false" @pointercancel.capture="composerBackdropPressed = false">
+    <div v-if="!repliesClosed && (!floatingComposer || composerOpen)" :class="floatingComposer ? ['official-composer-layer', { 'desktop-reply-composer': !officialDetail }] : 'inline-composer-layer'" @pointerdown.capture="composerBackdropPressed = false" @pointercancel.capture="composerBackdropPressed = false">
     <div v-if="floatingComposer" class="official-composer-backdrop" @pointerdown.left="composerBackdropPressed = true" @click="handleComposerBackdropClick"></div>
     <div class="comment-composer-box" :data-resource-scroll-root="floatingComposer || undefined">
       <button v-if="floatingComposer" type="button" class="official-composer-close" aria-label="关闭评论输入" @click="closeComposer"><i class="fas fa-xmark"></i></button>
@@ -346,6 +350,9 @@
               <i class="fa-regular fa-comment"></i>
               回复
             </button>
+            <button v-if="feedId && c.id" type="button" class="comment-reply-btn reply-more" aria-label="更多评论操作" title="更多评论操作" @click.stop="openReplyActions(c, true)">
+              <i class="fas fa-ellipsis" aria-hidden="true"></i>
+            </button>
             <button
               v-if="isOwn(c)"
               type="button"
@@ -463,6 +470,9 @@
                     <i :class="[isLiked(sub) ? 'fa-solid fa-heart' : 'fa-regular fa-heart']"></i>
                     <span>{{ getLikeCount(sub) > 0 ? formatLikeCount(getLikeCount(sub)) : '赞' }}</span>
                   </button>
+                  <button v-if="feedId && sub.id" type="button" class="comment-reply-btn reply-more" aria-label="更多回复操作" title="更多回复操作" @click.stop="openReplyActions(sub, false)">
+                    <i class="fas fa-ellipsis" aria-hidden="true"></i>
+                  </button>
                   <button
                     v-if="isOwn(sub) && sub.id"
                     type="button"
@@ -560,6 +570,38 @@
       </button>
     </div>
     </template>
+
+    <AppDialog v-if="replyActionTarget" :is-open="true" title="回复操作" :width="360" :close-on-backdrop="!replyManagePending" @close="closeReplyActions">
+      <div class="reply-action-list">
+        <button type="button" :disabled="replyManagePending" @click="shareReply('feed')"><i class="fas fa-retweet" aria-hidden="true"></i>转发到动态</button>
+        <button type="button" :disabled="replyManagePending" @click="shareReply('private')"><i class="far fa-envelope" aria-hidden="true"></i>分享到私信</button>
+        <button v-if="canManageReplies && replyActionTarget.canPin" type="button" :disabled="replyManagePending" @click="manageReply('pin', replyActionTarget.row)">
+          <i class="fas fa-thumbtack" aria-hidden="true"></i>{{ isPinnedComment(replyActionTarget.row) ? '取消置顶' : '置顶回复' }}
+        </button>
+        <button v-if="canManageReplies && !isOwn(replyActionTarget.row)" type="button" :disabled="replyManagePending" @click="manageReply('hide', replyActionTarget.row)">
+          <i class="far fa-eye-slash" aria-hidden="true"></i>隐藏回复
+        </button>
+      </div>
+    </AppDialog>
+
+    <ForwardDialog v-if="forwardReply" :show="true" :feed="forwardReply.row" :reply-link="forwardReply.link" @update:show="forwardReply = null" />
+    <PrivateShareDialog v-if="privateReplyLink" :open="true" title="分享回复到私信" :link="privateReplyLink" @close="privateReplyLink = ''" />
+
+    <AppDialog v-if="hiddenRepliesOpen" :is-open="true" title="隐藏的回复" :width="500" @close="hiddenRepliesOpen = false">
+      <div class="hidden-replies">
+        <div v-for="row in hiddenReplies" :key="String(row.id)" class="hidden-reply">
+          <div class="hidden-reply-copy">
+            <strong>{{ row.username || row.userInfo?.username || '酷友' }}</strong>
+            <p>{{ htmlToPlainText(String(row.message || '')) || '图片回复' }}</p>
+          </div>
+          <AppButton size="sm" variant="secondary" :disabled="replyManagePending" @click="manageReply('restore', row)">取消隐藏</AppButton>
+        </div>
+        <LoadingState v-if="hiddenRepliesLoading" text="正在读取隐藏的回复..." />
+        <ErrorState v-else-if="hiddenRepliesError" title="加载隐藏回复失败" :message="hiddenRepliesError" @retry="loadHiddenReplies" />
+        <p v-else-if="!hiddenReplies.length && hiddenRepliesDone">暂无隐藏的回复</p>
+        <AppButton v-else-if="!hiddenRepliesDone" size="sm" variant="ghost" :disabled="replyManagePending" @click="loadHiddenReplies">加载更多</AppButton>
+      </div>
+    </AppDialog>
   </div>
 </template>
 
@@ -586,6 +628,13 @@ import FeedImageGrid from './FeedImageGrid.vue';
 import { isWebBuild } from '../../api/runtime';
 import { CoolapkTauriAPI } from '../../api/coolapk';
 import { useAuthStore } from '../../stores/auth';
+import ForwardDialog from '../overlays/ForwardDialog.vue';
+import { buildCoolapkReplyLink } from '../../utils/feedNavigation';
+import AppButton from '../common/AppButton.vue';
+import AppDialog from '../common/AppDialog.vue';
+import ErrorState from '../common/ErrorState.vue';
+import LoadingState from '../common/LoadingState.vue';
+import PrivateShareDialog from './PrivateShareDialog.vue';
 import { useSettingsStore } from '../../stores/settings';
 import { EMOJI_MAP, EMOJI_BASE, getEmojiUrl } from '../../utils/coolapkEmoji';
 import { useRecentEmojis } from '../../utils/recentEmojis';
@@ -654,6 +703,7 @@ const props = withDefaults(
      *  给分栏详情页右栏这种没有「收起」语义的宿主用；默认 false，既有调用点行为不变。 */
     hideCollapseButton?: boolean;
     feedUid?: string | number;
+    replyControl?: string | number;
     feedUsername?: string;
     comments: any[];
     pinnedComments?: any[];
@@ -717,6 +767,7 @@ const emit = defineEmits<{
   (e: 'send-comment', text: string): void;
   (e: 'comment-created', payload: CommentCreatedPayload): void;
   (e: 'delete-comment', id: string | number): void;
+  (e: 'pinned-comments-change', rows: any[]): void;
   /** 仅用于「显式重试」：发表评论成功时改为发 comment-created，不再整页重拉。 */
   (e: 'retry-comments'): void;
   (e: 'load-more-comments'): void;
@@ -734,6 +785,7 @@ function hasCommentCreatedListener(): boolean {
   return Boolean(vnodeProps.onCommentCreated || vnodeProps['onComment-created']);
 }
 const authStore = useAuthStore();
+const repliesClosed = computed(() => Number(props.replyControl) === 1);
 const settingsStore = useSettingsStore();
 const { formatShortcut } = usePlatformShortcuts();
 const showShortcutHints = useShortcutHints();
@@ -754,9 +806,10 @@ onUnmounted(() => {
   // 卸载前补一次落盘，避免最后 400ms 的输入随组件销毁丢失。
   flushDraft();
 });
-async function openComposer() { if (!authStore.isLoggedIn) { authStore.openLoginModal(); return; } composerOpen.value = true; await nextTick(); syncMsgToEditor(inputMsg.value); inputRef.value?.focus({ preventScroll: true }); }
+async function openComposer() { if (repliesClosed.value) { showToast('动态已关闭回复'); return; } if (!authStore.isLoggedIn) { authStore.openLoginModal(); return; } composerOpen.value = true; await nextTick(); syncMsgToEditor(inputMsg.value); inputRef.value?.focus({ preventScroll: true }); }
 watch(composerOpen, async visible => { if (visible) { await nextTick(); syncMsgToEditor(inputMsg.value); } });
 onDeactivated(closeComposer);
+watch(repliesClosed, closed => { if (closed && composerOpen.value) closeComposer(); });
 useAndroidBackButton(() => !!props.standaloneTarget && composerOpen.value, closeComposer);
 defineExpose({ openComposer });
 const replyTargetUser = ref(props.standaloneTarget?.username || '');
@@ -1351,7 +1404,7 @@ function getSubReplyRows(floor: any): any[] {
   const rows = state?.loaded
     ? state.items.map(mergeReplyDetail)
     : mergeSubReplyRows(getEmbeddedSubReplies(floor), state?.items || []);
-  const visibleRows = rows.filter(item => !deletedCommentIds.value.has(String(item.id)));
+  const visibleRows = rows.filter(item => !deletedCommentIds.value.has(String(item.id)) && !hiddenReplyIds.value.has(String(item.id)));
   return authorOnly.value && !props.preserveApiOrder ? collectAuthorReplies(visibleRows) : visibleRows;
 }
 
@@ -1711,6 +1764,7 @@ function buildFinalMessage(text: string): string {
 }
 
 function setReplyTarget(username?: string, replyId?: string | number) {
+  if (repliesClosed.value) { showToast('动态已关闭回复'); return; }
   if (!username) return;
   // 桌面回复使用浮层输入，避免浏览器把顶部编辑框滚入视口。
   if (!props.officialDetail && !floatingReplyComposer.value) {
@@ -1837,14 +1891,14 @@ function handleCommentTextClick(e: MouseEvent, c: any) {
   // 点中了评论内的链接则交给统一链接处理，否则视为点击评论（设置为回复对象）
   if ((e.target as HTMLElement).closest('a')) {
     if (handleCommentMoreClick(e, c)) return;
-    handleAnchorClick(e);
+    handleAnchorClick(router, e);
     return;
   }
   setReplyTarget(c.username || c.userInfo?.username, c.id);
 }
 
 function handleSubReplyTextClick(e: MouseEvent, sub: any) {
-  if (!handleCommentMoreClick(e, sub)) handleAnchorClick(e);
+  if (!handleCommentMoreClick(e, sub)) handleAnchorClick(router, e);
 }
 
 function handleCommentMoreClick(e: MouseEvent, comment: any): boolean {
@@ -1933,10 +1987,138 @@ const sectionRef = ref<HTMLElement | null>(null);
 const targetComments = ref<any[]>([]);
 const targetReplyError = ref('');
 const deletedCommentIds = ref<Set<string>>(new Set());
-const pinnedCommentIds = computed(() => new Set(props.pinnedComments.map(item => String(item.id))));
+const locallyPinnedReplies = ref<any[] | null>(null);
+const releasedPinnedReplies = ref<any[]>([]);
+const pinnedReplies = computed(() => locallyPinnedReplies.value ?? props.pinnedComments);
+watch(() => props.pinnedComments, () => { locallyPinnedReplies.value = null; });
+const pinnedCommentIds = computed(() => new Set(pinnedReplies.value.map(item => String(item.id))));
 function isPinnedComment(comment: any): boolean {
   return pinnedCommentIds.value.has(String(comment.id));
 }
+
+const canManageReplies = computed(() => Boolean(props.feedId && props.feedUid && authStore.isLoggedIn && String(props.feedUid) === String(authStore.user?.uid)));
+const replyActionTarget = ref<{ row: any; canPin: boolean } | null>(null);
+const forwardReply = ref<{ row: any; link: string } | null>(null);
+const privateReplyLink = ref('');
+const replyManagePending = ref(false);
+const hiddenReplyIds = ref(new Set<string>());
+const hiddenRepliesOpen = ref(false);
+const hiddenReplies = ref<any[]>([]);
+const hiddenRepliesLoading = ref(false);
+const hiddenRepliesDone = ref(false);
+const hiddenRepliesError = ref('');
+let hiddenRepliesPage = 1;
+let replyContextVersion = 0;
+let hiddenRepliesRequest = 0;
+
+function openReplyActions(row: any, canPin: boolean) {
+  replyActionTarget.value = { row, canPin };
+}
+
+function closeReplyActions() {
+  if (!replyManagePending.value) replyActionTarget.value = null;
+}
+
+function shareReply(destination: 'feed' | 'private') {
+  const row = replyActionTarget.value?.row;
+  const replyId = row?.id;
+  if (!props.feedId || !replyId || replyManagePending.value) return;
+  closeReplyActions();
+  if (!authStore.isLoggedIn) { authStore.openLoginModal(); return; }
+  const link = buildCoolapkReplyLink(props.feedId, replyId);
+  if (destination === 'feed') forwardReply.value = { row, link };
+  else privateReplyLink.value = link;
+}
+
+function openHiddenReplies() {
+  hiddenRepliesOpen.value = true;
+  hiddenReplies.value = [];
+  hiddenRepliesDone.value = false;
+  hiddenRepliesLoading.value = false;
+  hiddenRepliesPage = 1;
+  void loadHiddenReplies();
+}
+
+async function loadHiddenReplies() {
+  if (!canManageReplies.value || hiddenRepliesLoading.value || hiddenRepliesDone.value) return;
+  const request = ++hiddenRepliesRequest;
+  const feedId = String(props.feedId);
+  hiddenRepliesLoading.value = true;
+  hiddenRepliesError.value = '';
+  try {
+    const rows = getReplyData(await CoolapkTauriAPI.getHiddenReplies(feedId, hiddenRepliesPage));
+    if (request !== hiddenRepliesRequest) return;
+    const merged = mergeReplies(hiddenReplies.value, rows);
+    hiddenRepliesDone.value = merged.length === hiddenReplies.value.length;
+    hiddenReplies.value = merged;
+    hiddenRepliesPage++;
+  } catch (error) {
+    if (request === hiddenRepliesRequest) hiddenRepliesError.value = getErrorMessage(error, '请稍后重试');
+  } finally {
+    if (request === hiddenRepliesRequest) hiddenRepliesLoading.value = false;
+  }
+}
+
+function applyPinnedReplies(rows: any[]) {
+  // 置顶区可能独立于普通分页。取消或替换后保留旧置顶回复，避免楼层凭空消失。
+  releasedPinnedReplies.value = mergeReplies(releasedPinnedReplies.value, pinnedReplies.value.filter(reply => !rows.some(row => String(row.id) === String(reply.id))));
+  locallyPinnedReplies.value = rows;
+  emit('pinned-comments-change', rows);
+}
+
+async function manageReply(action: 'pin' | 'hide' | 'restore', row: any) {
+  const replyId = String(row?.id ?? '');
+  if (!replyId || !canManageReplies.value || replyManagePending.value) return;
+  const context = replyContextVersion;
+  const feedId = String(props.feedId);
+  const top = !isPinnedComment(row);
+  replyManagePending.value = true;
+  try {
+    if (action === 'pin' && top) {
+      const confirmed = await requestConfirmation({ title: '置顶回复', message: '确定置顶这条回复吗？已有的置顶回复会被替换。', confirmText: '置顶' });
+      if (!confirmed) return;
+    }
+    if (action === 'hide') {
+      const confirmed = await requestConfirmation({ title: '隐藏回复', message: '隐藏后会减少这条回复的曝光，之后可以在「隐藏的回复」中恢复。', confirmText: '隐藏' });
+      if (!confirmed) return;
+    }
+    if (context !== replyContextVersion || !canManageReplies.value) return;
+    if (action === 'pin') await CoolapkTauriAPI.setFeedReplyTop(feedId, replyId, top);
+    else await CoolapkTauriAPI.setFeedReplyHidden(feedId, replyId, action === 'hide');
+    if (context !== replyContextVersion) return;
+    if (action === 'pin') applyPinnedReplies(top ? [row] : []);
+    if (action === 'hide') hiddenReplyIds.value.add(replyId);
+    if (action === 'restore') {
+      hiddenReplyIds.value.delete(replyId);
+      if (hiddenRepliesOpen.value) openHiddenReplies();
+      emit('retry-comments');
+    }
+    replyActionTarget.value = null;
+    showToast(action === 'pin' ? (top ? '回复已置顶' : '已取消置顶') : action === 'hide' ? '回复已隐藏' : '已取消隐藏');
+  } catch (error) {
+    if (context === replyContextVersion) showToast(getErrorMessage(error, '回复操作失败'), 'error');
+  } finally {
+    if (context === replyContextVersion) replyManagePending.value = false;
+  }
+}
+
+function closeReplyOverlays() {
+  replyActionTarget.value = null;
+  forwardReply.value = null;
+  privateReplyLink.value = '';
+  hiddenRepliesOpen.value = false;
+}
+
+watch([() => props.feedId, () => authStore.user?.uid, () => authStore.isLoggedIn], () => {
+  replyContextVersion++;
+  hiddenRepliesRequest++;
+  replyManagePending.value = false;
+  locallyPinnedReplies.value = null;
+  releasedPinnedReplies.value = [];
+  hiddenReplyIds.value = new Set();
+  closeReplyOverlays();
+});
+onDeactivated(closeReplyOverlays);
 let targetRequest = 0;
 let scrolledTarget = '';
 let stopTargetAnchor: (() => void) | undefined;
@@ -1957,10 +2139,10 @@ let searchController: AbortController | undefined;
  */
 const nestedComments = computed(() => {
   // 官方 topReplyRows 独立于普通分页；置顶优先、按 ID 去重。
-  const pinned = props.pinnedComments.filter(item => !authorOnly.value || isAuthor(item));
-  const local = mergeReplies(props.comments || [], targetComments.value);
+  const pinned = pinnedReplies.value.filter(item => !authorOnly.value || isAuthor(item));
+  const local = mergeReplies(mergeReplies(props.comments || [], targetComments.value), releasedPinnedReplies.value);
   const comments = mergeReplies(pinned, commentSearchTerms.value.length ? mergeReplies(local, searchFloors.value) : local)
-    .filter(item => !deletedCommentIds.value.has(String(item.id)));
+    .filter(item => !deletedCommentIds.value.has(String(item.id)) && !hiddenReplyIds.value.has(String(item.id)));
   if (!comments.length) return [];
 
   const topMap = new Map<string, any>();
@@ -2058,7 +2240,7 @@ async function loadAllCommentsForSearch() {
   commentSearchLoading.value = true;
   commentSearchError.value = '';
   try {
-    await loadStatisticsReplies({ id: props.feedId, replynum: Number(props.totalCommentCount) || undefined, topReplyRows: props.pinnedComments }, signal, (_, floors) => { searchFloors.value = floors; });
+    await loadStatisticsReplies({ id: props.feedId, replynum: Number(props.totalCommentCount) || undefined, topReplyRows: pinnedReplies.value }, signal, (_, floors) => { searchFloors.value = floors; });
     if (!signal.aborted) commentSearchComplete.value = true;
   } catch (error) {
     if (!signal.aborted) commentSearchError.value = error instanceof Error ? error.message : '评论加载失败';
@@ -2173,6 +2355,7 @@ watch(
 );
 
 async function handleSend() {
+  if (repliesClosed.value) return;
   const rawMsg = inputMsg.value.trim();
   if (!rawMsg && images.value.length === 0) return;
   if (sending.value) return;
@@ -2332,6 +2515,18 @@ async function handleSend() {
 </script>
 
 <style scoped>
+.reply-closed-note { padding: 12px 0; color: var(--text-secondary); }
+.reply-more { min-width: 28px; }
+.reply-action-list { display: grid; gap: 2px; }
+.reply-action-list button { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 8px 12px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-primary); font: inherit; text-align: left; }
+.reply-action-list button:hover:not(:disabled) { background: var(--background); }
+.reply-action-list button:disabled { opacity: .55; }
+.reply-action-list button i { width: 18px; text-align: center; }
+.hidden-replies { max-height: min(520px, 52dvh); overflow: auto; }
+.hidden-reply { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border-light); }
+.hidden-reply-copy { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.hidden-reply-copy p { margin: 4px 0 0; color: var(--text-secondary); white-space: pre-wrap; }
+
 .notification-comment-target {
   background: var(--primary-light, rgba(0, 190, 100, 0.1));
   outline: 2px solid var(--primary-color, #00b968);

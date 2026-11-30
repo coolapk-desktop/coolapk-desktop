@@ -25,14 +25,14 @@
     <div v-else-if="!hasPageContent" class="state-wrapper">
       <EmptyState title="页面暂无可显示的内容" :description="isEquipmentPage ? '装备页面暂无数据，请稍后重试' : '请使用上方“系统浏览器”打开完整网页'" />
     </div>
-    <div v-else class="external-content" v-html="renderedHtml" @click="handleAnchorClick"></div>
+    <div v-else class="external-content" v-html="renderedHtml" @click="handleAnchorClick(router, $event)"></div>
   </div>
 </template>
 
 <script setup lang="ts">
 import { vPullRefresh } from '../directives/pullRefresh';
 import { ref, computed, watch } from 'vue';
-import { useRoute } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import { CoolapkTauriAPI } from '../api/coolapk';
 import { coolapkHtmlToPlainText, sanitizeCoolapkHtml } from '../utils/sanitizeHtml';
 import { handleAnchorClick } from '../utils/anchorClick';
@@ -45,6 +45,8 @@ import { isFeedReportUrl } from '../utils/feedReport';
 import { isEquipmentPageUrl, parseEquipmentPage } from '../utils/equipmentPage';
 import EquipmentContent from '../components/profile/EquipmentContent.vue';
 import { showToast } from '../utils/toast';
+
+const router = useRouter();
 
 const route = useRoute();
 

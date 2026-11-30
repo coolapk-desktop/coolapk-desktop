@@ -18,6 +18,15 @@ describe('renderCoolapkRichText', () => {
     expect(html).toContain('doge.png');
   });
 
+  it('把动态和私信中的纯文本回复链接变为可点击的原回复入口', () => {
+    const html = renderCoolapkRichText('看看这条回复 https://www.coolapk.com/feed/42?rid=22。<a href="/feed/42?rid=21">原有链接</a>');
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const links = doc.querySelectorAll('a');
+    expect(links).toHaveLength(2);
+    expect(links[0].href).toBe('https://www.coolapk.com/feed/42?rid=22');
+    expect(links[1].textContent).toBe('原有链接');
+  });
+
   it('空输入返回空字符串', () => {
     expect(renderCoolapkRichText('')).toBe('');
   });

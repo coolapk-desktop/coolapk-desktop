@@ -1,13 +1,44 @@
 import { sanitizeCoolapkHtml } from './sanitizeHtml';
 import { renderCoolapkEmoji } from './coolapkEmoji';
 
+const coolapkReplyLink = /https:\/\/www\.coolapk\.com\/feed\/[1-9]\d*\?rid=[1-9]\d*(?![\w%&=/?#.-])/gi;
+
+// 私信和动态可能直接返回纯文本的回复链接，已有的服务端链接原样保留。
+function linkCoolapkReplies(html: string): string {
+  if (!html.includes('?rid=')) return html;
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT);
+  const nodes: Text[] = [];
+  while (walker.nextNode()) {
+    const node = walker.currentNode as Text;
+    if (!node.parentElement?.closest('a') && node.data.includes('?rid=')) nodes.push(node);
+  }
+  for (const node of nodes) {
+    const matches = [...node.data.matchAll(coolapkReplyLink)];
+    if (!matches.length) continue;
+    const fragment = doc.createDocumentFragment();
+    let offset = 0;
+    for (const match of matches) {
+      fragment.append(node.data.slice(offset, match.index));
+      const anchor = doc.createElement('a');
+      anchor.href = match[0];
+      anchor.textContent = '查看原回复';
+      fragment.append(anchor);
+      offset = match.index + match[0].length;
+    }
+    fragment.append(node.data.slice(offset));
+    node.replaceWith(fragment);
+  }
+  return doc.body.innerHTML;
+}
+
 /**
  * 统一渲染酷安富文本：先安全化（去标签/防注入），再渲染 [表情] 代码。
  * 所有动态/评论/通知正文渲染都应走此函数。
  */
 export function renderCoolapkRichText(text: string, keyword?: string): string {
   if (!text) return '';
-  return renderCoolapkEmoji(sanitizeCoolapkHtml(text, keyword));
+  return renderCoolapkEmoji(linkCoolapkReplies(sanitizeCoolapkHtml(text, keyword)));
 }
 
 /** 通知中的纯文本网址也显示为独立链接，只处理文本节点，保留已有链接和安全化结果。 */

@@ -2763,6 +2763,8 @@ impl CoolapkClient {
         copy_first_field(&mut cleaned, obj, "enableModify", &["enableModify", "enable_modify"]);
         // 官方 publish_status=1 表示仅自己可见；不能用审核/发布状态 status 代替。
         copy_first_field(&mut cleaned, obj, "publishStatus", &["publishStatus", "publish_status"]);
+        copy_first_field(&mut cleaned, obj, "replyControl", &["replyControl", "disallow_reply", "disallowReply"]);
+        copy_first_field(&mut cleaned, obj, "canDisallowReply", &["canDisallowReply", "can_disallow_reply"]);
 
         // 列表接口会把关联标的和视频字段放在这些扩展字段中，必须在归一化时保留下来。
         copy_first_field(&mut cleaned, obj, "targetRow", &["targetRow", "target_row"]);
@@ -6296,7 +6298,19 @@ impl CoolapkClient {
         let raw = self
             .api_get("/v6/user/hitHistoryList", &query)
             .await?;
-        Ok(json!({ "code": 200, "data": Self::extract_history_list(&raw) }))
+        let response = wrap_api_data(raw)?;
+        Ok(json!({ "code": 200, "data": Self::extract_history_list(&response) }))
+    }
+
+    /// 删除一条云端浏览记录，history 是记录 ID。
+    pub async fn delete_view_history(&self, history_id: &str) -> Result<Value, String> {
+        if history_id.trim().is_empty() { return Err("缺少浏览记录 ID".to_string()); }
+        wrap_api_data(self.api_post("/v6/user/deleteViewHistory", &[], &[("history", history_id.to_string())]).await?)
+    }
+
+    /// 清空当前账号的云端浏览记录。
+    pub async fn clear_view_history(&self) -> Result<Value, String> {
+        wrap_api_data(self.api_post("/v6/user/clearViewHistory", &[], &[]).await?)
     }
 
     /// 内容回收站/垃圾动态列表（仅账号具备审核权限时可读）
@@ -6334,7 +6348,8 @@ impl CoolapkClient {
                 ],
             )
             .await?;
-        Ok(json!({ "code": 200, "data": Self::extract_cleaned_list(&raw) }))
+        let response = wrap_api_data(raw)?;
+        Ok(json!({ "code": 200, "data": Self::extract_cleaned_list(&response) }))
     }
 
     /// 用户最近历史（访问过的用户/话题等）
@@ -7108,6 +7123,39 @@ impl CoolapkClient {
             ("nodeId", uid.to_string()),
             ("feedId", feed_id.to_string()),
         ]).await?)
+    }
+
+    pub async fn set_feed_visibility(&self, feed_id: &str, private: bool) -> Result<Value, String> {
+        wrap_api_data(self.api_post("/v6/feed/updatePublishStatus", &[], &[("id", feed_id.to_string()), ("publish_status", u8::from(private).to_string())]).await?)
+    }
+
+    pub async fn set_feed_reply_control(&self, feed_id: &str, value: u8) -> Result<Value, String> {
+        if value > 3 { return Err("无效的回复权限".to_string()); }
+        // 官方先校验帖子能否设置回复权限，再提交实际变更。
+        let permission = self.api_post("/v6/feed/checkCanUpdateDisallowReply", &[], &[("id", feed_id.to_string())]).await?;
+        if permission.get("status").is_some_and(|status| !status.is_null()) {
+            let message = permission.get("message").and_then(Value::as_str).unwrap_or("此动态无法修改回复权限");
+            return Err(message.to_string());
+        }
+        wrap_api_data(permission)?;
+        wrap_api_data(self.api_post("/v6/feed/updateDisallowReply", &[], &[("id", feed_id.to_string()), ("value", value.to_string())]).await?)
+    }
+
+    /// 官方取消置顶以动态为单位，按动态 ID 移除当前置顶回复。
+    pub async fn set_feed_reply_top(&self, feed_id: &str, reply_id: &str, top: bool) -> Result<Value, String> {
+        let mut form = vec![("feedId", feed_id.to_string())];
+        let path = if top {
+            form.push(("replyId", reply_id.to_string()));
+            "/v6/feed/addReplyTopToFeed"
+        } else {
+            "/v6/feed/cancelReplyTopFromFeed"
+        };
+        wrap_api_data(self.api_post(path, &[], &form).await?)
+    }
+
+    pub async fn set_feed_reply_hidden(&self, reply_id: &str, hidden: bool) -> Result<Value, String> {
+        let path = if hidden { "/v6/feed/hideReply" } else { "/v6/feed/resumeHideReply" };
+        wrap_api_data(self.api_post(path, &[("id", reply_id.to_string())], &[]).await?)
     }
 
     /// 删除自己发布的动态（需登录）

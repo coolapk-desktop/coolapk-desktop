@@ -55,6 +55,18 @@ describe('官方详情评论加载', () => {
       expect(document.querySelector('.test-owned-actions')).toBeNull();
     } finally { wrapper.unmount(); }
   });
+  it('官方回复分享链接的 rid 参数也能定位楼层', async () => {
+    mocks.routeFullPath.value = '/feed/42?rid=22';
+    mocks.query = { rid: '22' };
+    mocks.context.mockReturnValue(null);
+    mocks.detail.mockResolvedValue({ data: { id: '42', username: '酷友', message: '正文' } });
+    const wrapper = mount(FeedDetailPage, { props: { feedId: '42' }, global: { stubs: { FeedCard: { props: ['targetReplyId'], template: '<div>{{ targetReplyId }}</div>' } } } });
+    try {
+      await flushPromises();
+      expect(wrapper.text()).toContain('22');
+    } finally { wrapper.unmount(); }
+  });
+
   it('详情向下阅读收起底栏，反向滚动恢复，关闭设置后保持显示', async () => {
     mocks.context.mockReturnValue(null);
     mocks.detail.mockResolvedValue({ data: { id: '42', username: '酷友', message: '正文' } });

@@ -33,7 +33,7 @@
             </span>
           </div>
           <h2 class="detail-title">{{ infoTitle || '未命名好物' }}</h2>
-          <div v-if="infoMessage" class="detail-message" v-html="formattedMessage" @click="handleAnchorClick"></div>
+          <div v-if="infoMessage" class="detail-message" v-html="formattedMessage" @click="handleAnchorClick(router, $event)"></div>
 
           <FeedHeader :is-edited="isFeedEdited(feed)" :edit-history-available="false"
             :uid="feedUid"
@@ -165,6 +165,7 @@
 </template>
 
 <script setup lang="ts">
+import { useRouter } from 'vue-router';
 import { vPullRefresh } from '../../directives/pullRefresh';
 import { isFeedEdited } from '../../utils/feedEditStatus';
 import { ref, computed, watch } from 'vue';
@@ -202,6 +203,8 @@ import { useSettingsStore } from '../../stores/settings';
 import { showToast } from '../../utils/toast';
 import { getErrorMessage } from '../../utils/errors';
 import { syncFavoriteToFeed } from '../../utils/feedFavorite';
+
+const router = useRouter();
 
 const props = withDefaults(
   defineProps<{

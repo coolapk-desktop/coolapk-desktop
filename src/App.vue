@@ -67,7 +67,7 @@
           :aria-label="updateInfo.hasNew ? '更新内容' : '当前版本更新日志'"
           tabindex="0"
           v-html="renderReleaseMarkdown(updateInfo.releaseNotes || '')"
-          @click="handleAnchorClick"
+          @click="handleAnchorClick(router, $event)"
         ></div>
 
         <p v-if="updateInfo.hasNew && !canInstallInApp" class="startup-update-notes">
@@ -114,7 +114,7 @@
           aria-label="更新日志"
           tabindex="0"
           v-html="renderReleaseMarkdown(downloadNotice.releaseNotes)"
-          @click="handleAnchorClick"
+          @click="handleAnchorClick(router, $event)"
         ></div>
         <p class="startup-update-notes">已发现新版本，更新包正在后台下载。下载完成后会再次提示是否立即更新。</p>
         <p v-if="downloading" class="startup-update-notes">
@@ -141,7 +141,7 @@
           aria-label="更新日志"
           tabindex="0"
           v-html="renderReleaseMarkdown(readyInfo.releaseNotes)"
-          @click="handleAnchorClick"
+          @click="handleAnchorClick(router, $event)"
         ></div>
         <p class="startup-update-notes">
           {{ isAndroid

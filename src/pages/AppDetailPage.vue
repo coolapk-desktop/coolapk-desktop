@@ -183,13 +183,13 @@
         <!-- 应用简介描述 -->
         <div class="section-card">
           <h3 class="section-title"><i class="fas fa-align-left icon"></i> 应用简介</h3>
-          <div class="description-body" v-html="formattedDescription" @click="handleAnchorClick"></div>
+          <div class="description-body" v-html="formattedDescription" @click="handleAnchorClick(router, $event)"></div>
         </div>
 
         <!-- 更新日志 -->
         <div v-if="formattedChangeLog" class="section-card">
           <h3 class="section-title"><i class="fas fa-clock-rotate-left icon"></i> 新版更新日志</h3>
-          <div class="changelog-body" v-html="formattedChangeLog" @click="handleAnchorClick"></div>
+          <div class="changelog-body" v-html="formattedChangeLog" @click="handleAnchorClick(router, $event)"></div>
         </div>
 
         <!-- 相关推荐 -->

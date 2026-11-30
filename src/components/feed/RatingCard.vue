@@ -2,6 +2,8 @@
   <article ref="cardRef" class="rating-card" @click="handleCardClick">
     <!-- 头部用户信息 -->
     <FeedHeader :is-edited="isFeedEdited(feed)" :edit-history-available="false"
+      :managed-feed="feed"
+      :self-only="Number(feed.publishStatus ?? feed.publish_status) === 1"
       :uid="feed.uid || feed.userInfo?.uid"
       :avatar="feed.userAvatar || feed.userInfo?.userAvatar"
       :plugin-url="(feed.userInfo as any)?.avatar_plugin_url || (feed as any).avatar_plugin_url || (feed as any).userAvatarPluginUrl"
@@ -105,7 +107,10 @@
     <div v-if="showComments" class="inline-comment-wrapper" @click.stop="touchActiveComments(feed.id)">
       <FeedCommentSection
         :feed-id="feed.id"
+        :pinned-comments="feed.topReplyRows || []"
+        @pinned-comments-change="feed.topReplyRows = $event"
         :feed-uid="feed.uid || feed.userInfo?.uid"
+        :reply-control="feed.replyControl ?? feed.disallow_reply ?? feed.disallowReply"
         :feed-username="feed.username"
         :default-sort-mode="commentsSortMode"
         :total-comment-count="feed.replynum"
@@ -169,6 +174,7 @@
 </template>
 
 <script setup lang="ts">
+import { useRouter } from 'vue-router';
 import { isFeedEdited } from '../../utils/feedEditStatus';
 import { ref, computed, watch, nextTick, onUnmounted, onDeactivated } from 'vue';
 import FeedHeader from './FeedHeader.vue';
@@ -202,6 +208,8 @@ import { extractFeedImageInputs } from '../../utils/livePhoto';
 import { registerOpenComments, touchActiveComments } from '../../utils/activeCommentTracker';
 import { queueFavoriteContentIndexEntry, removeFavoriteContentIndexEntry } from '../../utils/favoriteContentIndex';
 import { syncFavoriteToFeed } from '../../utils/feedFavorite';
+
+const router = useRouter();
 
 const settingsStore = useSettingsStore();
 const showDeviceInfo = computed(() => settingsStore.settings.showDeviceInfo);
@@ -610,7 +618,7 @@ const targetProduct = computed(() => {
 });
 
 function handleRatingTextClick(event: Event) {
-  handleAnchorClick(event, props.feed.id);
+  handleAnchorClick(router, event, props.feed.id);
 }
 
 const cardRef = ref<HTMLElement | null>(null);
