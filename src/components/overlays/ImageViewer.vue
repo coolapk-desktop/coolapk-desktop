@@ -33,8 +33,6 @@
               <span>Live</span>
               <span v-if="liveResolving" class="viewer-live-loading"><i class="fas fa-circle-notch fa-spin"></i></span>
             </button>
-            <button v-if="currentHdrEnabled && nativeHdrAvailable" class="topbar-hdr-badge" type="button" :disabled="openingNativeHdr" aria-label="以 HDR 显示原图" title="以 HDR 显示原图" @click.stop="openNativeHdr">HDR</button>
-            <span v-else-if="currentHdrEnabled" class="topbar-hdr-badge">HDR</span>
           </div>
           <div v-if="showWindowControls || (usesMacOverlay && !isFullscreen)" class="viewer-drag-region" data-tauri-drag-region></div>
           <div class="topbar-actions">
@@ -327,8 +325,7 @@ const liveVideoCodecChecks = new Map<string, Promise<{ codec: LiveVideoCodec | n
 const originalLoadedMap = ref<Record<number, boolean>>({});
 const originalLoadingMap = ref<Record<number, boolean>>({});
 const showingHdrFallback = ref(false);
-const nativeHdrAvailable = ref(false);
-const openingNativeHdr = ref(false);
+let nativeHdrRequestId = 0;
 
 let startX = 0;
 let startY = 0;
@@ -528,17 +525,10 @@ const showOriginalControl = computed(() => {
   return !isCurrentOriginalLoaded.value && (!currentItem.value || !usesSdrPreview(currentItem.value));
 });
 
-async function openNativeHdr() {
-  const item = currentItem.value;
-  if (!item || !currentHdrEnabled.value || openingNativeHdr.value) return;
-  openingNativeHdr.value = true;
-  try {
-    await CoolapkTauriAPI.openHdrImageViewer(itemHdrUrl(item));
-  } catch (error) {
-    showToast(getErrorMessage(error, '打开 HDR 图片失败'), 'error');
-  } finally {
-    openingNativeHdr.value = false;
-  }
+function setNativeHdrImage(url: string | null) {
+  // 同一毫秒内的切图也保持请求顺序，页面重载后从当前时间继续编号。
+  nativeHdrRequestId = Math.max(Date.now() * 1000, nativeHdrRequestId + 1);
+  void CoolapkTauriAPI.setHdrImageViewer(nativeHdrRequestId, url).catch(error => console.warn('原生 HDR 图片加载失败:', error));
 }
 
 async function resolveImageData(url: string): Promise<boolean> {
@@ -1039,10 +1029,17 @@ watch(currentItem, () => {
   loadCurrentMedia();
 }, { immediate: true });
 
-watch(currentHdrEnabled, async (enabled) => {
-  if (enabled && isTauri() && /android/i.test(navigator.userAgent)) {
-    nativeHdrAvailable.value = await CoolapkTauriAPI.supportsHdrImageViewer().catch(() => false);
-  }
+const nativeHdrUrl = computed(() => {
+  const item = currentItem.value;
+  if (!viewerData.value || noImageMode.value || !item || !currentHdrEnabled.value || !isTauri() || !/android/i.test(navigator.userAgent)) return '';
+  // WebView 能直接显示 HDR 时，复用应用内查看器的缩放和切图操作。
+  if (window.matchMedia('(dynamic-range: high)').matches) return '';
+  // 等原图进入缓存后交给原生解码，切图时无需再并发下载一次原图。
+  if (!displaySrc.value || showingHdrFallback.value) return '';
+  return normalizeResourceUrl(itemHdrUrl(item));
+});
+watch(nativeHdrUrl, (url, previousUrl) => {
+  if (url || previousUrl) setNativeHdrImage(url || null);
 }, { immediate: true });
 
 watch(() => settingsStore.settings.hdrImageDisplay, () => {
@@ -1591,6 +1588,7 @@ onMounted(() => {
   window.addEventListener('resize', updateViewportSize);
 });
 onUnmounted(() => {
+  if (nativeHdrUrl.value) setNativeHdrImage(null);
   settingsStore.setAndroidImageViewerBackground(false);
   clearSingleTapClose();
   window.removeEventListener('keydown', handleKeydown);
@@ -1655,8 +1653,7 @@ onUnmounted(() => {
   font-weight: var(--font-weight-medium, 500);
 }
 
-.topbar-live-badge,
-.topbar-hdr-badge {
+.topbar-live-badge {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -1670,24 +1667,11 @@ onUnmounted(() => {
   font-weight: 600;
   transition: background-color 0.18s ease, color 0.18s ease;
   user-select: none;
-}
-
-.topbar-live-badge,
-button.topbar-hdr-badge:not(:disabled) {
   cursor: pointer;
 }
 
-.topbar-live-badge:hover,
-button.topbar-hdr-badge:not(:disabled):hover {
+.topbar-live-badge:hover {
   background: rgba(255, 255, 255, 0.25);
-}
-
-@media (pointer: coarse) {
-  button.topbar-hdr-badge {
-    min-width: 44px;
-    min-height: 36px;
-    justify-content: center;
-  }
 }
 
 .topbar-live-badge.is-playing {

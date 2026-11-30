@@ -36,14 +36,14 @@ const imageStub = defineComponent({
 
 const originalMatchMedia = window.matchMedia;
 
-it('关闭 HDR 后隐藏角标，实况仍可播放', async () => {
+it('切换 HDR 设置时缩略图始终只显示实况角标', async () => {
   const wrapper = mount(LivePhotoPreview, { props: { item: { ...liveItem, isHdr: true } }, global: { stubs: { AppImage: imageStub } } });
   try {
-    expect(wrapper.get('.hdr-badge').text()).toBe('HDR');
+    expect(wrapper.text()).not.toContain('HDR');
     expect(wrapper.get('.live-badge').text()).toBe('Live');
     useSettingsStore().settings.hdrImageDisplay = false;
     await nextTick();
-    expect(wrapper.find('.hdr-badge').exists()).toBe(false);
+    expect(wrapper.text()).not.toContain('HDR');
     expect(wrapper.get('.live-badge').text()).toBe('Live');
   } finally { wrapper.unmount(); }
 });

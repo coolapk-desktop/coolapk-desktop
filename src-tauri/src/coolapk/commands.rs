@@ -1039,32 +1039,27 @@ pub async fn open_image_in_system_viewer(
 }
 
 #[tauri::command]
-pub async fn supports_hdr_image_viewer(app: tauri::AppHandle) -> Result<bool, String> {
-    #[cfg(target_os = "android")]
-    return Ok(call_android_update_method(&app, "supportsHdrImageViewer", String::new()).await? == "supported");
-    #[cfg(not(target_os = "android"))]
-    { let _ = app; Ok(false) }
-}
-
-#[tauri::command]
-pub async fn open_hdr_image_viewer(state: State<'_, AppState>, app: tauri::AppHandle, url: String) -> Result<(), String> {
+pub async fn set_hdr_image_viewer(state: State<'_, AppState>, app: tauri::AppHandle, request_id: u64, url: Option<String>) -> Result<(), String> {
     #[cfg(target_os = "android")]
     {
-        if !supports_hdr_image_viewer(app.clone()).await? { return Err("当前设备无法显示 HDR 图片".into()); }
+        // 先登记并关闭旧图，下载完成后由原生侧再次核对请求是否仍有效。
+        let status = call_android_update_method(&app, "prepareHdrImage", request_id.to_string()).await?;
+        let Some(url) = url.filter(|_| status == "supported") else { return Ok(()); };
         let data_url = get_image_data_url(state, app.clone(), url, None, None).await?;
         let (_, bytes) = decode_image_data_url(&data_url)?;
         let dir = image_cache_root(&app, None)?;
         tokio::fs::create_dir_all(&dir).await.map_err(|error| format!("创建图片缓存目录失败：{error}"))?;
         let name = format!("hdr-{}-{}.tmp", std::process::id(), IMAGE_TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed));
         let path = save_image_bytes(&dir, &name, &bytes).await?;
-        let result = call_android_update_method(&app, "showHdrImage", path.to_string_lossy().into_owned()).await.and_then(|status| {
-            if status == "opened" { Ok(()) } else { Err(status.strip_prefix("error:").unwrap_or(&status).to_string()) }
+        let payload = json!({ "requestId": request_id, "path": path.to_string_lossy() });
+        let result = call_android_update_method(&app, "showHdrImage", payload.to_string()).await.and_then(|status| {
+            if matches!(status.as_str(), "queued" | "superseded") { Ok(()) } else { Err(status.strip_prefix("error:").unwrap_or(&status).to_string()) }
         });
         if result.is_err() { let _ = tokio::fs::remove_file(path).await; }
         result
     }
     #[cfg(not(target_os = "android"))]
-    { let _ = (state, app, url); Err("原生 HDR 查看器仅在 Android 可用".into()) }
+    { let _ = (state, app, request_id, url); Ok(()) }
 }
 
 async fn save_image_bytes(

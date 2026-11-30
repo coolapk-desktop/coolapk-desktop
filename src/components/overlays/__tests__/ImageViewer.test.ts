@@ -135,7 +135,7 @@ describe('原图加载成功后隐藏入口', () => {
     try {
       useAppStore().openImageViewer([{ sourceUrl: original, compressedUrl: 'https://image.coolapk.com/feed/cover.jpg' }], 0);
       await flushPromises();
-      expect(wrapper.get('.topbar-hdr-badge').text()).toBe('HDR');
+      expect(wrapper.get('.viewer-topbar').text()).not.toContain('HDR');
       expect(wrapper.get('.viewer-img.is-hdr').attributes('src')).toBe(dataOf(original));
       expect(wrapper.find('.raw-image-btn').exists()).toBe(false);
 
@@ -157,7 +157,7 @@ describe('原图加载成功后隐藏入口', () => {
       await flushPromises();
       settings.settings.hdrImageDisplay = false;
       await flushPromises();
-      expect(wrapper.find('.topbar-hdr-badge').exists()).toBe(false);
+      expect(wrapper.get('.viewer-topbar').text()).not.toContain('HDR');
       expect(wrapper.find('.viewer-img.is-hdr').exists()).toBe(false);
       expect(wrapper.get('.viewer-img').attributes('src')).toBe(dataOf(`${original}.m.jpg`));
       await wrapper.get('.raw-image-btn').trigger('click');

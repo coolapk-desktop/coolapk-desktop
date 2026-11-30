@@ -95,7 +95,7 @@
       <div class="setting-row">
         <div class="row-info">
           <span class="row-label">查看完整 HDR 效果</span>
-          <span class="row-sub">关闭后，应用内按普通亮度显示图片并隐藏 HDR 角标</span>
+          <span class="row-sub">关闭后，应用内按普通亮度显示图片</span>
         </div>
         <AppSwitch v-model="settingsStore.settings.hdrImageDisplay" aria-label="查看完整 HDR 效果" />
       </div>

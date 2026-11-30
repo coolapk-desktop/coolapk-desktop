@@ -2,6 +2,7 @@ import { mount, flushPromises } from '@vue/test-utils';
 import { afterEach, expect, it, vi } from 'vitest';
 import * as tauriCore from '@tauri-apps/api/core';
 import { useAppStore } from '../../../stores/app';
+import { useSettingsStore } from '../../../stores/settings';
 import { CoolapkTauriAPI } from '../../../api/coolapk';
 import * as codecs from '../../../utils/liveVideoCodec';
 import ImageViewer from '../ImageViewer.vue';
@@ -16,20 +17,40 @@ vi.mock('../../../utils/resourceCache', async importOriginal => ({
 }));
 afterEach(() => vi.restoreAllMocks());
 
-it('Android 的 HDR 按钮把有 HDR 标记的原图地址交给原生查看器', async () => {
+it('Android WebView 无法显示 HDR 时自动加载原生 HDR，关闭设置时取消', async () => {
   vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Linux; Android 14)');
-  const supported = vi.spyOn(CoolapkTauriAPI, 'supportsHdrImageViewer').mockResolvedValue(true);
-  const open = vi.spyOn(CoolapkTauriAPI, 'openHdrImageViewer').mockResolvedValue(undefined);
+  const setHdr = vi.spyOn(CoolapkTauriAPI, 'setHdrImageViewer').mockResolvedValue(undefined);
   const store = useAppStore();
+  const settings = useSettingsStore();
   const wrapper = mount(ImageViewer, { global: { stubs: { Teleport: true } } });
   vi.spyOn(tauriCore, 'isTauri').mockReturnValue(true);
   const original = 'https://image.coolapk.com/feed/scene-xhdr@1920x1080.jpg';
   try {
     store.openImageViewer([{ sourceUrl: 'https://image.coolapk.com/feed/scene.jpg', compressedUrl: `${original}.m.jpg` }], 0);
     await flushPromises();
-    expect(supported).toHaveBeenCalledOnce();
-    await wrapper.get('button.topbar-hdr-badge').trigger('click');
-    expect(open).toHaveBeenCalledWith(original);
+    expect(wrapper.get('.viewer-topbar').text()).not.toContain('HDR');
+    expect(setHdr).toHaveBeenCalledExactlyOnceWith(expect.any(Number), original);
+    const openRequestId = setHdr.mock.calls[0]![0];
+
+    settings.settings.hdrImageDisplay = false;
+    await flushPromises();
+    expect(setHdr).toHaveBeenLastCalledWith(expect.any(Number), null);
+    expect(setHdr.mock.calls[1]![0]).toBeGreaterThan(openRequestId);
+  } finally { wrapper.unmount(); }
+});
+
+it('Android WebView 能显示 HDR 时保留应用内查看器', async () => {
+  vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Linux; Android 14)');
+  const mediaQueryList = window.matchMedia('');
+  vi.spyOn(window, 'matchMedia').mockImplementation(query => ({ ...mediaQueryList, media: query, matches: query === '(dynamic-range: high)' }));
+  const setHdr = vi.spyOn(CoolapkTauriAPI, 'setHdrImageViewer').mockResolvedValue(undefined);
+  const wrapper = mount(ImageViewer, { global: { stubs: { Teleport: true } } });
+  vi.spyOn(tauriCore, 'isTauri').mockReturnValue(true);
+  try {
+    useAppStore().openImageViewer(['https://image.coolapk.com/feed/scene-xhdr@1920x1080.jpg'], 0);
+    await flushPromises();
+    expect(wrapper.find('.viewer-img.is-hdr').exists()).toBe(true);
+    expect(setHdr).not.toHaveBeenCalled();
   } finally { wrapper.unmount(); }
 });
 

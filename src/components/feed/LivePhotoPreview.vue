@@ -53,8 +53,6 @@
       @error="handleVideoError"
     ></video>
 
-    <span v-if="item.isHdr && settingsStore.settings.hdrImageDisplay" class="hdr-badge">HDR</span>
-
     <span
       v-if="item.isLivePhoto || isGif"
       class="live-badge"
@@ -452,21 +450,6 @@ watch(() => props.gifAutoPlay, enabled => {
 .live-photo-preview.is-single.is-long .live-photo-video {
   object-fit: cover;
   object-position: top center;
-}
-
-.hdr-badge {
-  position: absolute;
-  top: 6px;
-  left: 6px;
-  z-index: 2;
-  padding: 3px 6px;
-  border-radius: 4px;
-  background: rgba(0, 0, 0, 0.7);
-  color: #fff;
-  font-size: 11px;
-  font-weight: 600;
-  line-height: 1.2;
-  pointer-events: none;
 }
 
 .live-badge {
