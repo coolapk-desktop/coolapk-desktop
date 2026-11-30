@@ -1367,6 +1367,16 @@ pub async fn open_url(app: tauri::AppHandle, url: String, mode: Option<String>) 
             }
             true
         })
+        // 页面拿到服务端轮换后的 `.coolapk.com` 会话后，立即清掉注入的 host-only 副本，
+        // 否则两份 SESSID 会同时出现在请求头里，保存装备会被判「请求不合法」。
+        .on_page_load(move |window, payload| {
+            if !equipment_page || payload.event() != tauri::webview::PageLoadEvent::Finished { return; }
+            if payload.url().scheme() != "https" || payload.url().host_str() != Some("m.coolapk.com") { return; }
+            // 官方页面把产品缩略图写成 http://image.coolapk.com/…，Android WebView 默认禁止混合内容，
+            // 缩略图会全部加载失败；同一张图 https 也提供，升级子资源协议即可恢复。
+            let _ = window.eval(equipment_https_upgrade_script());
+            tauri::async_runtime::spawn(drop_equipment_host_only_cookies(window));
+        })
         .title(title)
         .user_agent("Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1")
         .inner_size(1100.0, 780.0);
@@ -1404,6 +1414,63 @@ fn equipment_window_error_script(message: &str) -> String {
     format!("document.title = '装备页面打开失败'; const body = document.body || document.documentElement.appendChild(document.createElement('body')); body.style.cssText = 'font:16px system-ui;padding:48px;color:#333;background:#fff'; body.textContent = '装备页面打开失败：' + {message};")
 }
 
+/// 官方装备页把产品缩略图写成 `http://image.coolapk.com/…`：
+/// Android WebView 默认 `MIXED_CONTENT_NEVER_ALLOW`，https 页面里的 http 图片会直接加载失败
+/// （桌面 WebKit/Chrome 会自动升级，所以只有 Android 看到破图）。
+/// 同一张图 https 同样可访问，因此在窗口内把 http 子资源升级为 https，
+/// 并把仍然失败的图隐藏掉，避免新增产品时服务端没给 logo 留下破图占位。
+fn equipment_https_upgrade_script() -> &'static str {
+    r#"(function () {
+  if (window.__coolapkEquipmentImages) return;
+  window.__coolapkEquipmentImages = true;
+  var watch = function (img) {
+    if (!img || img.nodeName !== 'IMG' || img.dataset.coolapkWatch) return;
+    img.dataset.coolapkWatch = '1';
+    img.addEventListener('error', function () { img.style.visibility = 'hidden'; }, { once: true });
+  };
+  var upgrade = function (img) {
+    if (!img || img.nodeName !== 'IMG') return;
+    var raw = img.getAttribute('src') || '';
+    if (!raw) { img.style.visibility = 'hidden'; return; }
+    if (raw.indexOf('http://') === 0) {
+      watch(img);
+      img.setAttribute('src', 'https://' + raw.slice('http://'.length));
+    } else if (raw.indexOf('https://') === 0) {
+      watch(img);
+    }
+  };
+  var scan = function (root) {
+    if (!root || root.nodeType !== 1) return;
+    if (root.nodeName === 'IMG') upgrade(root);
+    var images = root.querySelectorAll ? root.querySelectorAll('img') : [];
+    for (var i = 0; i < images.length; i++) upgrade(images[i]);
+  };
+  var start = function () {
+    scan(document.body || document.documentElement);
+    new MutationObserver(function (records) {
+      for (var i = 0; i < records.length; i++) {
+        var added = records[i].addedNodes;
+        for (var j = 0; j < added.length; j++) scan(added[j]);
+      }
+    }).observe(document.documentElement, { childList: true, subtree: true });
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });
+  else start();
+})();"#
+}
+
+/// 装备页面 Cookie 的核对地址。
+const EQUIPMENT_COOKIE_URL: &str = "https://m.coolapk.com/mp/do";
+/// 注入用的 host-only 域：Linux/macOS 的 Cookie API 写不出带前导点的域 Cookie，
+/// 窗口打开时网页还没有任何会话，首次 GET 只能靠这份 host-only 登录身份。
+const EQUIPMENT_HOST_ONLY_DOMAIN: &str = "m.coolapk.com";
+/// 酷安网页自己下发的域 Cookie（写入时带前导点，Android/Windows 走这条）。
+const EQUIPMENT_SERVER_COOKIE_ATTR: &str = ".coolapk.com";
+/// 同上，cookie crate 读回时会去掉前导点的形式。Linux/macOS 既不能替换也不能删除这类记录，
+/// 只能由网页与服务端维护；注入的 host-only 副本必须在页面拿到它之后清掉
+/// （见 `equipment_host_only_cleanup`）。
+const EQUIPMENT_SERVER_COOKIE_DOMAIN: &str = "coolapk.com";
+
 fn equipment_webview_cookies(header: &str) -> Vec<tauri::webview::Cookie<'static>> {
     header.split(';').filter_map(|part| {
         let (name, value) = part.trim().split_once('=')?;
@@ -1414,8 +1481,50 @@ fn equipment_webview_cookies(header: &str) -> Vec<tauri::webview::Cookie<'static
         }
         // 凭据只作用于装备网页域，不交给前端脚本或任意外部网址。
         Some(tauri::webview::Cookie::build((name.to_string(), value.trim().to_string()))
-            .domain("m.coolapk.com").path("/").secure(true).http_only(true).build())
+            .domain(EQUIPMENT_HOST_ONLY_DOMAIN).path("/").secure(true).http_only(true).build())
     }).collect()
+}
+
+/// 页面已经拿到服务端下发的 `.coolapk.com` 会话后，注入的 host-only 副本必须删掉：
+/// 同名 Cookie 会同时出现在请求头里，而 host-only 副本的会话是旧的，浏览器把它排在前面，
+/// 服务端就会用过期会话校验 requestHash，保存或移除装备返回「服务器错误，请求不合法！」。
+/// 只有在同名域 Cookie 已存在时才删，避免把首次加载唯一的一份登录态清空。
+fn equipment_host_only_cleanup(
+    cookies: &[tauri::webview::Cookie<'_>],
+) -> Vec<tauri::webview::Cookie<'static>> {
+    cookies
+        .iter()
+        .filter(|cookie| cookie.domain() == Some(EQUIPMENT_HOST_ONLY_DOMAIN)
+            && cookies.iter().any(|other| {
+                other.domain() == Some(EQUIPMENT_SERVER_COOKIE_DOMAIN) && other.name() == cookie.name()
+            }))
+        .map(|cookie| cookie.clone().into_owned())
+        .collect()
+}
+
+async fn drop_equipment_host_only_cookies(window: tauri::WebviewWindow) {
+    let _ = tokio::task::spawn_blocking(move || {
+        let Ok(target) = reqwest::Url::parse(EQUIPMENT_COOKIE_URL) else { return };
+        // 响应里的 Set-Cookie 可能比 load 事件晚一点点落地，最多重试 5 次（约 0.5s）。
+        for attempt in 0..5 {
+            let Ok(stored) = window.cookies_for_url(target.clone()) else { return };
+            let stale = equipment_host_only_cleanup(&stored);
+            if stale.is_empty() {
+                if attempt > 0 { log::info!("equipment.cookie_handoff_ok attempt={attempt}"); }
+                return;
+            }
+            if attempt == 0 { log::info!("equipment.cookie_handoff count={}", stale.len()); }
+            for cookie in stale {
+                if window.delete_cookie(cookie).is_err() {
+                    log::warn!("equipment.cookie_handoff_failed");
+                    return;
+                }
+            }
+            if attempt < 4 { std::thread::sleep(std::time::Duration::from_millis(100)); }
+        }
+        log::warn!("equipment.cookie_handoff_incomplete");
+    })
+    .await;
 }
 
 async fn sync_equipment_webview_cookie(window: &tauri::WebviewWindow, header: Option<&str>) -> Result<(), String> {
@@ -1428,18 +1537,17 @@ async fn sync_equipment_webview_cookie(window: &tauri::WebviewWindow, header: Op
         // Cookie API 是阻塞调用，放到独立线程才能让外层超时和窗口 UI 正常响应。
         let window = window.clone();
         return tokio::task::spawn_blocking(move || {
-        // 覆盖 WebView 中同名的旧账号 Cookie，包括根域 Cookie，避免重复 Cookie 让服务端误认账号。
+        // host-only 副本只留一条：先删掉上一轮留下的同名 host-only，再写入当前账号。
+        // 网页自己下发的 `.coolapk.com` 记录无法通过 Cookie API 定位（前导点被去掉），
+        // 只能在页面加载完成后清掉 host-only 副本，让服务端轮换过的那条成为唯一会话。
         #[cfg(not(windows))]
         {
-        let target = reqwest::Url::parse("https://m.coolapk.com/mp/do").unwrap();
+        let target = reqwest::Url::parse(EQUIPMENT_COOKIE_URL).unwrap();
         let existing = window.cookies_for_url(target).map_err(|_| "读取装备窗口登录态失败".to_string())?;
         for cookie in &cookies {
-            for old in existing.iter().filter(|old| old.name() == cookie.name()) {
-                let mut updated = old.clone();
-                updated.set_value(cookie.value().to_string());
-                updated.set_expires(None);
-                updated.set_max_age(None);
-                window.set_cookie(updated).map_err(|_| "同步装备窗口登录态失败".to_string())?;
+            for old in existing.iter().filter(|old| old.name() == cookie.name()
+                && old.domain() == Some(EQUIPMENT_HOST_ONLY_DOMAIN)) {
+                window.delete_cookie(old.clone()).map_err(|_| "同步装备窗口登录态失败".to_string())?;
             }
             window.set_cookie(cookie.clone()).map_err(|_| "同步装备窗口登录态失败".to_string())?;
         }
@@ -1447,12 +1555,17 @@ async fn sync_equipment_webview_cookie(window: &tauri::WebviewWindow, header: Op
         // 只核对登录身份；浏览器会自行更新追踪 Cookie，不能要求整份 Cookie 完全一致。
         // 原生存储写入可能异步落地，短暂等待后再读取，避免首次回读误判失败。
         for attempt in 0..10 {
-            let stored = window.cookies_for_url(reqwest::Url::parse("https://m.coolapk.com/mp/do").unwrap())
+            let stored = window.cookies_for_url(reqwest::Url::parse(EQUIPMENT_COOKIE_URL).unwrap())
                 .map_err(|_| "核对装备窗口登录态失败".to_string())?;
-            if equipment_cookie_store_matches(&cookies, &stored) { return Ok(()); }
-            if attempt < 9 { std::thread::sleep(Duration::from_millis(50)); }
+            match equipment_cookie_identity_conflict(&cookies, &stored) {
+                None => return Ok(()),
+                Some(name) => {
+                    if attempt < 9 { std::thread::sleep(Duration::from_millis(50)); continue; }
+                    log::warn!("equipment.cookie_identity_mismatch cookie={name}");
+                    return Err("装备窗口登录态未同步成功，请重新打开装备页面".to_string());
+                }
+            }
         }
-        log::warn!("equipment.cookie_identity_mismatch");
         Err("装备窗口登录态未同步成功，请重新打开装备页面".to_string())
         }).await.map_err(|_| "装备窗口登录态同步任务失败".to_string())?;
     }
@@ -1466,13 +1579,12 @@ async fn sync_equipment_webview_cookie(window: &tauri::WebviewWindow, header: Op
                     let manager = env.call_static_method("android/webkit/CookieManager", "getInstance", "()Landroid/webkit/CookieManager;", &[])?.l()?;
                     let address = env.new_string("https://m.coolapk.com/")?;
                     for cookie in cookies {
-                        // 同步当前账号的根域与页面域 Cookie，替换共享存储里的旧身份。
-                        for domain in [".coolapk.com", "m.coolapk.com"] {
-                            let mut scoped = cookie.clone();
-                            scoped.set_domain(domain);
-                            let value = env.new_string(scoped.to_string())?;
-                            env.call_method(&manager, "setCookie", "(Ljava/lang/String;Ljava/lang/String;)V", &[(&address).into(), (&value).into()])?;
-                        }
+                        // 只写 `.coolapk.com` 域下的那条：系统 CookieManager 能按域替换，
+                        // 再额外写一份 host-only 副本会让请求头出现新旧两个 SESSID。
+                        let mut scoped = cookie.clone();
+                        scoped.set_domain(EQUIPMENT_SERVER_COOKIE_ATTR);
+                        let value = env.new_string(scoped.to_string())?;
+                        env.call_method(&manager, "setCookie", "(Ljava/lang/String;Ljava/lang/String;)V", &[(&address).into(), (&value).into()])?;
                     }
                     env.call_method(&manager, "flush", "()V", &[])?;
                     Ok(())
@@ -1487,11 +1599,34 @@ async fn sync_equipment_webview_cookie(window: &tauri::WebviewWindow, header: Op
     }
 }
 
+
+/// 本地负责写入的那份 Cookie 记录的作用域：Windows 走原生接口，直接改
+/// `.coolapk.com` 继承下来的记录；Linux/macOS 只能写 host-only，页面加载后再交接给服务端记录。
 #[cfg(any(not(target_os = "android"), test))]
-fn equipment_cookie_store_matches(expected: &[tauri::webview::Cookie<'_>], stored: &[tauri::webview::Cookie<'_>]) -> bool {
-    expected.iter().filter(|cookie| matches!(cookie.name(), "SESSID" | "uid" | "token")).all(|cookie| {
-        let same_name: Vec<_> = stored.iter().filter(|old| old.name() == cookie.name()).collect();
-        !same_name.is_empty() && same_name.iter().all(|old| old.value() == cookie.value())
+fn equipment_managed_cookie_domain() -> &'static str {
+    #[cfg(any(windows, target_os = "android"))]
+    return EQUIPMENT_SERVER_COOKIE_DOMAIN;
+    #[cfg(not(any(windows, target_os = "android")))]
+    return EQUIPMENT_HOST_ONLY_DOMAIN;
+}
+
+/// 返回第一个身份不一致的 Cookie 名（SESSID/uid/token）：缺失、存在同名的其它值（重复记录）都算冲突。
+/// 只核对本地写入的那份记录，网页与服务端自管的 `.coolapk.com` 会话不参与比较。
+#[cfg(any(not(target_os = "android"), test))]
+fn equipment_cookie_identity_conflict<'a>(
+    expected: &'a [tauri::webview::Cookie<'_>],
+    stored: &[tauri::webview::Cookie<'_>],
+) -> Option<&'a str> {
+    let managed = equipment_managed_cookie_domain();
+    expected.iter().filter(|cookie| matches!(cookie.name(), "SESSID" | "uid" | "token")).find_map(|cookie| {
+        let same_name: Vec<_> = stored.iter()
+            .filter(|old| old.name() == cookie.name() && old.domain() == Some(managed))
+            .collect();
+        if same_name.is_empty() || same_name.iter().any(|old| old.value() != cookie.value()) {
+            Some(cookie.name())
+        } else {
+            None
+        }
     })
 }
 
@@ -1501,6 +1636,16 @@ fn is_equipment_action_url(url: &reqwest::Url, method: &str) -> bool {
         && url.path() == "/mp/do"
         && url.query_pairs().any(|(key, value)| key == "c" && value == "product")
         && url.query_pairs().any(|(key, value)| key == "m" && value == method)
+}
+
+/// 产品 logo 统一升级为 https：官方页面把它直接写进 `<img src>`，而 Android WebView
+/// 默认禁止混合内容，http 图会被拦掉。非 http(s) 地址返回空串，避免页面里出现无效图片。
+fn equipment_product_logo(raw: &str) -> String {
+    let raw = raw.trim();
+    if let Some(rest) = raw.strip_prefix("http://") {
+        return format!("https://{rest}");
+    }
+    if raw.starts_with("https://") { raw.to_string() } else { String::new() }
 }
 
 fn equipment_product_callback(product: &Value) -> Result<String, String> {
@@ -1514,12 +1659,14 @@ fn equipment_product_callback(product: &Value) -> Result<String, String> {
     };
     let id = number("id").unwrap_or(0);
     let title = product.get("title").and_then(Value::as_str).unwrap_or("");
-    let logo = product.get("logo").and_then(Value::as_str).unwrap_or("");
+    // 官方页面同样把 logo 直接写进 <img src>，http 图标在 Android WebView 里会被混合内容策略拦掉，
+    // 这里统一升级到 https；非 http(s) 地址不传，页面里由 https 升级脚本隐藏空图。
+    let logo = equipment_product_logo(product.get("logo").and_then(Value::as_str).unwrap_or(""));
     if category <= 0 || id <= 0 || title.is_empty() {
         return Err("产品缺少装备分类或产品信息".to_string());
     }
     // JSON 编码每个参数，名称中的引号、换行等不能变成可执行脚本。
-    let args = [category.to_string(), id.to_string(), title.to_string(), logo.to_string()]
+    let args = [category.to_string(), id.to_string(), title.to_string(), logo]
         .iter().map(|value| serde_json::to_string(value).unwrap()).collect::<Vec<_>>().join(",");
     Ok(format!("if (typeof window.addProductOwner === 'function') {{ window.addProductOwner({args}); }} else {{ window.alert('装备编辑页面尚未就绪，请稍后重新添加'); }}"))
 }
@@ -1540,20 +1687,20 @@ mod equipment_bridge_tests {
     #[test]
     fn equipment_cookie_verification_rejects_stale_duplicate_identity() {
         let expected = equipment_webview_cookies("SESSID=current; uid=123");
-        assert!(equipment_cookie_store_matches(&expected, &expected));
-        assert!(!equipment_cookie_store_matches(&expected, &[]));
+        assert_eq!(equipment_cookie_identity_conflict(&expected, &expected), None);
+        assert_eq!(equipment_cookie_identity_conflict(&expected, &[]), Some("SESSID"));
         let mut stale = expected.clone();
-        stale.push(tauri::webview::Cookie::new("uid", "other-account"));
-        assert!(!equipment_cookie_store_matches(&expected, &stale));
+        stale.extend(equipment_webview_cookies("uid=other-account"));
+        assert_eq!(equipment_cookie_identity_conflict(&expected, &stale), Some("uid"));
     }
 
     #[test]
     fn equipment_cookie_verification_ignores_browser_managed_cookie_differences() {
         let expected = equipment_webview_cookies("SESSID=current; uid=123; token=auth; ntes_utid=old-tracker; forward=old-page; displayVersion=old-version; username=encoded-name");
         let mut stored = equipment_webview_cookies("SESSID=current; uid=123; token=auth; ntes_utid=new-tracker; username=decoded-name");
-        assert!(equipment_cookie_store_matches(&expected, &stored));
+        assert_eq!(equipment_cookie_identity_conflict(&expected, &stored), None);
         stored.iter_mut().find(|cookie| cookie.name() == "SESSID").unwrap().set_value("old-session");
-        assert!(!equipment_cookie_store_matches(&expected, &stored));
+        assert_eq!(equipment_cookie_identity_conflict(&expected, &stored), Some("SESSID"));
     }
 
     #[test]
@@ -1564,6 +1711,8 @@ mod equipment_bridge_tests {
         assert_eq!(cookies[0].value(), "current-session");
         assert_eq!(cookies[2].value(), "a=b");
         for cookie in &cookies {
+            // 首次加载只能写 host-only（cookie crate 会去掉前导点，写不出 `.coolapk.com`）；
+            // 服务端下发域 Cookie 后由 `equipment_host_only_cleanup` 清掉这份副本。
             assert_eq!(cookie.domain(), Some("m.coolapk.com"));
             assert_eq!(cookie.path(), Some("/"));
             assert_eq!(cookie.secure(), Some(true));
@@ -1571,6 +1720,51 @@ mod equipment_bridge_tests {
             assert_eq!(cookie.expires(), None);
         }
         assert!(equipment_webview_cookies("").is_empty());
+    }
+
+    #[test]
+    fn equipment_thumbnail_never_stays_on_insecure_http() {
+        // 官方页面把 logo 直接写进 <img src>：http 图在 Android WebView（禁止混合内容）必然加载失败。
+        assert_eq!(equipment_product_logo("http://image.coolapk.com/product_logo/a.jpg"), "https://image.coolapk.com/product_logo/a.jpg");
+        assert_eq!(equipment_product_logo(" https://image.coolapk.com/b.png "), "https://image.coolapk.com/b.png");
+        assert_eq!(equipment_product_logo(""), "");
+        assert_eq!(equipment_product_logo("javascript:alert(1)"), "");
+        // 官方页面自身的缩略图同样是 http，需要页内脚本升级到 https 并把空图隐藏。
+        let script = equipment_https_upgrade_script();
+        assert!(script.contains("http://"));
+        assert!(script.contains("https://"));
+        assert!(script.contains("MutationObserver"));
+        assert!(script.contains("visibility"));
+    }
+
+    #[test]
+    fn equipment_cookie_conflict_names_the_duplicated_identity() {
+        let expected = equipment_webview_cookies("SESSID=current; uid=123; token=auth");
+        let mut stored = expected.clone();
+        // 服务端轮换后新增的会话 + 旧 host-only 副本共存：必须报冲突，而不是当作已同步成功。
+        let mut rotated = expected[0].clone();
+        rotated.set_value("rotated");
+        stored.push(rotated);
+        assert_eq!(equipment_cookie_identity_conflict(&expected, &stored), Some("SESSID"));
+        // 只有一条且值相同才算同步成功（浏览器自管的非身份 Cookie 不参与核对）。
+        assert_eq!(equipment_cookie_identity_conflict(&expected, &expected), None);
+    }
+
+    #[test]
+    fn equipment_host_only_cookie_is_dropped_only_after_server_cookie_exists() {
+        let injected = equipment_webview_cookies("SESSID=account; uid=123; token=auth");
+        // 服务端还没下发域 Cookie：保留 host-only，否则首次加载会丢登录态。
+        assert!(equipment_host_only_cleanup(&injected).is_empty());
+        let mut stored = injected.clone();
+        stored.push(
+            tauri::webview::Cookie::build(("SESSID", "rotated")).domain("coolapk.com").path("/").build(),
+        );
+        let dropped = equipment_host_only_cleanup(&stored);
+        // 只交接服务端已经发了同名域 Cookie 的那一条，其余仍留给后续加载使用。
+        assert_eq!(dropped.len(), 1);
+        assert_eq!(dropped[0].name(), "SESSID");
+        assert_eq!(dropped[0].value(), "account");
+        assert_eq!(dropped[0].domain(), Some("m.coolapk.com"));
     }
 
     #[test]
