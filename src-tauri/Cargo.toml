@@ -103,6 +103,9 @@ rustls-platform-verifier = "0.7"
 libloading = { version = "0.7", optional = true }
 zbus = { version = "5.18", optional = true }
 
+[target.'cfg(any(target_os = "android", target_os = "ios"))'.dependencies]
+tauri-plugin-geolocation = { version = "=2.3.2", optional = true }
+
 [features]
 default = ["custom-protocol"]
 custom-protocol = ["native", "tauri/custom-protocol"]
@@ -115,7 +118,7 @@ native = [
     "dep:tauri-plugin-stronghold", "dep:notify-rust", "dep:tauri-plugin-macos-fps", "dep:winreg",
     "dep:webview2-com", "dep:windows", "dep:libc", "dep:jni",
     "dep:objc2", "dep:block2", "dep:objc2-foundation", "dep:libloading",
-    "dep:zbus",
+    "dep:zbus", "dep:tauri-plugin-geolocation",
 ]
 web = ["dep:tower-http", "axum/multipart"]
 

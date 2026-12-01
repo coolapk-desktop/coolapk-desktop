@@ -311,6 +311,26 @@ export class CoolapkTauriAPI {
     return await invokeNative('get_product_brand_products', args);
   }
 
+  static async getSecondHandCategories() {
+    return await invokeNative('get_second_hand_categories');
+  }
+
+  static async getSecondHandLocation(coordinates?: { latitude: number; longitude: number }) {
+    return await invokeNative('get_second_hand_location', coordinates || {});
+  }
+
+  static async secondHandAgreement(action: 'check' | 'detail' | 'accept') {
+    return await invokeNative('second_hand_agreement', { action }, { retry: action !== 'accept' });
+  }
+
+  static async changeSecondHandPrice(feedId: string, price: string, priceType: number, postToken?: string) {
+    return await invokeNative('change_second_hand_price', postToken ? { feedId, price, priceType, postToken } : { feedId, price, priceType }, { retry: false });
+  }
+
+  static async closeSecondHandListing(feedId: string) {
+    return await invokeNative('close_second_hand_listing', { feedId }, { retry: false });
+  }
+
   // 1.4.3 APK 闲置品牌与型号列表，参数和 erShou/productList 保持一致。
   static async getSecondHandBrandList() {
     return await invokeNative('get_secondhand_brand_list');

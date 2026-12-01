@@ -530,7 +530,7 @@ jobs:
       - name: 初始化 iOS 工程
         run: npm run tauri -- ios init --ci --skip-targets-install
 
-      - name: 注入 iOS 相册权限说明与中文本地化
+      - name: 注入 iOS 权限说明与中文本地化
         shell: bash
         run: |
           plist="$(find src-tauri/gen/apple -type f -path '*_iOS/Info.plist' -print -quit)"
@@ -564,6 +564,7 @@ jobs:
           # iOS 会按隐私越权直接终止 App，表现就是点一下即闪退。
           set_string NSPhotoLibraryAddUsageDescription "$usage"
           set_string NSPhotoLibraryUsageDescription "$usage"
+          set_string NSLocationWhenInUseUsageDescription "发布二手商品时用于识别交易地区"
 
           plutil -lint "$plist"
           $pb -c "Print :CFBundleDevelopmentRegion" "$plist"

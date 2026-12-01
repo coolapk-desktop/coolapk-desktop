@@ -193,6 +193,26 @@ async fn get_product_brand_products(state,
         .await
 }
 
+async fn get_second_hand_categories(state) -> Value {
+    state.client.get_second_hand_categories().await
+}
+
+async fn get_second_hand_location(state, latitude: Option<f64>, longitude: Option<f64>) -> Value {
+    state.client.get_second_hand_location(latitude, longitude).await
+}
+
+async fn second_hand_agreement(state, action: String) -> Value {
+    state.client.second_hand_agreement(&action).await
+}
+
+async fn change_second_hand_price(state, feed_id: String, price: String, price_type: u8, post_token: Option<String>) -> Value {
+    state.client.change_second_hand_price(&feed_id, &price, price_type, post_token.as_deref()).await
+}
+
+async fn close_second_hand_listing(state, feed_id: String) -> Value {
+    state.client.close_second_hand_listing(&feed_id).await
+}
+
 async fn get_secondhand_brand_list(state) -> Value {
     state.client.get_secondhand_brand_list().await
 }

@@ -24,6 +24,7 @@ pub struct PublishOptions {
     pub message_title: Option<String>,
     pub question_title: Option<String>,
     pub vote: Option<PublishVote>,
+    pub second_hand: Option<PublishSecondHand>,
     pub message_cover: Option<String>,
     pub original_type: Option<u32>,
     pub extra_url: Option<String>,
@@ -42,6 +43,122 @@ pub struct PublishVote {
     max_choices: usize,
     duration: u32,
     show_author: bool,
+}
+
+#[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PublishSecondHand {
+    title: String,
+    category_id: String,
+    price: String,
+    price_type: u8,
+    deal_type: u8,
+    store_type: u8,
+    link: String,
+    city: String,
+    province: String,
+    country: String,
+    city_code: String,
+    latitude: Option<f64>,
+    longitude: Option<f64>,
+}
+
+fn validate_second_hand_price(price: &str, price_type: u8) -> Result<String, String> {
+    if price_type > 3 {
+        return Err("报价方式无效".to_string());
+    }
+    if price_type == 3 {
+        return Ok(String::new());
+    }
+    let price = price.trim();
+    let (whole, fraction) = price.split_once('.').unwrap_or((price, ""));
+    if whole.is_empty() || whole.len() > 8 || !whole.bytes().all(|byte| byte.is_ascii_digit())
+        || (price.contains('.') && fraction.is_empty()) || fraction.len() > 2 || !fraction.bytes().all(|byte| byte.is_ascii_digit())
+        || !price.parse::<f64>().is_ok_and(|value| value > 0.0)
+    {
+        return Err("请输入有效价格，最多保留两位小数".to_string());
+    }
+    Ok(price.to_string())
+}
+
+fn copy_editable_feed_fields(form: &mut [(&str, String)], feed_id: &str, original: &Value) {
+    for (key, value) in form.iter_mut() {
+        if *key == "id" { *value = feed_id.to_string(); continue; }
+        let source_keys: &[&str] = match *key {
+            "publish_status" => &["publish_status", "publishStatus"], "location" => &["location"], "long_location" => &["long_location", "longLocation"],
+            "latitude" => &["latitude"], "longitude" => &["longitude"], "media_url" => &["media_url", "mediaUrl"], "media_type" => &["media_type", "mediaType"],
+            "media_pic" => &["media_pic", "mediaPic"], "message_title" => &["message_title", "messageTitle"], "message_brief" => &["message_brief", "messageBrief"],
+            "extra_title" => &["extra_title", "extraTitle"], "extra_url" => &["extra_url", "extraUrl"], "extra_key" => &["extra_key", "extraKey"],
+            "extra_pic" => &["extra_pic", "extraPic"], "extra_info" => &["extra_info", "extraInfo"], "message_cover" => &["message_cover", "messageCover"],
+            "original_type" => &["original_type", "originalType"], "is_editInDyh" => &["is_editInDyh", "isEditInDyh"], "forwardid" => &["forwardid", "forwardId"],
+            "fid" => &["fid"], "dyhId" => &["dyhId", "dyh_id"], "targetType" => &["targetType", "target_type"], "productId" => &["productId", "product_id"],
+            "targetId" => &["targetId", "target_id"], "location_city" => &["location_city", "locationCity"], "location_country" => &["location_country", "locationCountry"],
+            "disallow_reply" => &["disallow_reply", "disallowReply"], "vote_score" => &["vote_score", "voteScore"], "replyWithForward" => &["replyWithForward", "reply_with_forward"],
+            "media_info" => &["media_info", "mediaInfo"], "insert_product_media" => &["insert_product_media", "insertProductMedia"], "is_ks_doc" => &["is_ks_doc", "isKsDoc"],
+            "goods_list_id" => &["goods_list_id", "goodsListId"], "is_html_article" => &["is_html_article", "isHtmlArticle"], _ => &[],
+        };
+        if let Some(raw) = source_keys.iter().find_map(|source_key| original.get(*source_key).filter(|value| !value.is_null())) {
+            *value = if let Some(flag) = raw.as_bool() { if flag { "1" } else { "0" }.to_string() } else { value_to_string(raw) };
+        }
+    }
+}
+
+fn apply_publish_second_hand(form: &mut Vec<(&'static str, String)>, listing: &PublishSecondHand) -> Result<(), String> {
+    let title = listing.title.trim();
+    if title.is_empty() || title.encode_utf16().count() > 50 {
+        return Err("闲置标题需在 1 到 50 个字符之间".to_string());
+    }
+    if listing.category_id.trim().is_empty() || listing.deal_type > 2 {
+        return Err("请选择闲置分类和交易类型".to_string());
+    }
+    if ![1, 2].contains(&listing.store_type) || (listing.deal_type == 2 && listing.store_type != 2)
+        || (listing.deal_type != 2 && [1, 2].contains(&listing.price_type))
+    {
+        return Err("报价方式或卖家身份不适用于此交易类型".to_string());
+    }
+    let price = validate_second_hand_price(&listing.price, listing.price_type)?;
+    let link = listing.link.trim();
+    if !link.is_empty() {
+        let url = reqwest::Url::parse(link).map_err(|_| "请填写有效的商品链接")?;
+        if !["http", "https"].contains(&url.scheme()) || url.host_str().is_none() || link.len() > 2048 {
+            return Err("请填写有效的商品链接".to_string());
+        }
+    } else if listing.deal_type != 1 {
+        return Err("请填写商品交易链接".to_string());
+    }
+    if !form.iter().any(|(key, value)| *key == "pic" && !value.trim().is_empty()) {
+        return Err("至少添加一张商品图片".to_string());
+    }
+    let location = if listing.city.trim().is_empty() { listing.country.trim() } else { listing.city.trim() };
+    if location.is_empty() {
+        return Err("请先获取交易地区".to_string());
+    }
+    for (key, value) in form.iter_mut() {
+        match *key {
+            "type" => *value = "ershou".to_string(),
+            "message_title" => *value = title.to_string(),
+            "location" => *value = location.to_string(),
+            "location_city" => *value = listing.city.clone(),
+            "location_country" => *value = listing.country.clone(),
+            "latitude" if listing.latitude.is_some() => *value = listing.latitude.unwrap_or_default().to_string(),
+            "longitude" if listing.longitude.is_some() => *value = listing.longitude.unwrap_or_default().to_string(),
+            _ => {}
+        }
+    }
+    form.extend([
+        ("ershou_link", link.to_string()),
+        ("ershou_price", price),
+        ("ershouTypeId", listing.category_id.clone()),
+        ("store_type", listing.store_type.to_string()),
+        ("ershou_deal_type", listing.deal_type.to_string()),
+        ("face_deal", u8::from(listing.price_type == 3).to_string()),
+        ("agree", "0".to_string()),
+        ("exchange_type", listing.price_type.to_string()),
+        ("ershou_config", String::new()),
+        ("province", listing.province.clone()),
+        ("city_code", listing.city_code.clone()),
+    ]);
+    Ok(())
 }
 
 fn apply_publish_vote(form: &mut Vec<(&'static str, String)>, vote: &PublishVote) -> Result<(), String> {
@@ -105,6 +222,13 @@ fn apply_publish_options(form: &mut Vec<(&'static str, String)>, options: &Publi
             || options.message_title.is_some() || options.message_cover.is_some() || target_type == "apk")
     {
         return Err("提问不能使用图文、大图封面或应用点评格式".to_string());
+    }
+    if options.second_hand.is_some()
+        && (question_title.is_some() || options.vote.is_some() || options.html_article == Some(true)
+            || options.large_cover == Some(true) || options.message_title.is_some() || options.message_cover.is_some()
+            || !target_type.is_empty() || options.media_url.is_some())
+    {
+        return Err("闲置发布格式无效".to_string());
     }
     if options.vote.is_some()
         && (question_title.is_some() || options.html_article == Some(true) || options.large_cover == Some(true)
@@ -173,6 +297,9 @@ fn apply_publish_options(form: &mut Vec<(&'static str, String)>, options: &Publi
     }
     if let Some(vote) = options.vote.as_ref() {
         apply_publish_vote(form, vote)?;
+    }
+    if let Some(listing) = options.second_hand.as_ref() {
+        apply_publish_second_hand(form, listing)?;
     }
     Ok(())
 }
@@ -4931,25 +5058,7 @@ impl CoolapkClient {
         }
 
         let mut form = build_create_feed_form(message, Some(pic), None);
-        for (key, value) in &mut form {
-            if *key == "id" { *value = feed_id.to_string(); continue; }
-            let source_keys: &[&str] = match *key {
-                "publish_status" => &["publish_status", "publishStatus"], "location" => &["location"], "long_location" => &["long_location", "longLocation"],
-                "latitude" => &["latitude"], "longitude" => &["longitude"], "media_url" => &["media_url", "mediaUrl"], "media_type" => &["media_type", "mediaType"],
-                "media_pic" => &["media_pic", "mediaPic"], "message_title" => &["message_title", "messageTitle"], "message_brief" => &["message_brief", "messageBrief"],
-                "extra_title" => &["extra_title", "extraTitle"], "extra_url" => &["extra_url", "extraUrl"], "extra_key" => &["extra_key", "extraKey"],
-                "extra_pic" => &["extra_pic", "extraPic"], "extra_info" => &["extra_info", "extraInfo"], "message_cover" => &["message_cover", "messageCover"],
-                "original_type" => &["original_type", "originalType"], "is_editInDyh" => &["is_editInDyh", "isEditInDyh"], "forwardid" => &["forwardid", "forwardId"],
-                "fid" => &["fid"], "dyhId" => &["dyhId", "dyh_id"], "targetType" => &["targetType", "target_type"], "productId" => &["productId", "product_id"],
-                "targetId" => &["targetId", "target_id"], "location_city" => &["location_city", "locationCity"], "location_country" => &["location_country", "locationCountry"],
-                "disallow_reply" => &["disallow_reply", "disallowReply"], "vote_score" => &["vote_score", "voteScore"], "replyWithForward" => &["replyWithForward", "reply_with_forward"],
-                "media_info" => &["media_info", "mediaInfo"], "insert_product_media" => &["insert_product_media", "insertProductMedia"], "is_ks_doc" => &["is_ks_doc", "isKsDoc"],
-                "goods_list_id" => &["goods_list_id", "goodsListId"], "is_html_article" => &["is_html_article", "isHtmlArticle"], _ => &[],
-            };
-            if let Some(raw) = source_keys.iter().find_map(|source_key| original.get(*source_key).filter(|value| !value.is_null())) {
-                *value = if let Some(flag) = raw.as_bool() { if flag { "1" } else { "0" }.to_string() } else { value_to_string(raw) };
-            }
-        }
+        copy_editable_feed_fields(&mut form, feed_id, original);
         if is_article_update {
             let article_options = options.expect("article update options checked above");
             for (key, value) in &mut form {
@@ -8214,7 +8323,15 @@ impl CoolapkClient {
     pub async fn create_feed_with_options(&self, message: &str, pic: Option<&str>, post_token: Option<&str>, options: Option<&PublishOptions>) -> Result<Value, String> {
         let mut form = build_create_feed_form(message, pic, post_token);
         if let Some(options) = options { apply_publish_options(&mut form, options)?; }
+        if let Some(listing) = options.and_then(|value| value.second_hand.as_ref()) {
+            let link = listing.link.trim();
+            if !link.is_empty() {
+                let raw = self.api_post("/v6/erShou/checkUrl", &[], &[("ershou_link", link.to_string())]).await?;
+                wrap_api_data(raw)?;
+            }
+        }
         let failure = match options {
+            Some(value) if value.second_hand.is_some() => "发布二手失败：",
             Some(value) if value.question_title.is_some() => "发布问题失败：",
             Some(value) if value.vote.is_some() => "发布投票失败：",
             _ => "发布动态失败：",
@@ -8783,6 +8900,118 @@ impl CoolapkClient {
         }
         let raw = self.api_get("/v6/product/productList", &query).await?;
         Ok(Self::product_entity_page_response(&raw))
+    }
+
+    /// 发布闲置时获取服务端支持的商品分类。
+    pub async fn get_second_hand_categories(&self) -> Result<Value, String> {
+        wrap_api_data(self.api_get("/v6/erShou/categoryList", &[]).await?)
+    }
+
+    /// 根据用户选定的位置方式获取交易地区。
+    pub async fn get_second_hand_location(&self, latitude: Option<f64>, longitude: Option<f64>) -> Result<Value, String> {
+        let valid = match (latitude, longitude) {
+            (None, None) => true,
+            (Some(lat), Some(lng)) => (-90.0..=90.0).contains(&lat) && (-180.0..=180.0).contains(&lng),
+            _ => false,
+        };
+        if !valid {
+            return Err("无效的定位坐标".to_string());
+        }
+        let text = |value: Option<f64>| value.map(|coordinate| coordinate.to_string()).unwrap_or_default();
+        let query = [("lat", text(latitude)), ("lng", text(longitude))];
+        wrap_api_data(self.api_get("/v6/device/locationAddress", &query).await?)
+    }
+
+    pub async fn second_hand_agreement(&self, action: &str) -> Result<Value, String> {
+        let endpoint = match action {
+            "check" => "/v6/erShou/checkAgree",
+            "detail" => "/v6/erShou/agreementDetail",
+            "accept" => "/v6/erShou/agreement",
+            _ => return Err("无法识别的二手协议操作".to_string()),
+        };
+        let raw = self.api_get(endpoint, &[]).await?;
+        if action == "check" {
+            let needs_acceptance = raw.get("status").map(value_to_string).as_deref() == Some("-1");
+            if !needs_acceptance { wrap_api_data(raw)?; }
+            return Ok(json!({ "code": 200, "data": { "needsAcceptance": needs_acceptance } }));
+        }
+        wrap_api_data(raw)
+    }
+
+    /// 沿用官方重新编辑接口改价，保留原交易限制、描述、商品和媒体信息。
+    pub async fn change_second_hand_price(&self, feed_id: &str, price: &str, price_type: u8, post_token: Option<&str>) -> Result<Value, String> {
+        let price = validate_second_hand_price(price, price_type)?;
+        let detail = self.get_editable_feed(feed_id).await?;
+        let original = detail.get("data").ok_or("获取可编辑二手动态失败")?;
+        if original.get("id").map(value_to_string).as_deref() != Some(feed_id) {
+            return Err("可编辑动态 ID 不匹配".to_string());
+        }
+        if let Some(allowed) = original.get("enableModify").or_else(|| original.get("enable_modify")) {
+            if parse_u64_val(allowed) != Some(1) {
+                return Err("此交易当前不允许改价".to_string());
+            }
+        }
+        let raw_info = ["ershou_info", "ershouInfo", "second_hand_info", "secondHandInfo"].iter()
+            .find_map(|key| original.get(key).filter(|value| !value.is_null()))
+            .ok_or("未找到原交易信息")?;
+        let parsed;
+        let info = if let Some(info) = raw_info.as_str() {
+            parsed = serde_json::from_str::<Value>(info).map_err(|_| "原交易信息格式无效")?;
+            &parsed
+        } else { raw_info };
+        if !info.is_object() { return Err("原交易信息格式无效".to_string()); }
+        let pick = |source: &Value, keys: &[&str]| -> String {
+            keys.iter().find_map(|key| source.get(key).filter(|value| !value.is_null())).map(value_to_string).unwrap_or_default()
+        };
+        if pick(info, &["ershou_status", "ershouStatus"]).parse::<i32>().is_ok_and(|status| status < 0) {
+            return Err("交易已经结束".to_string());
+        }
+        let message = ["message_raw_input", "messageRawInput", "message"].iter()
+            .find_map(|key| original.get(key).and_then(Value::as_str)).ok_or("缺少原动态正文")?;
+        let pictures = original.get("pic").and_then(Value::as_str).filter(|value| !value.trim().is_empty()).map(str::to_owned)
+            .or_else(|| ["picArr", "pics", "imageUriList"].iter().find_map(|key| original.get(key).and_then(Value::as_array))
+                .map(|images| images.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(",")))
+            .filter(|pics| !pics.trim().is_empty()).ok_or("缺少原商品图片，请刷新后重试")?;
+        let mut form = build_create_feed_form_for_type(message, Some(&pictures), post_token, "ershou", "");
+        copy_editable_feed_fields(&mut form, feed_id, original);
+        for (key, value) in &mut form {
+            if *key == "productId" && value.is_empty() {
+                *value = pick(info, &["ershou_product_id", "productId"]);
+            }
+        }
+        form.extend([
+            ("ershou_price", price),
+            ("face_deal", u8::from(price_type == 3).to_string()),
+            ("exchange_type", price_type.to_string()),
+        ]);
+        for (key, root_keys, info_keys) in [
+            ("ershou_link", &["ershou_link"][..], &["link_url", "linkUrl", "url"][..]),
+            ("ershouTypeId", &["ershouTypeId", "ershou_type_id"][..], &["ershou_type_id", "ershouTypeId"][..]),
+            ("store_type", &["store_type"][..], &["store_type", "storeType"][..]),
+            ("ershou_deal_type", &["ershou_deal_type"][..], &["deal_type", "dealType"][..]),
+            ("agree", &["agree"][..], &[][..]),
+            ("ershou_config", &["ershou_config"][..], &["product_config_data", "productConfigData"][..]),
+            ("province", &["province"][..], &["province"][..]),
+            ("city_code", &["city_code", "cityCode"][..], &["city_code", "cityCode"][..]),
+        ] {
+            let root_value = pick(original, root_keys);
+            let value = if root_value.is_empty() { pick(info, info_keys) } else { root_value };
+            form.push((key, value));
+        }
+        let response = wrap_api_data(self.api_post("/v6/feed/changeFeed", &[], &form).await?)?;
+        if response.get("data").and_then(|data| data.get("id")).map(value_to_string).as_deref() != Some(feed_id) {
+            return Err("服务端未返回修改结果，请刷新确认".to_string());
+        }
+        Ok(response)
+    }
+
+    /// 官方结束交易使用 -1，服务端验证发布人和当前状态。
+    pub async fn close_second_hand_listing(&self, feed_id: &str) -> Result<Value, String> {
+        if feed_id.trim().is_empty() {
+            return Err("二手动态 ID 不能为空".to_string());
+        }
+        let raw = self.api_post("/v6/erShou/changeStatus", &[], &[("id", feed_id.to_string()), ("status", "-1".to_string())]).await?;
+        wrap_api_data(raw)
     }
 
     /// APK 闲置品牌列表。

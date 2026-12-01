@@ -91,9 +91,13 @@
       <button v-if="!officialMobileDetail" class="more-menu-item" @click="handleShareImage">
         <i class="fas fa-image"></i> 生成长图
       </button>
-      <button v-if="isMyFeed && !replyMode" class="more-menu-item" :disabled="!canEditFeed" :title="canEditFeed ? '重新编辑动态' : '此动态当前不能编辑'" @click="handleEditFeed">
+      <button v-if="isMyFeed && !replyMode && !secondHandInfo" class="more-menu-item" :disabled="!canEditFeed" :title="canEditFeed ? '重新编辑动态' : '此动态当前不能编辑'" @click="handleEditFeed">
         <i class="fas fa-pen"></i> 重新编辑
       </button>
+      <template v-if="isMyFeed && !replyMode && secondHandInfo && !secondHandClosed">
+        <button type="button" class="more-menu-item" :disabled="!canEditFeed || secondHandClosing" @click="openSecondHandPrice"><i class="fas fa-pen" aria-hidden="true"></i> 修改价格</button>
+        <button type="button" class="more-menu-item" :disabled="secondHandClosing" @click="closeSecondHandTrade"><i class="fas fa-lock" aria-hidden="true"></i> 结束交易</button>
+      </template>
       <button v-if="isMyFeed && !replyMode" class="more-menu-item" @click="openFeedManagement('visibility')"><i class="far fa-eye"></i> 谁可以看</button>
       <button v-if="isMyFeed && !replyMode && Number(feed.canDisallowReply ?? feed.can_disallow_reply ?? 1) === 1" class="more-menu-item" @click="openFeedManagement('reply')"><i class="far fa-comment-dots"></i> 回复控制</button>
       <button v-if="canPinFeed" class="more-menu-item" :disabled="pinPending" @click="handlePinFeed">
@@ -128,13 +132,14 @@
     />
 
     <!-- 闲置价格不依赖外链；外部商品链接保留为显式按钮。 -->
-    <div v-if="secondHandPrice || secondHandLink" class="secondhand-link-card">
+    <div v-if="secondHandPrice || secondHandLink || secondHandClosed" class="secondhand-link-card">
       <div class="secondhand-link-copy">
         <strong v-if="secondHandPrice" class="secondhand-price">{{ secondHandPrice }}</strong>
-        <span v-if="secondHandLink" class="secondhand-link-source"><i class="fas fa-link"></i>{{ secondHandLinkSource }}链接</span>
-        <span v-if="secondHandLink" class="secondhand-link-description">查看闲置商品详情</span>
+        <span v-if="secondHandClosed" class="secondhand-link-source">交易已结束</span>
+        <span v-else-if="secondHandLink" class="secondhand-link-source"><i class="fas fa-link"></i>{{ secondHandLinkSource }}链接</span>
+        <span v-if="secondHandLink && !secondHandClosed" class="secondhand-link-description">查看闲置商品详情</span>
       </div>
-      <button v-if="secondHandLink" type="button" class="secondhand-link-button" @click.stop="openSecondHandLink"><i class="fas fa-arrow-up-right-from-square"></i>打开</button>
+      <button v-if="secondHandLink && !secondHandClosed" type="button" class="secondhand-link-button" @click.stop="openSecondHandLink"><i class="fas fa-arrow-up-right-from-square"></i>打开</button>
     </div>
 
     <VoteCard v-if="feed.vote" :feed-id="feed.id" :vote="feed.vote" />
@@ -301,6 +306,16 @@
 
     <FeedDyhShareDialog :is-open="dyhShareOpen" :feed-id="String(feed.id)" @close="dyhShareOpen = false" />
     <PrivateShareDialog v-if="privateShareOpen" :open="privateShareOpen" :title="replyMode ? '分享回复到私信' : '分享动态到私信'" :link="privateShareLink" @close="privateShareOpen = false" />
+    <SecondHandPriceDialog
+      v-if="secondHandPriceOpen && secondHandInfo"
+      :key="feed.id"
+      :feed-id="String(feed.id)"
+      :initial-price="String(secondHandInfo.product_price ?? '')"
+      :initial-price-type="Number(secondHandInfo.is_face_deal) === 1 ? 3 : Number(secondHandInfo.exchange_price_type || 0)"
+      :exchange="Number(secondHandInfo.deal_type) === 2"
+      @close="secondHandPriceOpen = false"
+      @saved="applySecondHandPrice"
+    />
     <FeedManagementDialog v-if="feedManagementMode" :feed="feed" :mode="feedManagementMode" @close="feedManagementMode = null" />
     <ForwardDialog v-model:show="forwardOpen" :feed="feed" :reply-link="forwardReplyLink" @success="handleForwardSuccess" />
 
@@ -386,6 +401,7 @@ import FeedActionBar from './FeedActionBar.vue';
 import FeedCollectionPickerDialog from './FeedCollectionPickerDialog.vue';
 import FeedCommentSection from './FeedCommentSection.vue';
 import FeedManagementDialog from './FeedManagementDialog.vue';
+import SecondHandPriceDialog from './SecondHandPriceDialog.vue';
 import PrivateShareDialog from './PrivateShareDialog.vue';
 import FeedInteractionListDialog from './FeedInteractionListDialog.vue';
 import FeedStatisticsDialog from './FeedStatisticsDialog.vue';
@@ -661,6 +677,50 @@ const secondHandPrice = computed(() => {
   return price ? `¥${price}` : '';
 });
 
+const secondHandClosed = computed(() => Number(secondHandInfo.value?.ershou_status ?? secondHandInfo.value?.ershouStatus) < 0);
+const secondHandPriceOpen = ref(false);
+const secondHandClosing = ref(false);
+
+function openSecondHandPrice() {
+  if (!isMyFeed.value || !canEditFeed.value || secondHandClosed.value) return;
+  secondHandPriceOpen.value = true;
+  moreMenuOpen.value = false;
+}
+
+function applySecondHandUpdate(data: unknown, fallback: Record<string, unknown>) {
+  const returned = data as Record<string, any> | null;
+  const info = returned?.ershou_info || returned?.ershouInfo || returned?.second_hand_info || returned?.secondHandInfo;
+  const updated = info && typeof info === 'object' && !Array.isArray(info) ? info : {};
+  Object.assign(props.feed, { ershou_info: { ...secondHandInfo.value, ...fallback, ...updated } });
+}
+
+function applySecondHandPrice(data: unknown, price: string, priceType: number) {
+  if (!isMyFeed.value) return;
+  applySecondHandUpdate(data, { product_price: priceType === 3 ? '' : price, is_face_deal: priceType === 3 ? 1 : 0, exchange_price_type: priceType });
+  showToast('价格已更新', 'success');
+}
+
+async function closeSecondHandTrade() {
+  if (!isMyFeed.value || secondHandClosed.value || secondHandClosing.value) return;
+  const id = String(props.feed.id);
+  const uid = String(authStore.user?.uid);
+  secondHandClosing.value = true;
+  moreMenuOpen.value = false;
+  try {
+    const confirmed = await requestConfirmation({ title: '结束交易', message: '结束后无法重新开启这笔交易。', confirmText: '结束交易', danger: true });
+    if (!confirmed || id !== String(props.feed.id) || uid !== String(authStore.user?.uid)) return;
+    const response = await CoolapkTauriAPI.closeSecondHandListing(id);
+    if (response?.code !== 200) throw new Error(response?.message || '结束交易失败');
+    if (id !== String(props.feed.id)) return;
+    applySecondHandUpdate(response.data, { ershou_status: -1 });
+    showToast('交易已结束', 'success');
+  } catch (error) {
+    showToast(getErrorMessage(error, '结束交易失败'), 'error');
+  } finally {
+    secondHandClosing.value = false;
+  }
+}
+
 const secondHandLinkSource = computed(() => String(secondHandInfo.value?.link_source || secondHandInfo.value?.linkSource || '闲鱼').trim() || '闲鱼');
 
 function openSecondHandLink() {
@@ -707,6 +767,7 @@ const emit = defineEmits<{
 }>();
 
 const authStore = useAuthStore();
+watch([() => props.feed.id, () => authStore.user?.uid], () => { secondHandPriceOpen.value = false; });
 const feedPluginUrl = computed(() => {
   if (!settingsStore.settings.showFeedBackground) return '';
   if (String(authStore.user?.uid) === authorUid.value && authStore.user?.feedPluginUrl !== undefined) return authStore.user.feedPluginUrl;

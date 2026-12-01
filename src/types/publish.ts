@@ -8,7 +8,7 @@ export interface PublishTarget {
   isOwner?: number;
 }
 
-export type PublishMode = 'feed' | 'article' | 'question' | 'vote';
+export type PublishMode = 'feed' | 'article' | 'question' | 'vote' | 'secondHand';
 
 export interface TopicPublishContext {
   mode: Extract<PublishMode, 'feed' | 'article'>;
@@ -24,6 +24,22 @@ export interface PublishVote {
   showAuthor: boolean;
 }
 
+export interface PublishSecondHand {
+  title: string;
+  categoryId: string;
+  price: string;
+  priceType: 0 | 1 | 2 | 3;
+  dealType: 0 | 1 | 2;
+  storeType: 1 | 2;
+  link: string;
+  city: string;
+  province: string;
+  country: string;
+  cityCode: string;
+  latitude?: number;
+  longitude?: number;
+}
+
 // 仅传递已明确设置的发布选项，重新编辑时由服务端读取原始值。
 export interface PublishOptions {
   includeDeviceModel?: boolean;
@@ -37,6 +53,7 @@ export interface PublishOptions {
   messageTitle?: string;
   questionTitle?: string;
   vote?: PublishVote;
+  secondHand?: PublishSecondHand;
   messageCover?: string;
   originalType?: 0 | 1 | 2 | 3;
   extraUrl?: string;

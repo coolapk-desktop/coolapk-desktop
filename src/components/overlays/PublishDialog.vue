@@ -29,6 +29,7 @@
         >图文</button>
         <button type="button" role="tab" :aria-selected="isQuestion" :class="{ 'is-selected': isQuestion }" :disabled="submitting" @click="setPublishMode('question')">提问</button>
         <button type="button" role="tab" :aria-selected="isVote" :class="{ 'is-selected': isVote }" :disabled="submitting" @click="setPublishMode('vote')">投票</button>
+        <button type="button" role="tab" :aria-selected="isSecondHand" :class="{ 'is-selected': isSecondHand }" :disabled="submitting" @click="setPublishMode('secondHand')">二手</button>
       </div>
       <h3 v-else class="publish-title">{{ publishMode === 'article' ? '重新编辑图文' : '重新编辑动态' }}</h3>
       <button v-if="!isEditMode" type="button" class="header-drafts" :disabled="submitting || savingDraft" @click="showDrafts = true">
@@ -73,7 +74,8 @@
         </div>
       </div>
       <PublishVoteComposer v-if="isVote" ref="voteComposer" v-model="voteDraft" />
-      <div v-if="!isEditMode && !isQuestion && !isVote" class="publish-target-area">
+      <PublishSecondHandComposer v-if="isSecondHand" ref="secondHandComposer" :key="draftId" v-model="secondHandDraft" :has-images="images.length > 0" @images="triggerImageUpload" />
+      <div v-if="!isEditMode && !isQuestion && !isVote && !isSecondHand" class="publish-target-area">
         <div class="publish-target-header">
           <PublishTargetPicker ref="targetPicker" v-model="publishTarget" />
           <button type="button" class="publish-visibility" title="谁可以看" @click="showVisibility = true">
@@ -95,9 +97,9 @@
         ref="messageInput"
         :contenteditable="!submitting"
         role="textbox"
-        :aria-label="isQuestion ? '问题描述' : isVote ? '投票描述' : '动态内容'"
+        :aria-label="isQuestion ? '问题描述' : isVote ? '投票描述' : isSecondHand ? '商品描述' : '动态内容'"
         aria-multiline="true"
-        :data-placeholder="isQuestion ? '补充问题描述（选填）' : isVote ? '补充投票描述（选填）' : '分享这一刻的酷搞感受，与酷友讨论数码生活...'"
+        :data-placeholder="isQuestion ? '补充问题描述（选填）' : isVote ? '补充投票描述（选填）' : isSecondHand ? '描述商品成色、配件和交易方式' : '分享这一刻的酷搞感受，与酷友讨论数码生活...'"
         class="publish-textarea custom-scrollbar"
         @input="handleEditorInput"
         @keydown="handleEditorKeydown"
@@ -112,7 +114,7 @@
       <div v-if="publishMode !== 'article' && videoAttachment" class="publish-video-preview"><video :src="videoAttachment.preview" :poster="videoAttachment.coverPreview" controls preload="metadata"></video><button type="button" aria-label="移除视频" :disabled="submitting" @click="clearVideo"><i class="fas fa-times"></i></button><p v-if="uploadingVideo">正在上传视频…</p></div>
       <div v-if="errorMessage.startsWith('最多只能添加')" class="publish-image-limit-tip"><i class="fas fa-exclamation-circle"></i> {{ errorMessage }}</div>
       <div v-if="publishMode !== 'article' && images.length > 0" class="publish-media-area">
-        <div v-if="!isEditMode && !isQuestion && !isVote && !['3', '4'].includes(productOptions.subTypeId || '')" class="publish-cover-mode" role="group" aria-label="图片展示模式">
+        <div v-if="!isEditMode && !isQuestion && !isVote && !isSecondHand && !['3', '4'].includes(productOptions.subTypeId || '')" class="publish-cover-mode" role="group" aria-label="图片展示模式">
           <span class="publish-cover-mode-indicator" :class="{ 'is-large-cover': largeCover }" aria-hidden="true"></span>
           <button type="button" :class="{ 'is-selected': largeCover }" :aria-pressed="largeCover" :disabled="submitting" @click="largeCover = true">大封面</button>
           <button type="button" :class="{ 'is-selected': !largeCover }" :aria-pressed="!largeCover" :disabled="submitting" @click="largeCover = false">九宫格</button>
@@ -132,7 +134,7 @@
         </TransitionGroup>
       </div>
       <input
-        v-if="publishMode === 'feed'"
+        v-if="publishMode !== 'article'"
         ref="imageInputRef"
         type="file"
         accept="image/*,.heic,.heif,.mov,.mp4"
@@ -188,8 +190,8 @@
             <PublishIcon name="topic" /> <span>话题</span>
           </button>
 
-          <button v-if="!isEditMode && !isQuestion && !isVote" class="tool-btn" title="添加应用" @click="targetPicker?.openPicker('apk')"><PublishIcon name="app" /><span>应用</span></button>
-          <button v-if="!isEditMode && !isQuestion && !isVote" class="tool-btn" title="添加好物" @click="extrasPicker?.openGoods()"><PublishIcon name="goods" /><span>好物</span></button>
+          <button v-if="!isEditMode && !isQuestion && !isVote && !isSecondHand" class="tool-btn" title="添加应用" @click="targetPicker?.openPicker('apk')"><PublishIcon name="app" /><span>应用</span></button>
+          <button v-if="!isEditMode && !isQuestion && !isVote && !isSecondHand" class="tool-btn" title="添加好物" @click="extrasPicker?.openGoods()"><PublishIcon name="goods" /><span>好物</span></button>
           <button class="tool-btn" title="更多" :aria-expanded="showMore" aria-controls="publish-more-panel" @click="toggleMorePanel"><PublishIcon name="more" /><span>更多</span></button>
           <button v-if="publishMode === 'article'" class="tool-btn article-preview-toggle" :title="previewMode ? '返回编辑' : '预览效果'" :aria-label="previewMode ? '返回编辑' : '预览效果'" @click="previewMode = !previewMode">
             <PublishIcon name="eye" /> <span>{{ previewMode ? '编辑' : '预览' }}</span>
@@ -203,9 +205,9 @@
       <!-- APK 的更多区域使用图标网格，在工具栏下方展开。 -->
       <div v-if="showMore" id="publish-more-panel" class="publish-more-grid" aria-label="更多发布选项">
         <button v-if="!isEditMode" type="button" class="mobile-device-option" role="switch" aria-label="发动态时附带型号" :aria-checked="includeDeviceModel" :class="{ 'is-active': includeDeviceModel }" :disabled="submitting" @click="includeDeviceModel = !includeDeviceModel"><span class="more-icon"><i class="fas fa-mobile-alt"></i></span><span>附带型号</span><small>{{ includeDeviceModel ? '已开启' : '已关闭' }}</small></button>
-        <button v-if="!isEditMode && publishMode !== 'article'" type="button" :disabled="processingMedia" @click="openVideoPicker"><span class="more-icon"><i class="fas fa-video"></i></span><span>视频</span></button>
-        <button v-if="!isEditMode && !isQuestion && !isVote" type="button" @click="showMore = false; extrasPicker?.openDeclaration()"><span class="more-icon"><i class="far fa-file-alt"></i></span><span>内容声明</span></button>
-        <button v-if="!isEditMode && !isQuestion && !isVote && extrasPicker?.hasDyhs" type="button" @click="showMore = false; extrasPicker?.openDyh()"><span class="more-icon"><i class="far fa-newspaper"></i></span><span>订阅号</span></button>
+        <button v-if="!isEditMode && !isSecondHand && publishMode !== 'article'" type="button" :disabled="processingMedia" @click="openVideoPicker"><span class="more-icon"><i class="fas fa-video"></i></span><span>视频</span></button>
+        <button v-if="!isEditMode && !isQuestion && !isVote && !isSecondHand" type="button" @click="showMore = false; extrasPicker?.openDeclaration()"><span class="more-icon"><i class="far fa-file-alt"></i></span><span>内容声明</span></button>
+        <button v-if="!isEditMode && !isQuestion && !isVote && !isSecondHand && extrasPicker?.hasDyhs" type="button" @click="showMore = false; extrasPicker?.openDyh()"><span class="more-icon"><i class="far fa-newspaper"></i></span><span>订阅号</span></button>
         <button type="button" @click="showMore = false; showDrafts = true"><span class="more-icon"><i class="far fa-save"></i></span><span>草稿箱</span></button>
         <button v-if="publishMode === 'feed'" type="button" @click="showMore = false; previewMode = !previewMode"><span class="more-icon"><PublishIcon name="eye" /></span><span>{{ previewMode ? '返回编辑' : '预览' }}</span></button>
         <p v-if="videoPickerHint" class="publish-more-hint">{{ videoPickerHint }}</p>
@@ -274,6 +276,9 @@ import AppButton from '../common/AppButton.vue';
 import AppImage from '../common/AppImage.vue';
 import PublishArticleComposer from './PublishArticleComposer.vue';
 import PublishVoteComposer from './PublishVoteComposer.vue';
+import PublishSecondHandComposer from './PublishSecondHandComposer.vue';
+import { emptySecondHand, extractSecondHandUrl, isValidSecondHandPrice } from '../../utils/secondHandPublish';
+import { htmlToPlainText } from '../../utils/htmlText';
 import { buildPublishArticleMessage, hasPublishableArticleText, parsePublishArticleMessage, type PublishArticleState } from '../../utils/publishArticle';
 import { renderPublishArticlePreview } from '../../utils/publishArticleMarkdown';
 
@@ -288,7 +293,17 @@ const videoAttachment = ref<PublishVideo>();
 const publishMode = ref<PublishMode>('feed');
 const isQuestion = computed(() => publishMode.value === 'question');
 const isVote = computed(() => publishMode.value === 'vote');
-const publishModeLabels: Record<PublishMode, string> = { feed: '动态', article: '图文', question: '提问', vote: '投票' };
+const isSecondHand = computed(() => publishMode.value === 'secondHand');
+const secondHandComposer = ref<InstanceType<typeof PublishSecondHandComposer> | null>(null);
+const secondHandDraft = ref(emptySecondHand());
+const canPublishSecondHand = computed(() => {
+  const listing = secondHandDraft.value;
+  return !!(listing.title.trim() && listing.categoryId && (listing.city || listing.country))
+    && images.value.length > 0
+    && (listing.dealType === 1 && !listing.link.trim() || !!extractSecondHandUrl(listing.link))
+    && isValidSecondHandPrice(listing.price, listing.priceType);
+});
+const publishModeLabels: Record<PublishMode, string> = { feed: '动态', article: '图文', question: '提问', vote: '投票', secondHand: '二手' };
 const publishModeLabel = computed(() => publishModeLabels[publishMode.value]);
 
 function emptyVote(): PublishVote {
@@ -364,6 +379,7 @@ const canPublish = computed(() => publishMode.value === 'article'
   : isQuestion.value
     ? !!normalizedQuestionTitle.value && !questionTitleTooLong.value && message.value.length <= 1000
     : isVote.value ? canPublishVote.value && message.value.length <= 1000
+    : isSecondHand.value ? canPublishSecondHand.value && message.value.length <= 1000
     : (!!message.value.trim() && hasNewText.value) || images.value.length > 0 || !!videoAttachment.value);
 const uploadableImageCount = computed(() => publishMode.value === 'article'
   ? [articleState.value.cover, ...articleState.value.blocks.filter((block) => block.type === 'image').map((block) => block.image)].filter((image) => !!image?.file && !image.url).length
@@ -472,8 +488,15 @@ function hasVoteDraftContent() {
   return !!voteDraft.value.title.trim() || voteDraft.value.options.some(option => option.trim());
 }
 
+function secondHandDraftSnapshot() {
+  const { title, categoryId, price, priceType, dealType, storeType, link } = secondHandDraft.value;
+  if (!title.trim() && !categoryId && !price.trim() && !link.trim()) return undefined;
+  // 草稿保存交易表单，当前位置只用于本次发布。
+  return { ...emptySecondHand(), title, categoryId, price, priceType, dealType, storeType, link };
+}
+
 function draftSnapshot(): PublishDraftState {
-  return { mode: publishMode.value, ...(questionTitle.value ? { questionTitle: questionTitle.value } : {}), ...(hasVoteDraftContent() ? { vote: { ...voteDraft.value, options: [...voteDraft.value.options] } } : {}), article: { title: articleState.value.title, cover: articleState.value.cover ? { ...articleState.value.cover } : null, blocks: articleState.value.blocks.map((block) => block.type === 'image' ? { ...block, image: { ...block.image } } : { ...block }) }, text: message.value, images: images.value.map((image) => ({ ...image })), target: publishTarget.value ? JSON.parse(JSON.stringify(publishTarget.value)) : null, productOptions: { ...productOptions.value }, visibleStatus: visibleStatus.value, largeCover: largeCover.value, extraOptions: { ...extraOptions.value }, attachmentTitle: attachmentTitle.value, video: videoAttachment.value ? { ...videoAttachment.value } : undefined };
+  return { mode: publishMode.value, secondHand: secondHandDraftSnapshot(), ...(questionTitle.value ? { questionTitle: questionTitle.value } : {}), ...(hasVoteDraftContent() ? { vote: { ...voteDraft.value, options: [...voteDraft.value.options] } } : {}), article: { title: articleState.value.title, cover: articleState.value.cover ? { ...articleState.value.cover } : null, blocks: articleState.value.blocks.map((block) => block.type === 'image' ? { ...block, image: { ...block.image } } : { ...block }) }, text: message.value, images: images.value.map((image) => ({ ...image })), target: publishTarget.value ? JSON.parse(JSON.stringify(publishTarget.value)) : null, productOptions: { ...productOptions.value }, visibleStatus: visibleStatus.value, largeCover: largeCover.value, extraOptions: { ...extraOptions.value }, attachmentTitle: attachmentTitle.value, video: videoAttachment.value ? { ...videoAttachment.value } : undefined };
 }
 async function persistCurrentDraft() {
   clearTimeout(draftTimer);
@@ -491,7 +514,7 @@ async function persistCurrentDraft() {
       const articleHasContent = !!state.article?.title.trim() || !!state.article?.cover || !!state.article?.blocks.some((block) =>
         block.type === 'image' || block.type === 'preserved' || (block.type === 'text' && block.text.trim()),
       );
-      const hasContent = state.questionTitle?.trim() || state.vote || state.text.trim() || state.images.length || state.video || articleHasContent || state.target || state.extraOptions.extraUrl || state.extraOptions.dyhId || state.extraOptions.originalType || state.visibleStatus !== 1 || state.largeCover;
+      const hasContent = state.questionTitle?.trim() || state.vote || state.secondHand || state.text.trim() || state.images.length || state.video || articleHasContent || state.target || state.extraOptions.extraUrl || state.extraOptions.dyhId || state.extraOptions.originalType || state.visibleStatus !== 1 || state.largeCover;
       if (hasContent && (!topicDraftSeed || JSON.stringify(state) !== topicDraftSeed)) await saveFullPublishDraft(uid, id, state);
       else await deleteFullPublishDraft(uid, id);
       if (uid === draftAccount) draftList.value = await listFullPublishDrafts(uid);
@@ -512,6 +535,7 @@ async function applyDraftState(state: PublishDraftState, id: string) {
   publishMode.value = state.mode || 'feed';
   questionTitle.value = state.questionTitle || '';
   voteDraft.value = state.vote || emptyVote();
+  secondHandDraft.value = state.secondHand || emptySecondHand();
   articleState.value = state.article || emptyArticle();
   message.value = state.text;
   images.value = state.images;
@@ -561,6 +585,11 @@ function currentDraftAccount(): string {
 
 async function setPublishMode(mode: PublishMode) {
   if (isEditMode.value || submitting.value || publishMode.value === mode) return;
+  if (mode === 'secondHand' && videoAttachment.value) {
+    const confirmed = await requestConfirmation({ title: '移除已选视频？', message: '二手商品需要图片。移除视频后可继续编辑商品。', confirmText: '移除视频' });
+    if (!confirmed || !appStore.isPublishOpen) return;
+    clearVideo();
+  }
   publishMode.value = mode;
   previewMode.value = false;
   showEmojiPanel.value = false;
@@ -570,11 +599,12 @@ async function setPublishMode(mode: PublishMode) {
   errorMessage.value = '';
   await nextTick();
   renderEditor();
-  if (isQuestion.value || isVote.value) focusPublishEditor();
+  if (isQuestion.value || isVote.value || isSecondHand.value) focusPublishEditor();
 }
 
 function focusPublishEditor() {
-  if (isVote.value) voteComposer.value?.focusTitle();
+  if (isSecondHand.value) secondHandComposer.value?.focusTitle();
+  else if (isVote.value) voteComposer.value?.focusTitle();
   else if (isQuestion.value) questionTitleInput.value?.focus();
   else messageInput.value?.focus();
 }
@@ -614,6 +644,7 @@ watch(() => appStore.isPublishOpen, async (open) => {
     publishMode.value = 'feed';
     questionTitle.value = '';
     voteDraft.value = emptyVote();
+    secondHandDraft.value = emptySecondHand();
     articleState.value = emptyArticle();
     publishTarget.value = null;
     productOptions.value = {};
@@ -716,7 +747,7 @@ watch(() => appStore.isPublishOpen, async (open) => {
   }
 }, { immediate: true });
 
-watch([publishMode, questionTitle, voteDraft, articleState, message, images, videoAttachment, publishTarget, productOptions, visibleStatus, largeCover, extraOptions, attachmentTitle], () => {
+watch([publishMode, questionTitle, voteDraft, secondHandDraft, articleState, message, images, videoAttachment, publishTarget, productOptions, visibleStatus, largeCover, extraOptions, attachmentTitle], () => {
   if (restoringDraft || sessionIsEdit || !appStore.isPublishOpen) return;
   clearTimeout(draftTimer);
   draftTimer = setTimeout(() => {
@@ -1163,11 +1194,24 @@ function buildFinalMessage(): string {
   return base;
 }
 
+async function confirmSecondHandAgreement(): Promise<boolean> {
+  const agreement = await CoolapkTauriAPI.secondHandAgreement('check');
+  if (!agreement?.data?.needsAcceptance) return true;
+  const details = await CoolapkTauriAPI.secondHandAgreement('detail');
+  const message = typeof details?.data === 'string' ? htmlToPlainText(details.data, true).trim() : '';
+  if (!message) throw new Error('酷安未返回二手交易协议，请稍后重试');
+  const confirmed = await requestConfirmation({ title: '二手交易协议', message, confirmText: '同意并发布' });
+  if (!confirmed) return false;
+  if (draftAccount !== String(authStore.user?.uid || 'guest')) throw new Error('账号已切换，已停止发布');
+  await CoolapkTauriAPI.secondHandAgreement('accept');
+  return true;
+}
+
 async function handlePublish() {
   // 设备指引弹窗覆盖期间不接受发布操作，避免在被遮挡的发布页上重复提交。
   if (shuzilmGuideState.visible) return;
   if (!canPublish.value || submitting.value || processingMedia.value || editLoading.value || editLoadError.value) return;
-  if ((isQuestion.value || isVote.value) && !authStore.isLoggedIn) {
+  if ((isQuestion.value || isVote.value || isSecondHand.value) && !authStore.isLoggedIn) {
     await closePublish();
     if (!appStore.isPublishOpen) authStore.openLoginModal();
     return;
@@ -1179,7 +1223,7 @@ async function handlePublish() {
   if (missingImage >= 0) { errorMessage.value = `第 ${missingImage + 1} 张图片缺少图片数据，请移除后重新选择该图片`; return; }
   if (draftAccount !== String(authStore.user?.uid || 'guest')) { errorMessage.value = '账号已切换，请重新打开发帖页'; return; }
 
-  if (!isEditMode.value && !isQuestion.value && !isVote.value) {
+  if (!isEditMode.value && !isQuestion.value && !isVote.value && !isSecondHand.value) {
     const validation = validateProductPublish(publishTarget.value, productOptions.value, publishMode.value === 'article' ? articleImages.length : images.value.length);
     if (validation) { errorMessage.value = validation; return; }
   }
@@ -1197,6 +1241,7 @@ async function handlePublish() {
         openShuzilmGuide({ reason: 'missing_id', onConfirmContinue: () => { void proceedPublish(); } });
         return;
       }
+      if (isSecondHand.value && !(await confirmSecondHandAgreement())) return;
       let pic = '';
       let requestMessage = '';
       let articleCoverUrl = '';
@@ -1243,6 +1288,13 @@ async function handlePublish() {
             ? { htmlArticle: true, messageTitle: articleState.value.title, messageCover: articleCoverUrl }
             : undefined;
           return await CoolapkTauriAPI.updateFeed(String(appStore.editFeedTarget.id), requestMessage, pic, postToken, editOptions);
+        }
+        if (isSecondHand.value) {
+          const listing = secondHandDraft.value;
+          return await CoolapkTauriAPI.createFeed(requestMessage, pic || undefined, postToken, {
+            secondHand: { ...listing, link: extractSecondHandUrl(listing.link) },
+            includeDeviceModel: includeDeviceModel.value,
+          });
         }
         if (isQuestion.value || isVote.value) {
           return await CoolapkTauriAPI.createFeed(requestMessage, pic || undefined, postToken, {
@@ -1353,7 +1405,7 @@ async function handlePublish() {
           await deleteFullPublishDraft(draftAccount, draftId.value);
           draftId.value = '';
         }
-        const publishedId = (isQuestion.value || isVote.value) ? res.data?.id : null;
+        const publishedId = (isQuestion.value || isVote.value || isSecondHand.value) ? res.data?.id : null;
         if (publishedId) {
           const location = isQuestion.value ? questionLocation(String(publishedId)) : { name: 'FeedDetail', params: { feedId: String(publishedId) } };
           showToast(`${publishModeLabel.value}已发布`, 'success');
@@ -2246,5 +2298,8 @@ async function handlePublish() {
   .publish-visibility { margin: 0; }
   .mobile-tool { display: flex; }
   .emoji-panel { margin: 0; border: 0; border-radius: 0; }
+}
+@media (max-width: 360px) {
+  .header-mode-switch button { min-width: 39px; padding-inline: 6px; }
 }
 </style>

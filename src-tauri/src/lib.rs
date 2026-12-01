@@ -19,6 +19,7 @@ use coolapk::commands::{
     AppState, add_config_compare, add_goods_to_goods_list, add_to_black_list, add_to_ignore_list,
     bind_feed_to_goods_list, change_product_follow_status, change_product_wish_status, change_rating_status, create_product_rating, check_login_info,
     check_login_status, clean_expired_cache, clear_app_cache, clear_user_cookie,
+    change_second_hand_price, close_second_hand_listing, get_second_hand_categories, get_second_hand_location, second_hand_agreement,
     close_login_window, create_answer, create_export_directory, create_feed, create_forward, create_goods_list, create_product_album,
     set_feed_visibility, set_feed_reply_control, set_feed_reply_top, set_feed_reply_hidden,
     clear_view_history, delete_view_history, set_user_feed_top, delete_feed, delete_goods_list_items, delete_reply, download_update, start_apk_download,
@@ -1021,6 +1022,9 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_store::Builder::default().build());
 
+    #[cfg(mobile)]
+    let builder = builder.plugin(tauri_plugin_geolocation::init());
+
     #[cfg(desktop)]
     let builder = builder
         // 单实例插件必须先注册，才能把外部 deep link 转发到已运行的实例。
@@ -1446,6 +1450,11 @@ pub fn run() {
             get_product_category_list,
             get_product_list,
             get_product_brand_products,
+            get_second_hand_categories,
+            get_second_hand_location,
+            second_hand_agreement,
+            change_second_hand_price,
+            close_second_hand_listing,
             get_secondhand_brand_list,
             get_secondhand_product_list,
             get_product_media_list,

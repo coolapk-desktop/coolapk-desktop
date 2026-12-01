@@ -898,6 +898,37 @@ fn test_create_feed_form_includes_pic_and_publish_state() {
 }
 
 #[test]
+fn test_second_hand_form_encodes_official_transaction_fields() {
+    let mut form = build_create_feed_form("成色描述", Some("https://example.com/image.jpg"), None);
+    let listing: PublishSecondHand = serde_json::from_value(json!({
+        "title": "闲置显示器", "categoryId": "100", "price": "650.50", "priceType": 1,
+        "dealType": 2, "storeType": 2, "link": "https://example.com/item",
+        "city": "杭州市", "country": "中国", "province": "浙江省", "cityCode": "0571",
+        "latitude": 30.2, "longitude": 120.2
+    })).unwrap();
+    apply_publish_second_hand(&mut form, &listing).unwrap();
+    let form: std::collections::HashMap<_, _> = form.into_iter().collect();
+    assert_eq!(form["type"], "ershou");
+    assert_eq!(form["message_title"], "闲置显示器");
+    assert_eq!(form["ershouTypeId"], "100");
+    assert_eq!(form["ershou_price"], "650.50");
+    assert_eq!(form["ershou_deal_type"], "2");
+    assert_eq!(form["exchange_type"], "1");
+    assert_eq!(form["store_type"], "2");
+    assert_eq!(form["city_code"], "0571");
+    assert_eq!(form["latitude"], "30.2");
+}
+
+#[test]
+fn test_second_hand_price_rejects_non_decimal_formats() {
+    for price in ["1e4", "0", "12.", "-6", "900.123", "NaN", "999999999"] {
+        assert!(validate_second_hand_price(price, 0).is_err(), "{price}");
+    }
+    assert_eq!(validate_second_hand_price("", 3).unwrap(), "");
+    assert_eq!(validate_second_hand_price(" 12.30 ", 0).unwrap(), "12.30");
+}
+
+#[test]
 fn test_vote_form_encodes_official_option_fields_and_duration() {
     let mut form = build_create_feed_form("投票说明", None, None);
     let options: PublishOptions = serde_json::from_value(json!({
