@@ -31,21 +31,151 @@
       </p>
     </div>
 
-    <div class="setting-group">
+    <div class="setting-group" :aria-busy="loading || !!saving">
       <h4 class="group-title">账号隐私</h4>
-      <p class="tray-tip">
-        <i class="fas fa-info-circle"></i>
-        <span>“允许通过酷安号搜索我”等账号级隐私设置由酷安官方服务器管理，桌面客户端暂未开放对应接口，请在酷安 App 中设置。</span>
-      </p>
+      <div v-if="!authStore.isLoggedIn" class="setting-row">
+        <span class="row-label">登录后管理账号隐私</span>
+        <AppButton v-if="!authStore.isWebDemo" size="sm" @click="authStore.openLoginModal()">登录</AppButton>
+      </div>
+      <p v-else-if="loading" class="tray-tip" role="status">正在读取账号隐私…</p>
+      <div v-else-if="loadError" class="setting-row" role="alert">
+        <span class="row-label">{{ loadError }}</span>
+        <AppButton variant="ghost" size="sm" @click="loadAccountPrivacy">重试</AppButton>
+      </div>
+      <template v-else-if="privacy">
+        <div class="setting-row">
+          <div class="row-info">
+            <span class="row-label">一键防护</span>
+            <span class="row-sub">开启后，7 天内限制未关注用户的互动，并暂停自己的发布功能。{{ guardExpiry }}</span>
+          </div>
+          <AppSwitch
+            :key="switchRevision"
+            :model-value="guardEnabled"
+            :disabled="!!saving"
+            aria-label="一键防护"
+            @update:model-value="savePrivacy('net_abuse_guard', $event ? '1' : '0')"
+          />
+        </div>
+        <div v-for="field in fields" :key="field.key" class="setting-row">
+          <div class="row-info">
+            <span class="row-label">{{ field.label }}</span>
+            <span v-if="field.key === 'feed_disallow_reply' && replyLocked" class="row-sub">{{ privacy.feed_disallow_reply_err_message || '酷安暂时限制修改此设置' }}</span>
+          </div>
+          <select class="text-input privacy-select" :aria-label="field.label" :value="privacy[field.key]" :disabled="!!saving || (guardEnabled && field.interaction) || (field.key === 'feed_disallow_reply' && replyLocked)" @change="changePrivacy(field.key, $event)">
+            <option v-if="!field.options.some(option => option[0] === privacy?.[field.key])" :value="privacy[field.key]" disabled>当前设置受限</option>
+            <option v-for="[key, label] in field.options" :key="key" :value="key">{{ label }}</option>
+          </select>
+        </div>
+        <p v-if="saveError" class="privacy-error" role="alert">{{ saveError }}</p>
+      </template>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import { CoolapkTauriAPI } from '../../api/coolapk';
+import { useAuthStore } from '../../stores/auth';
 import { useSettingsStore } from '../../stores/settings';
+import { requestConfirmation } from '../../utils/confirm';
+import { getErrorMessage } from '../../utils/errors';
+import { showToast } from '../../utils/toast';
+import AppButton from '../../components/common/AppButton.vue';
 import AppSwitch from '../../components/common/AppSwitch.vue';
 
+type PrivacyKey = 'net_abuse_guard' | 'receive_at_message' | 'receive_message' | 'feed_disallow_reply' | 'hidden_history_feed' | 'my_device_visibility';
+type PrivacyConfig = Record<PrivacyKey, string> & { net_abuse_guard_timestamp: string; feed_disallow_reply_err_message: string };
+
+const fields: { key: PrivacyKey; label: string; options: [string, string][]; interaction?: boolean }[] = [
+  { key: 'receive_at_message', label: '接收 @ 消息', interaction: true, options: [['0', '接受所有人 @'], ['1', '仅接收我关注的人'], ['-1', '不接收任何人 @']] },
+  { key: 'receive_message', label: '接收私信的范围', interaction: true, options: [['0', '接收所有人私信'], ['1', '仅接收我关注的人私信'], ['-1', '不接收任何人私信']] },
+  { key: 'feed_disallow_reply', label: '动态回复控制', interaction: true, options: [['0', '所有人可回复'], ['2', '仅我关注的人'], ['3', '仅关注我的人'], ['1', '关闭回复']] },
+  { key: 'hidden_history_feed', label: '动态公开时间范围', options: [['0', '全部可见'], ['1', '最近半年内可见']] },
+  { key: 'my_device_visibility', label: '我的装备可见范围', options: [['1', '他人可见'], ['0', '仅自己可见']] },
+];
+
 const settingsStore = useSettingsStore();
+const authStore = useAuthStore();
+const privacy = ref<PrivacyConfig | null>(null);
+const loading = ref(false);
+const saving = ref<PrivacyKey | ''>('');
+const loadError = ref('');
+const saveError = ref('');
+const switchRevision = ref(0);
+let revision = 0;
+const guardEnabled = computed(() => privacy.value?.net_abuse_guard === '1');
+const replyLocked = computed(() => privacy.value?.feed_disallow_reply === '-1');
+const guardExpiry = computed(() => {
+  const timestamp = Number(privacy.value?.net_abuse_guard_timestamp);
+  if (!guardEnabled.value || !Number.isFinite(timestamp) || timestamp <= 0) return '';
+  return `预计 ${new Date(timestamp * 1000).toLocaleDateString('zh-CN')} 关闭。`;
+});
+
+watch([() => authStore.user?.uid, () => authStore.isLoggedIn], () => { void loadAccountPrivacy(); }, { immediate: true });
+onBeforeUnmount(() => { ++revision; });
+
+async function loadAccountPrivacy() {
+  const current = ++revision;
+  privacy.value = null;
+  loadError.value = '';
+  saveError.value = '';
+  saving.value = '';
+  loading.value = authStore.isLoggedIn;
+  if (!loading.value) return;
+  try {
+    const result = await CoolapkTauriAPI.getAccountPrivacy();
+    if (current !== revision) return;
+    if (result?.code !== 200 || !result.data) throw new Error(result?.message || '读取账号隐私失败');
+    privacy.value = result.data;
+  } catch (error) {
+    if (current === revision) loadError.value = getErrorMessage(error, '读取账号隐私失败');
+  } finally {
+    if (current === revision) loading.value = false;
+  }
+}
+
+function changePrivacy(key: PrivacyKey, event: Event) {
+  const select = event.target as HTMLSelectElement;
+  const value = select.value;
+  if (!privacy.value) return;
+  // 等服务端确认后再更新控件，失败或取消时保持原值。
+  select.value = privacy.value[key];
+  void savePrivacy(key, value);
+}
+
+async function savePrivacy(key: PrivacyKey, value: string) {
+  if (!privacy.value || saving.value || privacy.value[key] === value) return;
+  const current = revision;
+  saving.value = key;
+  if (key === 'net_abuse_guard') switchRevision.value += 1;
+  saveError.value = '';
+  try {
+    if (key === 'net_abuse_guard') {
+      const enabling = value === '1';
+      const title = enabling ? '开启一键防护' : '关闭一键防护';
+      const message = enabling
+        ? '开启后，7 天内不接收未关注用户的私信、评论、转发和 @，无法被关注，同时暂停发布动态和发送私信。手动关闭后需等待 2 小时才能再次开启。'
+        : '关闭后需等待 2 小时才能再次开启。';
+      if (!(await requestConfirmation({ title, message, confirmText: enabling ? '确定开启' : '确定关闭' }))) return;
+    } else if (key === 'feed_disallow_reply' && value !== '0') {
+      const confirmed = await requestConfirmation({ title: '动态回复控制', message: '此设置将影响他人回复你动态的权限。', confirmText: '保存设置' });
+      if (!confirmed) return;
+    }
+    if (current !== revision || !authStore.isLoggedIn) return;
+    const result = await CoolapkTauriAPI.updateAccountPrivacy(key, value);
+    if (current !== revision || !privacy.value) return;
+    if (result?.code !== 200) throw new Error(result?.message || '保存账号隐私失败');
+    privacy.value[key] = value;
+    if (key === 'net_abuse_guard') {
+      privacy.value.net_abuse_guard_timestamp = value === '1' ? String(Math.floor(Date.now() / 1000) + 604800) : '';
+    }
+    showToast('账号隐私已同步', 'success');
+  } catch (error) {
+    if (current === revision) saveError.value = getErrorMessage(error, '保存账号隐私失败');
+  } finally {
+    if (current === revision) saving.value = '';
+  }
+}
 </script>
 
 <style scoped>
@@ -130,6 +260,10 @@ const settingsStore = useSettingsStore();
   box-sizing: border-box;
   transition: border-color var(--duration-fast) var(--ease-default);
 }
+
+.privacy-select { min-height: 40px; font-size: 16px; }
+.privacy-select:focus-visible { outline: 2px solid var(--brand-primary); outline-offset: 2px; }
+.privacy-error { margin: 0; color: var(--danger, #c13030); font-size: var(--font-size-caption); }
 
 .text-input:hover,
 .text-input:focus {

@@ -901,6 +901,14 @@ export class CoolapkTauriAPI {
     return await invokeNative('list_chat_history', { ukey, page, firstItem, lastItem });
   }
 
+  static async getAccountPrivacy() {
+    return await invokeNative('get_account_privacy');
+  }
+
+  static async updateAccountPrivacy(key: string, value: string) {
+    return await invokeNative('update_account_privacy', { key, value }, { retry: false });
+  }
+
   static async setMessageChatTop(ukey: string, pinned: boolean) {
     return await invokeNative('set_message_chat_top', { ukey, pinned }, { retry: false });
   }

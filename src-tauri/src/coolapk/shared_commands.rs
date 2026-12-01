@@ -829,6 +829,14 @@ async fn get_product_detail_by_name(state,
     state.client.get_product_detail_by_name(&name).await
 }
 
+async fn get_account_privacy(state) -> Value {
+    state.client.get_account_privacy().await
+}
+
+async fn update_account_privacy(state, key: String, value: String) -> Value {
+    state.client.update_account_privacy(&key, &value).await
+}
+
 async fn get_load_config(state, refresh: Option<bool>) -> Value {
     state.client.get_my_profile_cards(refresh.unwrap_or(false)).await
 }

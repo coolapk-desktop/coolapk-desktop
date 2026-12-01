@@ -63,6 +63,51 @@ pub struct PublishSecondHand {
     longitude: Option<f64>,
 }
 
+fn parse_account_privacy_config(data: &Value) -> Result<Value, String> {
+    let source = data.get("system_config").unwrap_or(data);
+    let parsed;
+    let source = match source.as_str() {
+        Some(value) if value.trim().is_empty() => &Value::Null,
+        Some(value) => {
+            parsed = serde_json::from_str::<Value>(value).map_err(|_| "账号隐私配置格式无效")?;
+            &parsed
+        }
+        None => source,
+    };
+    if !source.is_object() && !source.is_null() {
+        return Err("账号隐私配置格式无效".to_string());
+    }
+    let mut result = serde_json::Map::new();
+    for (key, default_value) in [
+        ("net_abuse_guard", "0"), ("net_abuse_guard_timestamp", ""),
+        ("receive_at_message", "0"), ("receive_message", "0"), ("feed_disallow_reply", "0"),
+        ("feed_disallow_reply_err_message", ""), ("hidden_history_feed", "0"), ("my_device_visibility", "1"),
+    ] {
+        let value = source.get(key).filter(|value| !value.is_null()).map(|value| {
+            value.as_bool().map(|flag| u8::from(flag).to_string()).unwrap_or_else(|| value_to_string(value))
+        }).filter(|value| !value.is_empty()).unwrap_or_else(|| default_value.to_string());
+        result.insert(key.to_string(), Value::String(value));
+    }
+    Ok(Value::Object(result))
+}
+
+fn build_account_privacy_patch(key: &str, value: &str, now: u64) -> Result<Value, String> {
+    let allowed: &[&str] = match key {
+        "net_abuse_guard" | "hidden_history_feed" | "my_device_visibility" => &["0", "1"],
+        "receive_at_message" | "receive_message" => &["0", "1", "-1"],
+        "feed_disallow_reply" => &["0", "1", "2", "3"],
+        _ => return Err("不支持的账号隐私设置".to_string()),
+    };
+    if !allowed.contains(&value) {
+        return Err("无效的账号隐私设置值".to_string());
+    }
+    let mut patch = serde_json::Map::from_iter([(key.to_string(), Value::String(value.to_string()))]);
+    if key == "net_abuse_guard" && value == "1" {
+        patch.insert("net_abuse_guard_timestamp".to_string(), Value::String((now + 604_800).to_string()));
+    }
+    Ok(Value::Object(patch))
+}
+
 fn validate_second_hand_price(price: &str, price_type: u8) -> Result<String, String> {
     if price_type > 3 {
         return Err("报价方式无效".to_string());
@@ -6696,6 +6741,21 @@ impl CoolapkClient {
     }
 
     /// 加载个人页卡片配置
+    /// 官方账号设置存于 system_config 字符串，返回隐私页需要的字段。
+    pub async fn get_account_privacy(&self) -> Result<Value, String> {
+        let raw = self.api_get("/v6/account/loadConfig", &[("key", "system_config".to_string())]).await?;
+        let wrapped = wrap_api_data(raw)?;
+        let config = parse_account_privacy_config(wrapped.get("data").unwrap_or(&Value::Null))?;
+        Ok(json!({ "code": 200, "data": config }))
+    }
+
+    /// 按官方同步方式提交本次改动的配置项，和其他设备上的设置合并。
+    pub async fn update_account_privacy(&self, key: &str, value: &str) -> Result<Value, String> {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|_| "系统时间无效")?.as_secs();
+        let patch = build_account_privacy_patch(key, value, now)?;
+        wrap_api_data(self.api_post("/v6/account/updateConfig", &[], &[("key", "system_config".to_string()), ("value", patch.to_string())]).await?)
+    }
+
     /// 数据来源: GET /v6/account/loadConfig?key=my_page_card_config
     pub async fn get_load_config(&self) -> Result<Value, String> {
         self.get_my_profile_cards(false).await

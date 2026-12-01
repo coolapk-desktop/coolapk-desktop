@@ -898,6 +898,27 @@ fn test_create_feed_form_includes_pic_and_publish_state() {
 }
 
 #[test]
+fn test_account_privacy_reads_nested_system_config_and_keeps_server_lock() {
+    let config = parse_account_privacy_config(&json!({
+        "system_config": "{\"net_abuse_guard\":true,\"feed_disallow_reply\":-1,\"unrelated\":\"kept remotely\"}"
+    })).unwrap();
+    assert_eq!(config["net_abuse_guard"], "1");
+    assert_eq!(config["feed_disallow_reply"], "-1");
+    assert_eq!(config["my_device_visibility"], "1");
+    assert!(config.get("unrelated").is_none());
+    assert!(parse_account_privacy_config(&json!({"system_config": "invalid"})).is_err());
+}
+
+#[test]
+fn test_account_privacy_updates_only_allowed_fields_and_guard_timestamp() {
+    assert_eq!(build_account_privacy_patch("receive_message", "-1", 1000).unwrap(), json!({"receive_message": "-1"}));
+    assert_eq!(build_account_privacy_patch("net_abuse_guard", "1", 1000).unwrap(), json!({"net_abuse_guard": "1", "net_abuse_guard_timestamp": "605800"}));
+    assert_eq!(build_account_privacy_patch("net_abuse_guard", "0", 1000).unwrap(), json!({"net_abuse_guard": "0"}));
+    assert!(build_account_privacy_patch("feed_disallow_reply", "-1", 1000).is_err());
+    assert!(build_account_privacy_patch("record_hit_history", "0", 1000).is_err());
+}
+
+#[test]
 fn test_second_hand_form_encodes_official_transaction_fields() {
     let mut form = build_create_feed_form("成色描述", Some("https://example.com/image.jpg"), None);
     let listing: PublishSecondHand = serde_json::from_value(json!({
