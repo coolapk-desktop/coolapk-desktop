@@ -1199,8 +1199,12 @@ export class CoolapkTauriAPI {
     return await invokeNative('create_answer', args, { retry: false, kind: 'feed' });
   }
 
-  static async getVoteComments(feedId: string, page: number = 1) {
-    return await invokeNative('get_vote_comments', { feedId, page });
+  static async getVoteComments(feedId: string, page: number = 1, optionId?: string, firstItem?: string, lastItem?: string) {
+    return await invokeNative('get_vote_comments', { feedId, page, optionId, firstItem, lastItem });
+  }
+
+  static async getVoteOptionUsers(voteId: string, optionId: string, page: number, firstItem?: string, lastItem?: string) {
+    return await invokeNative('get_vote_option_users', { voteId, optionId, page, firstItem, lastItem });
   }
 
   static async createUserVote(

@@ -117,7 +117,7 @@
     <OfficialRatingDetailBody v-if="isRatingDetail" :feed="feed" />
     <FeedContent v-else
       :feed-id="feed.id"
-      :title="feed.title || feed.message_title || feed.messageTitle"
+      :title="feedContentTitle"
       :message="feed.message || feed.message_raw_output"
       :username="feed.username || feed.userInfo?.username"
       :force-expanded="detailMode"
@@ -554,6 +554,13 @@ async function openReplyDetail() {
 async function scrollToMobileComments() { void openComments(); await nextTick(); cardRef.value?.querySelector('.comment-toolbar')?.scrollIntoView({ block: 'start', behavior: settingsStore.settings.reduceMotion ? 'auto' : 'smooth' }); }
 async function writeMobileComment() { if (!authStore.isLoggedIn) { authStore.openLoginModal(); return; } void openComments(); await nextTick(); commentSectionRef.value?.openComposer(); }
 const isAnswerCard = computed(() => Boolean(props.answerMode) || isAnswerSearchEntity(props.feed as any));
+const feedContentTitle = computed(() => {
+  const feed = props.feed;
+  const title = feed.title || feed.message_title || feed.messageTitle;
+  const voteTitle = feed.vote?.message_title || feed.vote?.title;
+  return title && voteTitle && String(title).trim() === String(voteTitle).trim() ? '' : title;
+});
+
 const isRatingDetail = computed(() => {
   const feed = props.feed as any;
   return props.detailMode && (/^(rating|ratingFeed)$/i.test(String(feed.feedType || feed.entityType || ''))

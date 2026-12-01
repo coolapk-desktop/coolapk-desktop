@@ -8,11 +8,20 @@ export interface PublishTarget {
   isOwner?: number;
 }
 
-export type PublishMode = 'feed' | 'article' | 'question';
+export type PublishMode = 'feed' | 'article' | 'question' | 'vote';
 
 export interface TopicPublishContext {
-  mode: Exclude<PublishMode, 'question'>;
+  mode: Extract<PublishMode, 'feed' | 'article'>;
   target: PublishTarget;
+}
+
+export interface PublishVote {
+  title: string;
+  options: string[];
+  type: 0 | 1;
+  maxChoices: number;
+  duration: number;
+  showAuthor: boolean;
 }
 
 // 仅传递已明确设置的发布选项，重新编辑时由服务端读取原始值。
@@ -27,6 +36,7 @@ export interface PublishOptions {
   htmlArticle?: boolean;
   messageTitle?: string;
   questionTitle?: string;
+  vote?: PublishVote;
   messageCover?: string;
   originalType?: 0 | 1 | 2 | 3;
   extraUrl?: string;

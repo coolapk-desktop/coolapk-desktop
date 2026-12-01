@@ -23,12 +23,75 @@ pub struct PublishOptions {
     pub html_article: Option<bool>,
     pub message_title: Option<String>,
     pub question_title: Option<String>,
+    pub vote: Option<PublishVote>,
     pub message_cover: Option<String>,
     pub original_type: Option<u32>,
     pub extra_url: Option<String>,
     pub dyh_id: Option<String>,
     pub media_url: Option<String>,
     pub media_info: Option<String>,
+}
+
+#[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PublishVote {
+    title: String,
+    options: Vec<String>,
+    #[serde(rename = "type")]
+    vote_type: u8,
+    max_choices: usize,
+    duration: u32,
+    show_author: bool,
+}
+
+fn apply_publish_vote(form: &mut Vec<(&'static str, String)>, vote: &PublishVote) -> Result<(), String> {
+    // 官方普通账号最多 10 项，正反观点固定为 2 项单选。
+    const OPTION_FIELDS: [&str; 10] = [
+        "vote_option[0]", "vote_option[1]", "vote_option[2]", "vote_option[3]", "vote_option[4]",
+        "vote_option[5]", "vote_option[6]", "vote_option[7]", "vote_option[8]", "vote_option[9]",
+    ];
+    let title = vote.title.trim();
+    if title.is_empty() || title.encode_utf16().count() > 50 {
+        return Err("投票标题需在 1 到 50 个字符之间".to_string());
+    }
+    let option_count = vote.options.len();
+    let option_limit = match vote.vote_type {
+        0 if option_count == 2 && vote.max_choices == 1 => 10,
+        1 if (2..=OPTION_FIELDS.len()).contains(&option_count) => 20,
+        _ => return Err("投票选项数量无效".to_string()),
+    };
+    if !(1..=option_count).contains(&vote.max_choices) {
+        return Err("最多可选项数无效".to_string());
+    }
+    if ![86_400, 604_800, 2_592_000].contains(&vote.duration) {
+        return Err("投票时长无效".to_string());
+    }
+
+    let mut unique = std::collections::HashSet::new();
+    for (key, option) in OPTION_FIELDS.into_iter().zip(&vote.options) {
+        let option = option.trim();
+        if option.is_empty() || option.encode_utf16().count() > option_limit || !unique.insert(option) {
+            return Err(format!("选项须为 1 到 {option_limit} 个字符，且不能重复"));
+        }
+        form.push((key, option.to_string()));
+    }
+    for (key, value) in form.iter_mut() {
+        match *key {
+            "type" => *value = "vote".to_string(),
+            "message_title" => *value = title.to_string(),
+            _ => {}
+        }
+    }
+    form.extend([
+        ("vote_type", vote.vote_type.to_string()),
+        ("vote_min_select_num", "1".to_string()),
+        ("vote_max_select_num", vote.max_choices.to_string()),
+        ("vote_end_time", vote.duration.to_string()),
+        ("vote_show_author", u8::from(vote.show_author).to_string()),
+        ("vote_tag", String::new()),
+        ("vote_page", String::new()),
+    ]);
+    Ok(())
 }
 
 fn apply_publish_options(form: &mut Vec<(&'static str, String)>, options: &PublishOptions) -> Result<(), String> {
@@ -42,6 +105,12 @@ fn apply_publish_options(form: &mut Vec<(&'static str, String)>, options: &Publi
             || options.message_title.is_some() || options.message_cover.is_some() || target_type == "apk")
     {
         return Err("提问不能使用图文、大图封面或应用点评格式".to_string());
+    }
+    if options.vote.is_some()
+        && (question_title.is_some() || options.html_article == Some(true) || options.large_cover == Some(true)
+            || options.message_title.is_some() || options.message_cover.is_some() || target_type == "apk")
+    {
+        return Err("投票不能使用提问、图文、大图封面或应用点评格式".to_string());
     }
     if options.html_article == Some(true) {
         if options.large_cover == Some(true) { return Err("图文发布不能同时设置大图封面模式".to_string()); }
@@ -101,6 +170,9 @@ fn apply_publish_options(form: &mut Vec<(&'static str, String)>, options: &Publi
             "type" if target_type == "apk" => *value = "comment".to_string(),
             _ => {},
         }
+    }
+    if let Some(vote) = options.vote.as_ref() {
+        apply_publish_vote(form, vote)?;
     }
     Ok(())
 }
@@ -6266,16 +6338,28 @@ impl CoolapkClient {
             .await
     }
 
-    /// 投票评论列表
-    /// 数据来源: GET /v6/vote/commentList?fid={feedId}&page={page}
-    pub async fn get_vote_comments(&self, feed_id: &str, page: u32) -> Result<Value, String> {
-        let raw = self
-            .api_get(
-                "/v6/vote/commentList",
-                &[("fid", feed_id.to_string()), ("page", page.to_string())],
-            )
-            .await?;
-        Ok(json!({ "code": 200, "data": Self::extract_cleaned_list(&raw) }))
+    /// 按选项读取投票观点；未指定选项时读取全部。
+    pub async fn get_vote_comments(&self, feed_id: &str, page: u32, option_id: &str, first_item: &str, last_item: &str) -> Result<Value, String> {
+        let raw = self.get_vote_option_list("/v6/vote/commentList", "fid", "extra_key", feed_id, option_id, page, first_item, last_item).await?;
+        let data = Self::extract_cleaned_list(&wrap_api_data(raw)?);
+        Ok(json!({ "code": 200, "data": data }))
+    }
+
+    /// 按选项读取公开的投票人，保留服务端对匿名投票的展示限制。
+    pub async fn get_vote_option_users(&self, vote_id: &str, option_id: &str, page: u32, first_item: &str, last_item: &str) -> Result<Value, String> {
+        let raw = self.get_vote_option_list("/v6/vote/userList", "id", "option_id", vote_id, option_id, page, first_item, last_item).await?;
+        wrap_api_data(raw)
+    }
+
+    async fn get_vote_option_list(&self, endpoint: &str, id_key: &str, option_key: &str, id: &str, option_id: &str, page: u32, first_item: &str, last_item: &str) -> Result<Value, String> {
+        if id.trim().is_empty() {
+            return Err("投票 ID 不能为空".to_string());
+        }
+        let mut query = vec![(id_key, id.to_string()), ("page", page.max(1).to_string())];
+        if !option_id.is_empty() { query.push((option_key, option_id.to_string())); }
+        if !first_item.is_empty() { query.push(("firstItem", first_item.to_string())); }
+        if !last_item.is_empty() { query.push(("lastItem", last_item.to_string())); }
+        self.api_get(endpoint, &query).await
     }
 
     /// 提交用户投票
@@ -8130,7 +8214,11 @@ impl CoolapkClient {
     pub async fn create_feed_with_options(&self, message: &str, pic: Option<&str>, post_token: Option<&str>, options: Option<&PublishOptions>) -> Result<Value, String> {
         let mut form = build_create_feed_form(message, pic, post_token);
         if let Some(options) = options { apply_publish_options(&mut form, options)?; }
-        let failure = if options.is_some_and(|value| value.question_title.is_some()) { "发布问题失败：" } else { "发布动态失败：" };
+        let failure = match options {
+            Some(value) if value.question_title.is_some() => "发布问题失败：",
+            Some(value) if value.vote.is_some() => "发布投票失败：",
+            _ => "发布动态失败：",
+        };
         self.submit_create_feed_form_with_device(form, failure, options.and_then(|value| value.include_device_model).unwrap_or_else(|| self.default_publish_device_model())).await
     }
 

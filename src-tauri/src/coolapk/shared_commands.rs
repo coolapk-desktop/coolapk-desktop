@@ -728,11 +728,12 @@ async fn invite_question_answer(state, question_id: String, uid: String) -> Valu
     state.client.invite_question_answer(&question_id, &uid).await
 }
 
-async fn get_vote_comments(state,
-    feed_id: String,
-    page: u32,
-) -> Value {
-    state.client.get_vote_comments(&feed_id, page).await
+async fn get_vote_comments(state, feed_id: String, page: u32, option_id: Option<String>, first_item: Option<String>, last_item: Option<String>) -> Value {
+    state.client.get_vote_comments(&feed_id, page, option_id.as_deref().unwrap_or(""), first_item.as_deref().unwrap_or(""), last_item.as_deref().unwrap_or("")).await
+}
+
+async fn get_vote_option_users(state, vote_id: String, option_id: String, page: u32, first_item: Option<String>, last_item: Option<String>) -> Value {
+    state.client.get_vote_option_users(&vote_id, &option_id, page, first_item.as_deref().unwrap_or(""), last_item.as_deref().unwrap_or("")).await
 }
 
 async fn create_user_vote(state,

@@ -898,6 +898,46 @@ fn test_create_feed_form_includes_pic_and_publish_state() {
 }
 
 #[test]
+fn test_vote_form_encodes_official_option_fields_and_duration() {
+    let mut form = build_create_feed_form("投票说明", None, None);
+    let options: PublishOptions = serde_json::from_value(json!({
+        "vote": {
+            "title": " 如何连接 ",
+            "options": ["蓝牙", " 有线 ", "无线"],
+            "type": 1,
+            "maxChoices": 2,
+            "duration": 86400,
+            "showAuthor": false
+        }
+    })).unwrap();
+    apply_publish_options(&mut form, &options).unwrap();
+    let form: std::collections::HashMap<_, _> = form.into_iter().collect();
+    assert_eq!(form["type"], "vote");
+    assert_eq!(form["message_title"], "如何连接");
+    assert_eq!(form["vote_option[1]"], "有线");
+    assert_eq!(form["vote_min_select_num"], "1");
+    assert_eq!(form["vote_max_select_num"], "2");
+    assert_eq!(form["vote_end_time"], "86400");
+    assert_eq!(form["vote_show_author"], "0");
+}
+
+#[test]
+fn test_vote_form_rejects_duplicate_and_overlong_pk_options() {
+    let mut form = build_create_feed_form("", None, None);
+    let mut vote = PublishVote {
+        title: "选什么".into(),
+        options: vec!["选项一".into(), " 选项一 ".into()],
+        vote_type: 0,
+        max_choices: 1,
+        duration: 604800,
+        show_author: true,
+    };
+    assert!(apply_publish_vote(&mut form, &vote).is_err());
+    vote.options[1] = "长".repeat(11);
+    assert!(apply_publish_vote(&mut form, &vote).is_err());
+}
+
+#[test]
 fn test_create_question_uses_question_type_and_title() {
     let mut form = build_create_feed_form("", Some("https://example.com/picture.jpg"), Some("token"));
     let options = PublishOptions { question_title: Some(" 如何选显示器 ".into()), ..Default::default() };
