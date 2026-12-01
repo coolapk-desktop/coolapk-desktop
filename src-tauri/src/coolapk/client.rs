@@ -1673,16 +1673,23 @@ impl CoolapkClient {
     }
 
     pub(crate) fn current_uid(&self) -> Option<String> {
-        self.get_user_cookie()?.split(';').find_map(|kv| {
-            let mut parts = kv.trim().splitn(2, '=');
-            match (parts.next(), parts.next()) {
-                (Some("uid"), Some(v)) => {
-                    let uid = v.trim().to_string();
-                    if uid.is_empty() { None } else { Some(uid) }
-                }
-                _ => None,
+        Self::cookie_uid(&self.get_user_cookie()?).map(str::to_owned)
+    }
+
+    fn cookie_uid(cookie: &str) -> Option<&str> {
+        cookie.split(';').filter_map(|field| field.trim().split_once('='))
+            .find_map(|(name, value)| (name == "uid" && !value.trim().is_empty()).then_some(value.trim()))
+    }
+
+    fn request_cookie(&self, expected_uid: Option<&str>) -> Result<Option<String>, String> {
+        let cookie = self.user_cookie.read().map_err(|_| "failed to read login state".to_string())?.clone();
+        // 校验本次请求实际携带的凭据，账号切换期间也不会用新账号发送旧通知的回复。
+        if let Some(uid) = expected_uid {
+            if !cookie.as_deref().is_some_and(|value| Self::cookie_uid(value) == Some(uid) && Self::has_valid_session_cookie(value)) {
+                return Err("通知所属账号已退出或切换".into());
             }
-        })
+        }
+        Ok(cookie)
     }
 
     /// 获取当前用户配置的有效数盟设备 ID（设备ID / ShuzlmID）
@@ -2496,7 +2503,7 @@ impl CoolapkClient {
         query: &[(&str, String)],
         form: Option<&[(&str, String)]>,
     ) -> Result<Value, String> {
-        self.request_api_from_with_validation(api_origin, method, path, query, form, None).await
+        self.request_api_from_with_validation(api_origin, method, path, query, form, None, None).await
     }
 
     fn validation_for_request(&self, validation: Option<&str>) -> Result<Option<String>, String> {
@@ -2520,6 +2527,7 @@ impl CoolapkClient {
         query: &[(&str, String)],
         form: Option<&[(&str, String)]>,
         validation: Option<&str>,
+        expected_uid: Option<&str>,
     ) -> Result<Value, String> {
         // 该方法只供内部固定 API 主机调用，禁止把登录凭据发送到其他域名。
         if api_origin != "https://api.coolapk.com" && api_origin != "https://api2.coolapk.com" {
@@ -2541,11 +2549,7 @@ impl CoolapkClient {
                 .query(query),
         )?;
 
-        let cookie = self
-            .user_cookie
-            .read()
-            .map_err(|_| "failed to read login state".to_string())?
-            .clone();
+        let cookie = self.request_cookie(expected_uid)?;
         let mut cookie_attached = false;
         if cookie.is_some() || validation.is_some() {
             let full_cookie = self.cookie_for_path(cookie.as_deref().unwrap_or(""), path);
@@ -4039,7 +4043,7 @@ impl CoolapkClient {
 
         append_comment_captcha_token(&mut query, post_token, post_token_field);
         let validation = post_token.filter(|_| post_token_field.is_some_and(|field| field.trim().is_empty()));
-        let raw = self.request_api_from_with_validation("https://api.coolapk.com", Method::GET, "/v6/feed/replyList", &query, None, validation).await?;
+        let raw = self.request_api_from_with_validation("https://api.coolapk.com", Method::GET, "/v6/feed/replyList", &query, None, validation, None).await?;
         let data_arr = comment_list_data(raw)?;
 
         let mut cleaned_replies = Vec::new();
@@ -4221,7 +4225,7 @@ impl CoolapkClient {
         ]);
         append_comment_captcha_token(&mut query, post_token, post_token_field);
         let validation = post_token.filter(|_| post_token_field.is_some_and(|field| field.trim().is_empty()));
-        let raw = self.request_api_from_with_validation("https://api.coolapk.com", Method::GET, "/v6/feed/replyList", &query, None, validation).await?;
+        let raw = self.request_api_from_with_validation("https://api.coolapk.com", Method::GET, "/v6/feed/replyList", &query, None, validation, None).await?;
         let data_arr = comment_list_data(raw)?;
 
         let mut cleaned_replies = Vec::new();
@@ -5020,7 +5024,7 @@ impl CoolapkClient {
             append_comment_captcha_token(&mut query, Some(token), post_token_field);
         }
         let validation = post_token.filter(|_| post_token_field.is_some_and(|field| field.trim().is_empty()));
-        let primary_error = match self.request_api_from_with_validation("https://api.coolapk.com", Method::GET, "/v6/feed/detail", &query, None, validation).await {
+        let primary_error = match self.request_api_from_with_validation("https://api.coolapk.com", Method::GET, "/v6/feed/detail", &query, None, validation, None).await {
             Ok(value) if matches!(application_failure(&value), Some((403, "captcha"))) => return Err(value.to_string()),
             Ok(value) => match wrap_api_data(value) {
                 Ok(detail) => return Ok(detail),
@@ -7314,6 +7318,10 @@ impl CoolapkClient {
     /// APK 的 `message/send` 契约发送 multipart，并补齐 `quick_reply=1`、
     /// 空图片和空扩展字段。
     pub async fn send_private_message(&self, uid: &str, message: &str) -> Result<Value, String> {
+        self.send_private_message_for_account(uid, message, None).await
+    }
+
+    pub(super) async fn send_private_message_for_account(&self, uid: &str, message: &str, expected_uid: Option<&str>) -> Result<Value, String> {
         let uid = uid.trim();
         if uid.is_empty() || !uid.chars().all(|ch| ch.is_ascii_digit()) {
             return Err("目标用户 UID 格式无效".to_string());
@@ -7341,11 +7349,7 @@ impl CoolapkClient {
                 .multipart(form),
         )?;
 
-        let cookie = self
-            .user_cookie
-            .read()
-            .map_err(|_| "failed to read login state".to_string())?
-            .clone();
+        let cookie = self.request_cookie(expected_uid)?;
         if let Some(cookie) = cookie {
             let full_cookie = self.cookie_for_path(&cookie, "/v6/message/send");
             if let Ok(header_val) = reqwest::header::HeaderValue::from_str(&full_cookie) {
@@ -8026,6 +8030,18 @@ impl CoolapkClient {
         pic: Option<&str>,
         post_token: Option<&str>,
     ) -> Result<Value, String> {
+        self.reply_feed_for_account(feed_id, message, rid, pic, post_token, None).await
+    }
+
+    pub(super) async fn reply_feed_for_account(
+        &self,
+        feed_id: &str,
+        message: &str,
+        rid: Option<&str>,
+        pic: Option<&str>,
+        post_token: Option<&str>,
+        expected_uid: Option<&str>,
+    ) -> Result<Value, String> {
         // reply 在 `PostToken.List` 内，官方建议携带网易易盾 _v2_post_token。
         // 实测服务端对该字段并非强制，token 为可选：提供则附加，缺失仍正常提交。
         let (target_id, reply_type) = reply_target_params(feed_id, rid);
@@ -8043,7 +8059,8 @@ impl CoolapkClient {
                 form.push(("_v2_post_token", token.to_string()));
             }
         }
-        wrap_api_data(self.api_post("/v6/feed/reply", &query, &form).await?)
+        wrap_api_data(self.request_api_from_with_validation("https://api.coolapk.com", Method::POST,
+            "/v6/feed/reply", &query, Some(&form), None, expected_uid).await?)
     }
 
     /// 发表评论到应用评价区；此接口与动态评论 /v6/feed/reply 的语义不同。

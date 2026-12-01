@@ -1113,6 +1113,8 @@ pub fn run() {
         .manage(agent_bridge::AgentBridgeRuntime::default())
         .setup(|app| {
             diagnostics::begin_session(app.handle());
+            #[cfg(target_os = "android")]
+            coolapk::android_notifications::initialize_inline_replies(app.state::<AppState>().client.clone());
             #[cfg(target_os = "linux")]
             system_theme::monitor(app.handle().clone());
             #[cfg(any(target_os = "windows", target_os = "linux"))]

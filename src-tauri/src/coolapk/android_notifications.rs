@@ -1,6 +1,6 @@
 use serde::Deserialize;
 #[cfg(any(target_os = "android", test))]
-use serde_json::Value;
+use serde_json::{Value, json};
 
 #[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -78,19 +78,113 @@ fn increased(previous: [u64; 7], current: [u64; 7], config: &BackgroundConfig) -
 
 #[cfg(any(target_os = "android", test))]
 fn self_sent(item: &Value, uid: &str) -> bool {
-    ["fromuid", "fromUid", "senderUid", "sender_uid", "lastMessageFromUid"].iter()
-        .find_map(|key| item.get(key).map(|value| value.as_str().map(str::to_owned).unwrap_or_else(|| value.to_string())))
-        .is_some_and(|sender| sender == uid)
+    !uid.is_empty() && sender_uid(item) == uid
+}
+
+#[cfg(any(target_os = "android", test))]
+fn item_id(item: &Value, fields: &[&str]) -> String {
+    fields.iter().filter_map(|key| item.get(*key)).find_map(|value| {
+        value.as_str().map(str::trim).filter(|value| !value.is_empty()).map(str::to_owned)
+            .or_else(|| value.as_u64().map(|value| value.to_string()))
+    }).unwrap_or_default()
+}
+
+#[cfg(any(target_os = "android", test))]
+fn sender_uid(item: &Value) -> String {
+    item_id(item, &["fromuid", "fromUid", "senderUid", "sender_uid", "messageFromUid",
+        "message_from_uid", "lastMessageFromUid", "last_message_from_uid"])
+}
+
+#[cfg(any(target_os = "android", test))]
+fn positive_id(value: &str) -> bool {
+    value.as_bytes().first().is_some_and(|first| (b'1'..=b'9').contains(first))
+        && value.bytes().all(|byte| byte.is_ascii_digit())
+}
+
+#[cfg(any(target_os = "android", test))]
+fn unread_message_count(item: &Value) -> u64 {
+    ["unreadNum", "unread_num", "unreadCount", "unread_count"].iter()
+        .filter_map(|key| item.get(key).and_then(|value| value.as_u64().or_else(|| value.as_str()?.parse().ok())))
+        .max().filter(|count| *count > 0).unwrap_or_else(|| {
+            u64::from(["isnew", "isNew"].iter().any(|key| item.get(key).is_some_and(|value|
+                value.as_u64().or_else(|| value.as_str()?.parse().ok()).is_some_and(|count| count > 0))))
+        })
+}
+
+#[cfg(any(target_os = "android", test))]
+fn inline_reply_target(item: &Value, category: &str, uid: &str) -> Option<Value> {
+    let (kind, id) = match category {
+        "message" => {
+            let sender = sender_uid(item);
+            let partner = item_id(item, &["messageUid"]);
+            if sender == uid || (!partner.is_empty() && sender != partner) || unread_message_count(item) != 1 {
+                return None;
+            }
+            ("message", sender)
+        }
+        "notification" | "comment" | "atComment" => {
+            let note_type = item_id(item, &["note_type", "noteType"]);
+            if item_id(item, &["target_type", "targetType"]) != "feed_reply"
+                || !matches!(note_type.as_str(), "" | "feed_reply" | "feed_reply_reply")
+                || item_id(item, &["fromuid", "from_uid"]) == uid
+                || item_id(item, &["isnew", "isNew"]) == "0"
+                || item_id(item, &["unread_count", "unreadCount"]).parse::<u64>().is_ok_and(|count| count > 1) {
+                return None;
+            }
+            ("comment", item_id(item, &["target_id", "targetId"]))
+        }
+        _ => return None,
+    };
+    (positive_id(uid) && positive_id(&id)).then(|| json!({"kind": kind, "accountUid": uid, "id": id}))
 }
 
 #[cfg(any(target_os = "android", test))]
 fn self_message_count(response: &Value, uid: &str) -> u64 {
     let items = response.get("data").unwrap_or(response).as_array();
-    items.into_iter().flatten().filter(|item| self_sent(item, uid)).map(|item| {
-        ["unreadNum", "unread_num", "unreadCount", "unread_count"].iter()
-            .filter_map(|key| item.get(key).and_then(|value| value.as_u64().or_else(|| value.as_str()?.parse().ok())))
-            .max().unwrap_or_else(|| u64::from(item.get("isnew").and_then(Value::as_u64).unwrap_or(0) > 0))
-    }).sum()
+    items.into_iter().flatten().filter(|item| self_sent(item, uid)).map(unread_message_count).sum()
+}
+
+#[cfg(target_os = "android")]
+static INLINE_REPLY_CLIENT: std::sync::OnceLock<std::sync::Arc<super::client::CoolapkClient>> = std::sync::OnceLock::new();
+
+#[cfg(target_os = "android")]
+pub(crate) fn initialize_inline_replies(client: std::sync::Arc<super::client::CoolapkClient>) {
+    let _ = INLINE_REPLY_CLIENT.set(client);
+}
+
+#[cfg(target_os = "android")]
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_coolapk_desktop_CoolNotificationReplyReceiver_sendNative(
+    mut env: jni::JNIEnv<'_>,
+    _receiver: jni::objects::JObject<'_>,
+    kind: jni::objects::JString<'_>,
+    account_uid: jni::objects::JString<'_>,
+    target_id: jni::objects::JString<'_>,
+    message: jni::objects::JString<'_>,
+) -> jni::sys::jint {
+    let mut read = |input| env.get_string(input).ok().map(|value| value.to_string_lossy().into_owned());
+    let (Some(kind), Some(account_uid), Some(target_id), Some(message)) =
+        (read(&kind), read(&account_uid), read(&target_id), read(&message)) else { return 1; };
+    let Some(client) = INLINE_REPLY_CLIENT.get() else { return 1; };
+    let message = message.trim();
+    if !positive_id(&account_uid) || !positive_id(&target_id) || message.is_empty() || message.encode_utf16().count() > 1000 {
+        return 1;
+    }
+    tauri::async_runtime::block_on(async {
+        let result = tokio::time::timeout(std::time::Duration::from_secs(7), async {
+            match kind.as_str() {
+                "message" if target_id != account_uid =>
+                    client.send_private_message_for_account(&target_id, message, Some(&account_uid)).await,
+                "comment" => client.reply_feed_for_account("", message, Some(&target_id), None, None, Some(&account_uid)).await,
+                _ => Err("无效的通知回复目标".into()),
+            }
+        }).await;
+        match result {
+            Ok(Ok(_)) => 0,
+            Ok(Err(_)) => 1,
+            Err(_) => 2,
+        }
+    })
 }
 
 #[tauri::command]
@@ -155,20 +249,34 @@ pub async fn configure_android_background_notifications(app: tauri::AppHandle, c
                             if GENERATION.load(Ordering::SeqCst) != generation { break; }
                             if let Ok(details) = details {
                                 if let Some(items) = details.get("data").unwrap_or(&details).as_array() {
-                                    if let Some(item) = items.iter().find(|item| index != 5 || !self_sent(item, &config.uid)) {
+                                    let item = if index == 5 {
+                                        items.iter().find(|item| !self_sent(item, &config.uid) && unread_message_count(item) > 0)
+                                            .or_else(|| items.iter().find(|item| !self_sent(item, &config.uid)))
+                                    } else { items.first() };
+                                    if let Some(item) = item {
                                         let string = |keys: &[&str]| -> String { keys.iter().find_map(|key| item.get(*key).and_then(Value::as_str)).unwrap_or("").to_string() };
                                         let title = string(if index == 3 { &["likeUsername"] } else { &["fromusername", "username", "title"] });
                                         let body = string(&["note", "message", "lastMessage"]);
                                         if !title.is_empty() { payload["title"] = serde_json::json!(title); }
                                         if !body.is_empty() { payload["body"] = serde_json::json!(body); }
                                         payload["avatar"] = serde_json::json!(string(if index == 3 { &["likeAvatar"] } else { &["fromUserAvatar", "userAvatar"] }));
+                                        // 只有一条新增通知且能确认所属实体时，才绑定发送操作。
+                                        let target = (current[6].saturating_sub(last[6]) == 1
+                                            && current[index].saturating_sub(last[index]) == 1
+                                            && (0..6).filter(|i| current[*i] > last[*i]).count() == 1)
+                                            .then(|| inline_reply_target(item, categories[index], &config.uid)).flatten();
                                         if index == 5 {
-                                            let uid = string(&["messageUid", "fromuid", "fromUid"]);
-                                            if !uid.is_empty() && uid.chars().all(|c| c.is_ascii_digit()) { payload["route"] = serde_json::json!(format!("/messages?uid={uid}")); }
+                                            let uid = item_id(item, &["messageUid", "fromuid", "fromUid"]);
+                                            if positive_id(&uid) { payload["route"] = json!(format!("/messages?uid={uid}")); }
                                         } else {
-                                            let feed = item.get("feedId").or_else(|| item.get("fid")).map(|v| v.as_str().map(str::to_owned).unwrap_or_else(|| v.to_string())).unwrap_or_default();
-                                            if !feed.is_empty() && feed.chars().all(|c| c.is_ascii_digit()) { payload["route"] = serde_json::json!(format!("/feed/{feed}")); }
+                                            let feed = item_id(item, &["feedId", "feed_id", "fid"]);
+                                            if positive_id(&feed) {
+                                                let route = target.as_ref().and_then(|target| target["id"].as_str())
+                                                    .map_or_else(|| format!("/feed/{feed}"), |id| format!("/feed/{feed}?replyId={id}"));
+                                                payload["route"] = json!(route);
+                                            }
                                         }
+                                        if let Some(target) = target { payload["replyTarget"] = target; }
                                     }
                                 }
                             }
@@ -224,5 +332,21 @@ mod tests {
             {"fromuid": 456, "unreadNum": 3},
             {"unreadNum": 4}
         ]}), "123"), 2);
+    }
+
+    #[test]
+    fn quick_reply_targets_only_a_confirmed_incoming_message_or_comment() {
+        let message = json!({"fromuid": 2, "messageUid": "2", "unreadNum": "1"});
+        assert_eq!(inline_reply_target(&message, "message", "1"), Some(json!({"kind": "message", "id": "2", "accountUid": "1"})));
+        assert!(inline_reply_target(&message, "message", "2").is_none());
+        assert!(inline_reply_target(&json!({"messageUid": "2", "unreadNum": 1}), "message", "1").is_none());
+        assert!(inline_reply_target(&json!({"fromuid": "2", "messageUid": "3", "unreadNum": 1}), "message", "1").is_none());
+        assert!(inline_reply_target(&json!({"fromuid": "2", "unreadNum": 2}), "message", "1").is_none());
+        let comment = json!({"id": 90, "target_type": "feed_reply", "target_id": 42, "fid": 48});
+        assert_eq!(inline_reply_target(&comment, "notification", "1"), Some(json!({"kind": "comment", "id": "42", "accountUid": "1"})));
+        assert!(inline_reply_target(&comment, "like", "1").is_none());
+        assert!(inline_reply_target(&json!({"note_type": "reply_like", "target_type": "feed_reply", "target_id": 42}), "notification", "1").is_none());
+        assert!(inline_reply_target(&json!({"note_type": "feed_reply", "target_type": "feed_reply", "target_id": 42, "isnew": 0}), "notification", "1").is_none());
+        assert!(inline_reply_target(&json!({"target_type": "feed", "target_id": 42}), "notification", "1").is_none());
     }
 }

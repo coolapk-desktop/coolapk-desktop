@@ -8,6 +8,7 @@ export type DesktopNotifyOptions = {
   category?: string;
   route?: string;
   avatar?: string;
+  replyTarget?: { kind: 'message' | 'comment'; accountUid: string; id: string };
 };
 
 let soundCtx: AudioContext | null = null;
@@ -84,7 +85,8 @@ export async function desktopNotify(options: DesktopNotifyOptions, sound = false
     const notificationPromise = invoke('send_desktop_notification', {
       title: options.title,
       body: options.body || null,
-      ...(android ? { android: { category: options.category || 'comment', route: options.route || '/notifications', avatar: options.avatar || '', sound } } : {}),
+      ...(android ? { android: { category: options.category || 'comment', route: options.route || '/notifications', avatar: options.avatar || '', sound,
+        ...(options.replyTarget ? { replyTarget: options.replyTarget } : {}) } } : {}),
     });
     if (sound && !android) playNotificationSound();
     await notificationPromise;

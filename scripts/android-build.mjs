@@ -216,6 +216,9 @@ function ensureAndroidProject() {
   if (!manifest.includes('android:name=".BackgroundNotificationService"')) {
     manifest = manifest.replace('</application>', '    <service android:name=".BackgroundNotificationService" android:exported="false" android:foregroundServiceType="dataSync" />\n    </application>');
   }
+  if (!manifest.includes('android:name=".CoolNotificationReplyReceiver"')) {
+    manifest = manifest.replace('</application>', '    <receiver android:name=".CoolNotificationReplyReceiver" android:exported="false" />\n    </application>');
+  }
   manifest = setAndroidApplicationAttribute(manifest, 'android:icon', '@mipmap/ic_launcher');
   manifest = setAndroidApplicationAttribute(manifest, 'android:roundIcon', '@mipmap/ic_launcher_round');
   const installPermission = '<uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />';

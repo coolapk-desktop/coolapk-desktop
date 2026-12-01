@@ -1,6 +1,18 @@
 use super::*;
 
 #[test]
+fn notification_reply_cannot_use_the_cookie_of_another_account() {
+    let client = CoolapkClient::new();
+    assert!(client.request_cookie(Some("42")).is_err());
+    client.set_user_cookie("uid=42; SESSID=fixture".into()).unwrap();
+    assert_eq!(client.request_cookie(Some("42")).unwrap().as_deref(), Some("uid=42; SESSID=fixture"));
+    assert!(client.request_cookie(Some("43")).is_err());
+    client.set_user_cookie("uid=42; SESSID=expired".into()).unwrap();
+    assert!(client.request_cookie(Some("42")).is_err());
+    assert!(client.request_cookie(None).is_ok());
+}
+
+#[test]
 fn reply_list_device_title_reuses_list_fields_and_user_agent() {
     let ua = "Mozilla/5.0 (Linux; Android 14; wv) (#Build; Xiaomi; M2011K2C; AQ3A; Android)";
     for (reply, expected) in [

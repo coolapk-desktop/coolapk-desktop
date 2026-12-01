@@ -1,16 +1,20 @@
 package com.coolapk.desktop
 
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
 import android.text.Html
+import androidx.annotation.Keep
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.app.RemoteInput
 import org.json.JSONObject
 import java.net.URL
 import java.util.concurrent.Executors
@@ -81,6 +85,11 @@ object CoolNotificationHandler {
             .setPriority(if (category == "message") NotificationCompat.PRIORITY_DEFAULT else NotificationCompat.PRIORITY_LOW)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setShowWhen(true).setAutoCancel(true).setContentIntent(contentIntent)
+            .setAllowSystemGeneratedContextualActions(false)
+        if (Build.VERSION.SDK_INT >= 24) {
+            CoolNotificationReplyReceiver.action(context, notificationId, payload.optJSONObject("replyTarget"))
+                ?.let { builder.addAction(it) }
+        }
         if (sound) builder.setDefaults(NotificationCompat.DEFAULT_ALL) else builder.setSilent(true)
         // Publish immediately; load an optional avatar with bounded network and memory usage.
         NotificationManagerCompat.from(context).notify(notificationId, builder.build())
@@ -97,13 +106,38 @@ object CoolNotificationHandler {
                 val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: return@execute
                 val manager = context.getSystemService(NotificationManager::class.java)
                 // Never resurrect a notification the user already dismissed.
-                if (manager.activeNotifications.any { it.id == notificationId }) {
-                    manager.notify(notificationId, builder.setLargeIcon(bitmap).setOnlyAlertOnce(true).build())
+                synchronized(this) {
+                    if (manager.activeNotifications.any { it.id == notificationId && !it.notification.extras.getBoolean(REPLY_STATUS) }) {
+                        manager.notify(notificationId, builder.setLargeIcon(bitmap).setOnlyAlertOnce(true).build())
+                    }
                 }
             } catch (_: Exception) { /* Avatar failure must not prevent message delivery. */ }
         }
         return "shown"
     }
+
+    internal fun updateReplyStatus(context: Context, id: Int, status: String): Boolean = synchronized(this) {
+        val manager = context.getSystemService(NotificationManager::class.java)
+        val current = manager.activeNotifications.firstOrNull { it.id == id }?.notification ?: return@synchronized false
+        // 新建通知以清除系统旧的回复操作，只带回原来的点击入口与显示信息。
+        @Suppress("DEPRECATION")
+        val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(context, current.channelId) else Notification.Builder(context)
+        if (Build.VERSION.SDK_INT >= 29) builder.setAllowSystemGeneratedContextualActions(false)
+        val updated = builder
+            .setSmallIcon(current.smallIcon).setLargeIcon(current.getLargeIcon())
+            .setColor(current.color).setVisibility(current.visibility).setCategory(current.category)
+            .setWhen(current.`when`).setShowWhen(true).setAutoCancel(true)
+            .setContentTitle(current.extras.getCharSequence(Notification.EXTRA_TITLE))
+            .setContentText(status).setStyle(Notification.BigTextStyle().bigText(status))
+            .setContentIntent(current.contentIntent)
+            .setOnlyAlertOnce(true)
+            .build()
+        updated.extras.putBoolean(REPLY_STATUS, true)
+        manager.notify(id, updated)
+        true
+    }
+
+    private const val REPLY_STATUS = "coolapk.inlineReplyStatus"
 
     private fun java.io.InputStream.readBytesLimited(limit: Int): ByteArray {
         val output = java.io.ByteArrayOutputStream()
@@ -115,5 +149,68 @@ object CoolNotificationHandler {
             output.write(buffer, 0, count)
         }
         return output.toByteArray()
+    }
+}
+
+@Keep
+class CoolNotificationReplyReceiver : BroadcastReceiver() {
+    private external fun sendNative(kind: String, accountUid: String, targetId: String, message: String): Int
+
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != ACTION) return
+        val parts = intent.data?.takeIf { it.scheme == "coolapk-inline-reply" }?.pathSegments ?: return
+        if (parts.size != 4) return
+        val id = parts[0].toIntOrNull() ?: return
+        val (kind, account, target) = parts.drop(1)
+        val message = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(INPUT)?.toString()?.trim().orEmpty()
+        val appContext = context.applicationContext
+        if (message.isEmpty() || message.length > 1000) {
+            CoolNotificationHandler.updateReplyStatus(appContext, id, "请输入 1 至 1000 字，点按通知继续回复")
+            return
+        }
+        if (!CoolNotificationHandler.updateReplyStatus(appContext, id, "正在发送…")) return
+        val pending = goAsync()
+        Thread {
+            try {
+                val status = when (sendNative(kind, account, target, message)) {
+                    0 -> "已发送"
+                    2 -> "发送结果未确认，点按通知查看"
+                    else -> "发送失败，点按通知继续回复"
+                }
+                CoolNotificationHandler.updateReplyStatus(appContext, id, status)
+            } catch (_: UnsatisfiedLinkError) {
+                // 进程被系统回收后，通知仍可打开原会话或评论。
+                CoolNotificationHandler.updateReplyStatus(appContext, id, "点按通知打开酷安继续回复")
+            } finally {
+                pending.finish()
+            }
+        }.start()
+    }
+
+    companion object {
+        private const val ACTION = "com.coolapk.desktop.notification.REPLY"
+        private const val INPUT = "reply_text"
+        private val POSITIVE_ID = Regex("[1-9][0-9]*")
+
+        internal fun action(context: Context, notificationId: Int, target: JSONObject?): NotificationCompat.Action? {
+            if (target == null) return null
+            val kind = target.optString("kind")
+            val account = target.optString("accountUid")
+            val id = target.optString("id")
+            if (kind !in listOf("message", "comment") || !POSITIVE_ID.matches(account) || !POSITIVE_ID.matches(id)) return null
+            // 固定目标放在 Intent 地址中。每条通知只接受一次系统输入。
+            val intent = Intent(context, CoolNotificationReplyReceiver::class.java).apply {
+                action = ACTION
+                data = Uri.parse("coolapk-inline-reply://notification/$notificationId/$kind/$account/$id")
+            }
+            val mutable = if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
+            val pending = PendingIntent.getBroadcast(context, notificationId, intent, mutable or PendingIntent.FLAG_ONE_SHOT)
+            return NotificationCompat.Action.Builder(R.drawable.ic_notification, "回复", pending)
+                .addRemoteInput(RemoteInput.Builder(INPUT).setLabel("输入回复").build())
+                .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_REPLY)
+                .setAllowGeneratedReplies(false)
+                .setAuthenticationRequired(true)
+                .build()
+        }
     }
 }

@@ -505,13 +505,14 @@ async function fetchNotificationCount(): Promise<boolean | null> {
       countIncreased &&
       isDesktopNotificationEnabledFor(increasedCategories)
     ) {
-      void desktopNotify(
-        /android/i.test(navigator.userAgent) ? await androidNotificationContent(increasedCategories.filter(category => isDesktopNotificationEnabledFor([category])), String(authStore.user?.uid || ''), count) : {
+      const content = /android/i.test(navigator.userAgent)
+        ? await androidNotificationContent(increasedCategories.filter(category => isDesktopNotificationEnabledFor([category])), String(requestUid || ''), count, previous !== null && count - previous === 1 && increasedCategories.length === 1)
+        : {
           title: '酷安新通知',
           body: `你有 ${count} 条未读通知，点击查看详情。`,
-        },
-        settingsStore.settings.notificationSound
-      );
+        };
+      if (requestUid !== authStore.user?.uid || requestStateVersion !== notificationStore.notificationStateVersion) return true;
+      void desktopNotify(content, settingsStore.settings.notificationSound);
     }
     if (countIncreased) {
       notificationPreviewLoadedAt = 0;
