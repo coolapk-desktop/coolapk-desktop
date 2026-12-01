@@ -7163,6 +7163,16 @@ impl CoolapkClient {
         wrap_api_data(self.api_get("/v6/message/chat", &query).await?)
     }
 
+    /// 通过服务端同步私信会话置顶，其他设备读取 is_top。
+    pub async fn set_message_chat_top(&self, ukey: &str, pinned: bool) -> Result<Value, String> {
+        let ukey = ukey.trim();
+        if ukey.is_empty() {
+            return Err("该私信会话缺少置顶标识".to_string());
+        }
+        let path = if pinned { "/v6/message/addTop" } else { "/v6/message/removeTop" };
+        wrap_api_data(self.api_get(path, &[("ukey", ukey.to_string())]).await?)
+    }
+
     /// 删除私信会话（需登录）
     /// 数据来源: GET /v6/message/deleteChat?ukey={ukey}
     pub async fn delete_message_chat(&self, ukey: &str) -> Result<Value, String> {

@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   uploadImage: vi.fn(),
   readMessage: vi.fn(),
   deleteMessageChat: vi.fn(),
+  setMessageChatTop: vi.fn(),
   getPublicUserProfile: vi.fn(),
   showToast: vi.fn(),
   requestConfirmation: vi.fn(),
@@ -43,6 +44,7 @@ vi.mock('../../api/coolapk', () => ({
     uploadImage: mocks.uploadImage,
     readMessage: mocks.readMessage,
     deleteMessageChat: mocks.deleteMessageChat,
+    setMessageChatTop: mocks.setMessageChatTop,
     getPublicUserProfile: mocks.getPublicUserProfile,
   },
 }));
@@ -111,6 +113,7 @@ describe('MessagesPage 批次9：会话竞态与未读口径', () => {
     mocks.sendPrivateMessage.mockResolvedValue({ data: [{ id: 1000, message: '测试文本' }] });
     mocks.readMessage.mockResolvedValue({ code: 200 });
     mocks.deleteMessageChat.mockResolvedValue({ code: 200 });
+    mocks.setMessageChatTop.mockResolvedValue({ code: 200 });
     mocks.getPublicUserProfile.mockResolvedValue({ data: {} });
     mocks.requestConfirmation.mockResolvedValue(true);
   });
@@ -122,6 +125,26 @@ describe('MessagesPage 批次9：会话竞态与未读口径', () => {
       wrapper = null;
     }
     await flushPromises();
+  });
+
+  it('旧轮询不会覆盖刚同步的置顶状态，取消置顶后恢复时间顺序', async () => {
+    mocks.listMessages.mockResolvedValue({ data: [{ ...sessionA }, { ...sessionB }] });
+    await mountMessagesPage();
+    const oldRefresh = defer();
+    mocks.listMessages.mockImplementationOnce(() => oldRefresh.promise);
+    window.dispatchEvent(new CustomEvent('coolapk-message-count-increased'));
+    const toggle = () => window.dispatchEvent(new CustomEvent('coolapk-context-pin-message', { detail: { ukey: sessionB.ukey } }));
+    toggle();
+    await flushPromises();
+    expect(mocks.setMessageChatTop).toHaveBeenLastCalledWith(sessionB.ukey, true);
+    expect(wrapper.find('.session-item').attributes('data-context-message-pin-key')).toBe(sessionB.ukey);
+    oldRefresh.resolve({ data: [{ ...sessionA }, { ...sessionB, is_top: 0 }] });
+    await flushPromises();
+    expect(wrapper.find('.session-item').attributes('data-context-message-pinned')).toBe('true');
+    toggle();
+    await flushPromises();
+    expect(mocks.setMessageChatTop).toHaveBeenLastCalledWith(sessionB.ukey, false);
+    expect(wrapper.find('.session-item').attributes('data-context-message-pin-key')).toBe(sessionA.ukey);
   });
 
   async function mountMessagesPage() {

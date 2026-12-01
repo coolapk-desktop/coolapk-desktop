@@ -79,6 +79,8 @@ type ContextState = {
   messageUkey?: string;
   messageId?: string;
   messageIsNew?: boolean;
+  messagePinKey?: string;
+  messagePinned?: boolean;
   chatMessageText?: string;
   chatMessageId?: string;
 };
@@ -182,6 +184,8 @@ function buildContext(event: ContextPoint): ContextState | null {
       messageUkey: message.dataset.contextMessageUkey || '',
       messageId: message.dataset.contextMessageId || '',
       messageIsNew: message.dataset.contextMessageNew === 'true',
+      messagePinKey: message.dataset.contextMessagePinKey || '',
+      messagePinned: message.dataset.contextMessagePinned === 'true',
     };
   }
 
@@ -347,6 +351,9 @@ function separator(id: string): MenuItem {
 function createItems(state: ContextState): MenuItem[] {
   if (state.kind === 'message') {
     return [
+      ...(state.messagePinKey ? [item('pin-message-chat', state.messagePinned ? '取消置顶' : '置顶会话', 'fas fa-thumbtack', () => {
+        window.dispatchEvent(new CustomEvent('coolapk-context-pin-message', { detail: { ukey: state.messagePinKey } }));
+      })] : []),
       item('delete-message-chat', '删除聊天', 'far fa-trash-alt', () => deleteMessageChat(state), {
         danger: true,
         disabled: !state.messageUkey && !state.messageIsNew,

@@ -901,6 +901,10 @@ export class CoolapkTauriAPI {
     return await invokeNative('list_chat_history', { ukey, page, firstItem, lastItem });
   }
 
+  static async setMessageChatTop(ukey: string, pinned: boolean) {
+    return await invokeNative('set_message_chat_top', { ukey, pinned }, { retry: false });
+  }
+
   static async deleteMessageChat(ukey: string) {
     return await invokeNative('delete_message_chat', { ukey });
   }

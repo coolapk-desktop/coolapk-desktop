@@ -14,13 +14,15 @@
       
       <div class="session-list" v-if="sessions.length" data-resource-scroll-root @scroll.passive="handleSessionScroll">
         <div 
-          v-for="session in sessions" 
+          v-for="session in displayedSessions"
           :key="session.ukey || session.id" 
           class="session-item"
           data-context-kind="message"
           :data-context-message-ukey="String(session.ukey || (session.isNewConversation ? '' : session.id) || '')"
           :data-context-message-id="String(session.id || '')"
           :data-context-message-new="session.isNewConversation ? 'true' : 'false'"
+          :data-context-message-pin-key="getPinKey(session)"
+          :data-context-message-pinned="String(isSessionPinned(session))"
           :class="{ active: isSameSession(currentSession, session), unread: isSessionUnread(session) }"
           @click="selectSession(session)"
         >
@@ -28,6 +30,7 @@
           <div class="session-info">
             <div class="session-header">
               <span class="username">{{ getUsername(session) }}</span>
+              <span v-if="isSessionPinned(session)" class="session-pin" title="已置顶" aria-label="已置顶"><i class="fas fa-thumbtack" aria-hidden="true"></i></span>
               <span class="time">{{ formatTime(getDateline(session)) }}</span>
             </div>
             <div class="last-message" v-html="renderSessionLastMessage(session)"></div>
@@ -363,6 +366,31 @@ const navigateToUser = (uid?: string | number) => {
 };
 
 const sessions = ref<any[]>([]);
+const pinRequests = new Set<string>();
+const confirmedPins = new Map<string, { pinned: boolean; revision: number }>();
+let pinRevision = 0;
+let messageAccountRevision = 0;
+
+function getPinKey(session: any): string {
+  return session?.isNewConversation ? '' : String(session?.ukey || '').trim();
+}
+
+function isSessionPinned(session: any): boolean {
+  return !!getPinKey(session) && Number(session.is_top ?? session.isTop) === 1;
+}
+
+function getPinSortTime(session: any): number {
+  const time = getDateline(session);
+  const numeric = Number(time);
+  return Number.isFinite(numeric) ? (numeric < 10_000_000_000 ? numeric * 1000 : numeric) : Date.parse(time) || 0;
+}
+
+// 只调整显示顺序，分页继续沿用服务端返回的会话顺序。
+const displayedSessions = computed(() => [...sessions.value].sort((left, right) => {
+  const transient = Number(!!right.isNewConversation) - Number(!!left.isNewConversation);
+  if (transient) return transient;
+  return Number(isSessionPinned(right)) - Number(isSessionPinned(left)) || getPinSortTime(right) - getPinSortTime(left);
+}));
 const loadingSessions = ref(false);
 const loadingMoreSessions = ref(false);
 const hasMoreSessions = ref(true);
@@ -1439,14 +1467,21 @@ const loadSessions = async () => {
     loadingSessions.value = true;
   }
   sessionsError.value = '';
+  const accountRevision = messageAccountRevision;
+  const startedAtPinRevision = pinRevision;
   try {
     const res = await withTimeout(
       CoolapkTauriAPI.listMessages(1),
       15_000,
       '会话列表请求超时，请检查网络后重试'
     );
+    if (accountRevision !== messageAccountRevision) return;
     if (res?.data && Array.isArray(res.data)) {
-      const rawServerSessions: any[] = res.data;
+      const rawServerSessions: any[] = res.data.map((session: any) => {
+        const pending = confirmedPins.get(getPinKey(session));
+        if (pending && pending.revision > startedAtPinRevision) return { ...session, is_top: Number(pending.pinned) };
+        return session;
+      });
       // 只抵消列表中明确标记为自己发送的未读数量，且按会话键幂等：
       // 轮询每轮拿到同一份服务端数据时不再重复扣减，未读增加才补扣差值。
       notificationStore.suppressMessageCounts(rawServerSessions.map((item) => ({
@@ -1493,10 +1528,11 @@ const loadSessions = async () => {
       throw new Error('会话列表返回格式不正确');
     }
   } catch (err) {
+    if (accountRevision !== messageAccountRevision) return;
     console.error('加载会话列表失败', err);
     sessionsError.value = err instanceof Error ? err.message : String(err);
   } finally {
-    loadingSessions.value = false;
+    if (accountRevision === messageAccountRevision) loadingSessions.value = false;
   }
 };
 
@@ -1524,12 +1560,14 @@ async function loadMoreSessions() {
   }
   loadingMoreSessions.value = true;
   sessionsMoreError.value = '';
+  const accountRevision = messageAccountRevision;
   try {
     const res = await withTimeout(
       CoolapkTauriAPI.listMessages(sessionsNextPage, '', lastItem),
       15_000,
       '更多会话请求超时，请重试',
     );
+    if (accountRevision !== messageAccountRevision) return;
     if (!Array.isArray(res?.data)) throw new Error('会话列表返回格式不正确');
     const incoming = res.data.map(normalizeSessionUnreadState);
     const previousCount = sessions.value.length;
@@ -1543,9 +1581,9 @@ async function loadMoreSessions() {
     }
     persistSessionsCache();
   } catch (error) {
-    sessionsMoreError.value = error instanceof Error ? error.message : String(error);
+    if (accountRevision === messageAccountRevision) sessionsMoreError.value = error instanceof Error ? error.message : String(error);
   } finally {
-    loadingMoreSessions.value = false;
+    if (accountRevision === messageAccountRevision) loadingMoreSessions.value = false;
   }
 }
 
@@ -1849,6 +1887,34 @@ async function deleteSession(detail: { ukey?: string; id?: string; isNew?: boole
   }
 }
 
+async function setSessionPinned(ukey: string) {
+  const accountRevision = messageAccountRevision;
+  const session = sessions.value.find(item => getPinKey(item) === ukey);
+  if (!session || !currentUserUid.value || !authStore.isLoggedIn || !ukey || pinRequests.has(ukey)) return;
+  const pinned = !isSessionPinned(session);
+  pinRequests.add(ukey);
+  try {
+    const response = await CoolapkTauriAPI.setMessageChatTop(ukey, pinned);
+    if (accountRevision !== messageAccountRevision) return;
+    if (response?.code !== 200) throw new Error(response?.message || '更新置顶状态失败');
+    confirmedPins.set(ukey, { pinned, revision: ++pinRevision });
+    const latest = sessions.value.find(item => getPinKey(item) === ukey);
+    if (latest) latest.is_top = Number(pinned);
+    if (getPinKey(currentSession.value) === ukey) currentSession.value.is_top = Number(pinned);
+    persistSessionsCache();
+    showToast(pinned ? '会话已置顶' : '已取消置顶', 'success');
+  } catch (error) {
+    if (accountRevision === messageAccountRevision) showToast(error instanceof Error ? error.message : String(error), 'error');
+  } finally {
+    if (accountRevision === messageAccountRevision) pinRequests.delete(ukey);
+  }
+}
+
+function handlePinMessageContext(event: Event) {
+  const key = (event as CustomEvent<{ ukey?: string }>).detail?.ukey;
+  if (key) void setSessionPinned(key);
+}
+
 function handleDeleteMessageContext(event: Event) {
   const detail = (event as CustomEvent<{ ukey?: string; id?: string; isNew?: boolean }>).detail;
   if (detail) void deleteSession(detail);
@@ -1898,6 +1964,15 @@ function resetMessagesPageForAccountSwitch() {
 
 watch(currentUserUid, (uid, previousUid) => {
   if (uid === previousUid) return;
+  messageAccountRevision += 1;
+  pinRequests.clear();
+  confirmedPins.clear();
+  sessions.value = [];
+  loadingSessions.value = false;
+  loadingMoreSessions.value = false;
+  sessionsMoreError.value = '';
+  hasMoreSessions.value = false;
+  sessionsNextPage = 2;
   resetMessagesPageForAccountSwitch();
   // loadSessions 内部对未登录（清空列表）与已登录（重新拉取）都有对应路径；
   // keep-alive 的 onActivated 行为不受影响，重新激活时仍按原逻辑恢复。
@@ -2300,6 +2375,7 @@ const sendMessage = async () => {
 // --- 生命周期 ---
 function bindGlobalListeners() {
   window.addEventListener('coolapk-context-delete-message', handleDeleteMessageContext);
+  window.addEventListener('coolapk-context-pin-message', handlePinMessageContext);
   window.addEventListener('keydown', handleGlobalKeydown);
   window.addEventListener('click', handleClickOutside);
   window.addEventListener('coolapk-message-count-increased', handleMessageCountIncrease);
@@ -2307,6 +2383,7 @@ function bindGlobalListeners() {
 
 function unbindGlobalListeners() {
   window.removeEventListener('coolapk-context-delete-message', handleDeleteMessageContext);
+  window.removeEventListener('coolapk-context-pin-message', handlePinMessageContext);
   window.removeEventListener('keydown', handleGlobalKeydown);
   window.removeEventListener('click', handleClickOutside);
   window.removeEventListener('coolapk-message-count-increased', handleMessageCountIncrease);
@@ -2616,6 +2693,8 @@ async function refreshMobilePage() { await loadSessions(); }
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+.session-pin { flex-shrink: 0; color: var(--brand-primary); font-size: 12px; }
 
 .session-header .time {
   font-size: var(--font-size-caption);

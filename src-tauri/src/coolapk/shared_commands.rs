@@ -1237,6 +1237,10 @@ async fn list_chat_history(state,
         .await
 }
 
+async fn set_message_chat_top(state, ukey: String, pinned: bool) -> Value {
+    state.client.set_message_chat_top(&ukey, pinned).await
+}
+
 async fn delete_message_chat(state,
     ukey: String,
 ) -> Value {
