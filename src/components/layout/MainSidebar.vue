@@ -320,7 +320,7 @@ function getNavTitle(item: { key: string; label: string }): string {
 }
 
 function toggleTheme() {
-  const nextTheme = settingsStore.settings.theme === 'dark' ? 'light' : 'dark';
+  const nextTheme = settingsStore.resolvedTheme === 'dark' ? 'light' : 'dark';
   settingsStore.setTheme(nextTheme);
 }
 

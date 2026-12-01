@@ -1,4 +1,4 @@
-export type ThemeMode = 'light' | 'dark' | 'system';
+export type ThemeMode = 'light' | 'dark' | 'system' | 'scheduled';
 export type FeedDensity = 'comfortable' | 'standard' | 'compact';
 export type FeedLayout = 'single' | 'double';
 export type FavoriteCollectionViewMode = 'large' | 'single' | 'double' | 'no-image';
@@ -135,6 +135,8 @@ export interface DeviceFingerprintSettings {
 
 export interface AppSettings {
   theme: ThemeMode;
+  nightModeStart: string;
+  nightModeEnd: string;
   density: FeedDensity;
   feedLayout: FeedLayout;
   fontFamily: FontFamily;

@@ -85,6 +85,32 @@ describe('Linux system theme', () => {
     expect(store.resolvedTheme).toBe('dark');
   });
 
+  it('switches scheduled themes at midnight-spanning boundaries and rechecks after resume', async () => {
+    store = useSettingsStore();
+    await settle();
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date(2026, 10, 30, 21, 59, 59));
+      store.setTheme('scheduled');
+      await nextTick();
+      expect(store.resolvedTheme).toBe('light');
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(store.resolvedTheme).toBe('dark');
+      expect(invoke).toHaveBeenLastCalledWith('set_window_theme', { theme: 'dark' });
+      vi.setSystemTime(new Date(2026, 11, 1, 6, 0, 0));
+      window.dispatchEvent(new Event('focus'));
+      expect(store.resolvedTheme).toBe('light');
+      expect(vi.mocked(invoke).mock.calls.filter(([name]) => name === 'set_window_theme').at(-1)).toEqual(['set_window_theme', { theme: 'light' }]);
+      store.settings.nightModeStart = '06:00';
+      await nextTick();
+      expect(store.resolvedTheme).toBe('light');
+    } finally {
+      store.$dispose();
+      store = undefined;
+      vi.useRealTimers();
+    }
+  });
+
   it('cleans up the native listener on disposal', async () => {
     store = useSettingsStore();
     await settle();

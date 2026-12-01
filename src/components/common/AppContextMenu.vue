@@ -677,7 +677,7 @@ function scrollToTop() {
 }
 
 function toggleTheme() {
-  settingsStore.setTheme(settingsStore.settings.theme === 'dark' ? 'light' : 'dark');
+  settingsStore.setTheme(settingsStore.resolvedTheme === 'dark' ? 'light' : 'dark');
 }
 
 function setDensity(density: typeof settingsStore.settings.density) {

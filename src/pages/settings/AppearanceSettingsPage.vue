@@ -5,29 +5,44 @@
     <div class="setting-group">
       <h4 class="group-title">主题模式</h4>
       <div class="theme-options">
-        <div
+        <button
+          type="button"
+          :aria-pressed="settingsStore.settings.theme === 'light'"
           :class="['theme-card', { 'is-active': settingsStore.settings.theme === 'light' }]"
           @click="settingsStore.setTheme('light')"
         >
           <div class="preview-box light-preview"></div>
           <span>浅色模式</span>
-        </div>
+        </button>
 
-        <div
+        <button
+          type="button"
+          :aria-pressed="settingsStore.settings.theme === 'dark'"
           :class="['theme-card', { 'is-active': settingsStore.settings.theme === 'dark' }]"
           @click="settingsStore.setTheme('dark')"
         >
           <div class="preview-box dark-preview"></div>
           <span>深色模式</span>
-        </div>
+        </button>
 
-        <div
+        <button
+          type="button"
+          :aria-pressed="settingsStore.settings.theme === 'system'"
           :class="['theme-card', { 'is-active': settingsStore.settings.theme === 'system' }]"
           @click="settingsStore.setTheme('system')"
         >
           <div class="preview-box system-preview"></div>
           <span>跟随系统</span>
-        </div>
+        </button>
+        <button type="button" :class="['theme-card', { 'is-active': settingsStore.settings.theme === 'scheduled' }]" :aria-pressed="settingsStore.settings.theme === 'scheduled'" @click="settingsStore.setTheme('scheduled')">
+          <div class="preview-box scheduled-preview"><i class="far fa-clock" aria-hidden="true"></i></div>
+          <span>定时夜间模式</span>
+        </button>
+      </div>
+      <div v-if="settingsStore.settings.theme === 'scheduled'" class="night-mode-times">
+        <label>开始时间<input :value="settingsStore.settings.nightModeStart" @change="changeNightTime('nightModeStart', $event)" type="time" required /></label>
+        <label>结束时间<input :value="settingsStore.settings.nightModeEnd" @change="changeNightTime('nightModeEnd', $event)" type="time" required /></label>
+        <p v-if="settingsStore.settings.nightModeStart === settingsStore.settings.nightModeEnd" class="group-sub">开始和结束时间相同时保持浅色模式。</p>
       </div>
     </div>
 
@@ -337,6 +352,7 @@
 import { computed, ref } from 'vue';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { useSettingsStore } from '../../stores/settings';
+import { normalizeNightTime } from '../../utils/nightModeSchedule';
 import type { AccentColor, FeedDensity, PageTransitionStyle } from '../../types/settings';
 import AppSwitch from '../../components/common/AppSwitch.vue';
 import AppButton from '../../components/common/AppButton.vue';
@@ -348,6 +364,13 @@ import { isTouchMobilePlatform } from '../../utils/platform';
 import { buildLightBackground } from '../../utils/lightBackground';
 
 const settingsStore = useSettingsStore();
+
+function changeNightTime(key: 'nightModeStart' | 'nightModeEnd', event: Event) {
+  const input = event.target as HTMLInputElement;
+  const time = normalizeNightTime(input.value, settingsStore.settings[key]);
+  settingsStore.settings[key] = time;
+  input.value = time;
+}
 const lightBackgroundOptions = [{ label: '默认', color: '' }, { label: '柔和浅灰', color: '#e5e7eb' }, { label: '暖米色', color: '#eee8dc' }];
 const lightBackgroundPreview = computed(() => buildLightBackground(settingsStore.settings.lightBackgroundColor));
 const { formatShortcut } = usePlatformShortcuts();
@@ -547,6 +570,13 @@ function toggleNav(key: string) {
   cursor: pointer;
   transition: all var(--duration-fast) var(--ease-default);
 }
+
+.theme-card:focus-visible { outline: 2px solid var(--brand-primary); outline-offset: 2px; }
+.scheduled-preview { display: grid; place-items: center; color: #a1b8d9; background: #263348; font-size: 22px; }
+.night-mode-times { display: flex; align-items: center; gap: 12px 18px; flex-wrap: wrap; }
+.night-mode-times label { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; color: var(--text-secondary); font-size: 14px; }
+.night-mode-times input { min-height: 44px; padding: 6px 10px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--background); color: var(--text-primary); font-size: 16px; }
+.night-mode-times p { flex-basis: 100%; margin: 0; }
 
 .theme-card.is-active {
   border-color: var(--brand-primary);

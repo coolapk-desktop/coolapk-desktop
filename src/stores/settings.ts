@@ -1,5 +1,6 @@
 import { defineStore, getActivePinia } from 'pinia';
 import { listenMediaQuery } from '../utils/mediaQuery';
+import { DEFAULT_NIGHT_MODE_END, DEFAULT_NIGHT_MODE_START, normalizeNightTime, resolveScheduledNightTheme } from '../utils/nightModeSchedule';
 import { ref, watch, onScopeDispose } from 'vue';
 import { invoke } from '@tauri-apps/api/core';
 import { invoke as invokeRuntime, isWebBuild } from '../api/runtime';
@@ -147,6 +148,8 @@ export function buildDeviceUserAgent(f: DeviceFingerprintSettings): string {
 
 const defaultSettings: AppSettings = {
   theme: 'system',
+  nightModeStart: DEFAULT_NIGHT_MODE_START,
+  nightModeEnd: DEFAULT_NIGHT_MODE_END,
   density: 'standard',
   feedLayout: 'single',
   fontFamily: '',
@@ -290,7 +293,9 @@ function normalizeFontFamily(value: unknown, fallback = ''): FontFamily {
 export function normalizeSettings(value: unknown): AppSettings {
   const source = isRecord(value) ? value : {};
   const result = cloneDefaultSettings();
-  if (isOneOf(source.theme, ['light', 'dark', 'system'])) result.theme = source.theme;
+  if (isOneOf(source.theme, ['light', 'dark', 'system', 'scheduled'])) result.theme = source.theme;
+  result.nightModeStart = normalizeNightTime(source.nightModeStart, DEFAULT_NIGHT_MODE_START);
+  result.nightModeEnd = normalizeNightTime(source.nightModeEnd, DEFAULT_NIGHT_MODE_END);
   if (isOneOf(source.density, ['comfortable', 'standard', 'compact'])) result.density = source.density;
   if (isOneOf(source.feedLayout, ['single', 'double'])) result.feedLayout = source.feedLayout;
   result.fontFamily = normalizeFontFamily(source.fontFamily, result.fontFamily);
@@ -603,10 +608,45 @@ export const useSettingsStore = defineStore('settings', () => {
     { deep: true }
   );
 
-  watch(() => settings.value.theme, (theme) => {
+  let nightModeTimer: ReturnType<typeof setTimeout> | undefined;
+
+  function scheduledNightTheme(now = new Date()) {
+    return resolveScheduledNightTheme(settings.value.nightModeStart, settings.value.nightModeEnd, now);
+  }
+
+  function syncNightSchedule() {
+    clearTimeout(nightModeTimer);
+    nightModeTimer = undefined;
+    if (settings.value.theme !== 'scheduled') return;
+    const now = new Date();
+    const theme = scheduledNightTheme(now);
+    if (resolvedTheme.value !== theme) {
+      applyTheme(theme);
+      applyAccent(settings.value.accentColor);
+    }
+    // 重新读取本地时间，避免系统休眠或时钟调整引起计时偏差。
+    const nextMinute = 60_000 - now.getSeconds() * 1000 - now.getMilliseconds();
+    nightModeTimer = setTimeout(syncNightSchedule, nextMinute);
+  }
+
+  watch([() => settings.value.theme, () => settings.value.nightModeStart, () => settings.value.nightModeEnd], ([theme]) => {
     applyTheme(theme);
     applyAccent(settings.value.accentColor);
+    syncNightSchedule();
   }, { immediate: true });
+
+  if (typeof window !== 'undefined') {
+    const resumeNightSchedule = () => { if (document.visibilityState !== 'hidden') syncNightSchedule(); };
+    document.addEventListener('visibilitychange', resumeNightSchedule);
+    window.addEventListener('focus', resumeNightSchedule);
+    window.addEventListener('pageshow', resumeNightSchedule);
+    onScopeDispose(() => {
+      clearTimeout(nightModeTimer);
+      document.removeEventListener('visibilitychange', resumeNightSchedule);
+      window.removeEventListener('focus', resumeNightSchedule);
+      window.removeEventListener('pageshow', resumeNightSchedule);
+    });
+  }
   watch(() => settings.value.accentColor, applyAccent, { immediate: true });
   // 使用根节点标记统一控制独立页面和缓存页面，开关变化立即生效。
   watch(() => settings.value.headerGlass, enabled => document.documentElement.setAttribute('data-header-glass', enabled ? 'on' : 'off'), { immediate: true });
@@ -740,6 +780,7 @@ export const useSettingsStore = defineStore('settings', () => {
   }
 
   function applyTheme(theme: ThemeMode) {
+    if (theme === 'scheduled') theme = scheduledNightTheme();
     const root = document.documentElement;
     let windowTheme: 'light' | 'dark' | null = null;
     if (theme === 'dark') {
