@@ -3952,6 +3952,19 @@ impl CoolapkClient {
         Ok(Self::wrap_sanitized_search_data(&raw))
     }
 
+    /// 点评广场搜索话题和产品，沿用 APK 的游标。
+    pub async fn search_rating_targets(&self, query: &str, page: u32, first_item: &str, last_item: &str) -> Result<Value, String> {
+        let query = query.trim();
+        if query.is_empty() {
+            return Ok(json!({ "code": 200, "data": [] }));
+        }
+        let mut params = vec![("type", "topicAndProduct".to_string()), ("searchValue", query.to_string()), ("page", page.max(1).to_string())];
+        if !first_item.is_empty() { params.push(("firstItem", first_item.to_string())); }
+        if !last_item.is_empty() { params.push(("lastItem", last_item.to_string())); }
+        let response = wrap_api_data(self.api_get("/v6/search/index", &params).await?)?;
+        Ok(Self::wrap_sanitized_search_data(&response))
+    }
+
     /// 搜索页热门词，接口与 APK 的 type=hotSearch 请求一致
     pub async fn get_hot_searches(&self, refresh: bool) -> Result<Value, String> {
         let refresh_value = if refresh { "1" } else { "0" };

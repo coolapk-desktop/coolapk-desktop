@@ -1,16 +1,22 @@
 <template>
   <ProductCategoryBrowser v-if="isProductCategoryDirectory" :selected-id="productCategoryId" @open="openEntity" />
   <div v-pull-refresh="{ refresh: refreshMobilePage, disabled: loading || loadingMore }" v-else ref="scrollContainer" class="page-container custom-scrollbar" @scroll.passive="handleScroll">
+    <div v-if="isRatingSquare" class="rating-square-toolbar">
+      <h2>点评广场</h2>
+      <input v-model="ratingQuery" type="search" placeholder="搜索点评对象" aria-label="搜索点评对象" />
+      <AppButton variant="ghost" size="sm" @click="openMyRatings">我的点评</AppButton>
+    </div>
+    <RatingTargetSearch v-if="isRatingSquare && ratingTerm" :query="ratingTerm" />
     <div v-if="!isDynamicPage" class="page-header page-data-header">
       <div class="header-titles">
         <h2 class="page-title"><i class="fas fa-list-ul icon"></i>{{ pageTitle }}</h2>
       </div>
     </div>
 
-    <nav v-if="dynamicTabs.length" class="dynamic-tabs" aria-label="内容分类">
+    <nav v-if="!ratingTerm && dynamicTabs.length" class="dynamic-tabs" aria-label="内容分类">
       <button v-for="tab in dynamicTabs" :key="String(tab.url)" :class="{ active: selectedTabUrl === tab.url }" :disabled="loading || loadingMore" @click="selectDynamicTab(tab)">{{ tab.title }}</button>
     </nav>
-    <template v-if="isDynamicPage">
+    <template v-if="isDynamicPage && !ratingTerm">
       <div v-if="loading && dynamicItems.length === 0" class="state-wrapper">
         <FeedSkeleton :count="4" />
       </div>
@@ -34,7 +40,7 @@
         </div>
       </div>
     </template>
-    <template v-else>
+    <template v-else-if="!isDynamicPage">
       <div v-if="loading && feeds.length === 0" class="state-wrapper">
         <FeedSkeleton :count="4" />
       </div>
@@ -66,6 +72,9 @@ import { computed, nextTick, onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { CoolapkTauriAPI } from '../api/coolapk';
 import DiscoveryEntityCard from '../components/discovery/DiscoveryEntityCard.vue';
+import RatingTargetSearch from '../components/discovery/RatingTargetSearch.vue';
+import AppButton from '../components/common/AppButton.vue';
+import { useAuthStore } from '../stores/auth';
 import ProductCategoryBrowser from '../components/digital/ProductCategoryBrowser.vue';
 import AppImage from '../components/common/AppImage.vue';
 import { getEntityImage } from '../utils/discovery';
@@ -84,13 +93,24 @@ import { productSortTarget, markProductSort, replaceSortedProducts } from '../ut
 
 // App.vue caches each route.fullPath separately. useRoute() continues to change
 // even while this instance is leaving or deactivated, so bind its own query once.
-const pageQuery = { ...useRoute().query };
+const pageRoute = useRoute();
+const pageQuery = { ...pageRoute.query };
+const isRatingSquare = pageRoute.name === 'RatingSquare';
+const ratingQuery = ref('');
+const ratingTerm = computed(() => ratingQuery.value.trim());
 const router = useRouter();
+const authStore = useAuthStore();
+
+function openMyRatings() {
+  const uid = authStore.user?.uid;
+  if (!uid) { authStore.openLoginModal(); return; }
+  void router.push({ name: 'User', params: { uid: String(uid) }, query: { tab: 'rating' } });
+}
 const settingsStore = useSettingsStore();
 const pageUrl = computed(() => typeof pageQuery.url === 'string' ? pageQuery.url : '');
 const pageTitle = computed(() => typeof pageQuery.title === 'string' && pageQuery.title.trim()
   ? pageQuery.title
-  : '酷安内容');
+  : isRatingSquare ? '点评广场' : '酷安内容');
 const pageSubTitle = computed(() => typeof pageQuery.subTitle === 'string' ? pageQuery.subTitle
   : new URLSearchParams(pageUrl.value.split('?')[1] || '').get('subTitle') || '');
 
@@ -125,11 +145,11 @@ function extractServerPageTarget(value: string): string {
   return new URLSearchParams(raw.slice(queryIndex + 1)).get('url')?.trim() || '';
 }
 
-const dynamicPageTarget = computed(() => extractServerPageTarget(pageUrl.value) || (pageQuery.renderer === 'discovery' ? pageUrl.value.trim() : ''));
+const dynamicPageTarget = computed(() => isRatingSquare ? 'V16_RATINGSHOP' : extractServerPageTarget(pageUrl.value) || (pageQuery.renderer === 'discovery' ? pageUrl.value.trim() : ''));
 const categoryTarget = computed(() => (dynamicPageTarget.value || pageUrl.value).replace(/^#/, ''));
 const isProductCategoryDirectory = computed(() => /^\/product\/categoryList(?:\?|$)/i.test(categoryTarget.value));
 const productCategoryId = computed(() => new URLSearchParams(categoryTarget.value.split('?')[1] || '').get('id') || '');
-const isDynamicPage = computed(() => Boolean(dynamicPageTarget.value) && (pageQuery.renderer === 'discovery' || Boolean(extractServerPageTarget(pageUrl.value))));
+const isDynamicPage = computed(() => isRatingSquare || Boolean(dynamicPageTarget.value) && (pageQuery.renderer === 'discovery' || Boolean(extractServerPageTarget(pageUrl.value))));
 const isTopicListPage = computed(() => /^\/?topic\/tagList(?:\?|$)/i.test(dynamicPageTarget.value.trim().replace(/^#\/?/, '')));
 const isProductRankingPage = computed(() => /(?:JINRIREMEN|\/product\/(?:hotProductList|unreleasedProductList))(?:\?|$)/i.test(dynamicPageTarget.value.replace(/^#/, '')));
 
@@ -289,7 +309,7 @@ function loadCurrentPage(isRefresh = false) {
 }
 
 function handleScroll(event: Event) {
-  if (!isDynamicPage.value) return;
+  if (!isDynamicPage.value || ratingTerm.value) return;
   const element = event.currentTarget as HTMLElement;
   if (element.scrollHeight - element.scrollTop - element.clientHeight < 480) void loadDynamicPage(false);
 }
@@ -345,6 +365,15 @@ async function refreshMobilePage() { if (isDynamicPage.value) await loadDynamicP
 </script>
 
 <style scoped>
+.rating-square-toolbar { display: flex; align-items: center; gap: 12px; padding: 12px; background: var(--surface); border-bottom: 1px solid var(--border-light); }
+.rating-square-toolbar h2 { font-size: 17px; white-space: nowrap; }
+.rating-square-toolbar input { flex: 1; min-width: 0; max-width: 420px; min-height: 40px; padding: 6px 10px; color: var(--text-primary); background: var(--background); border: 1px solid var(--border); border-radius: var(--radius-control); font-size: 16px; }
+.rating-square-toolbar input:focus-visible { outline: 2px solid var(--brand-primary); outline-offset: 2px; }
+@media (max-width: 600px) {
+  .rating-square-toolbar { gap: 8px; }
+  .rating-square-toolbar h2 { display: none; }
+  .rating-square-toolbar :is(input, button) { min-height: 44px; }
+}
 .dynamic-tabs { position: sticky; top: 0; z-index: 2; display: flex; overflow-x: auto; scrollbar-width: none; background: var(--surface); border-bottom: 1px solid var(--border-light); }
 .dynamic-tabs button { flex-shrink: 0; padding: 14px; border: 0; background: transparent; color: var(--text-secondary); font: inherit; }
 .dynamic-tabs button.active { color: var(--brand-primary); font-weight: 700; box-shadow: inset 0 -3px var(--brand-primary); }

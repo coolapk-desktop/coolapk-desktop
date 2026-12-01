@@ -791,6 +791,10 @@ export class CoolapkTauriAPI {
     return await invokeNative('create_topic', { title, logo, description }, { retry: false });
   }
 
+  static async searchRatingTargets(query: string, page = 1, firstItem = '', lastItem = '') {
+    return await invokeNative('search_rating_targets', { query, page, firstItem, lastItem }, { retry: true, kind: 'feed' });
+  }
+
   static async getTopicDetail(tag: string) {
     return await invokeNative('get_topic_detail', { tag });
   }

@@ -1,5 +1,8 @@
 <template>
   <div v-pull-refresh="{ refresh: refreshMobilePage, disabled: configLoading || tabLoading || sideLoading || productLoading || dynamicCategoryLoading || (props.channelOnly && !props.channelActive) }" class="digital-page page-container" :class="{ 'is-mobile-presentation': mobilePresentation }">
+    <div v-if="!channelOnly" class="digital-rating-entry">
+      <RouterLink to="/rating/square"><i class="far fa-star" aria-hidden="true"></i> 点评广场</RouterLink>
+    </div>
     <FeedTabs v-if="digitalTabs.length && !channelOnly" class="mobile-section-tabs" :active-key="selectedTabKey" :tabs="digitalTabNavItems" :swipe-progress="mobilePresentation ? swipeProgress : undefined" :show-manage="false" @update:active-key="selectDigitalTabByKey" />
 
     <!-- 复用发现页的滑动容器；各栏目独立保留筛选、分页与滚动位置。 -->
@@ -999,6 +1002,11 @@ async function refreshMobilePage() { if (!digitalTabs.value.length) { await load
 </script>
 
 <style scoped>
+.digital-rating-entry { display: flex; justify-content: flex-end; padding: 4px 12px; background: var(--surface); }
+.digital-rating-entry a { display: inline-flex; min-height: 36px; align-items: center; gap: 7px; padding: 0 8px; color: var(--brand-primary); font-size: 13px; }
+@media (max-width: 600px) {
+  .digital-rating-entry a { min-height: 44px; }
+}
 .digital-page { display: flex; flex: 1 1 auto; flex-direction: column; width: 100%; height: 100%; min-width: 0; min-height: 0; overflow: hidden; background: var(--surface); color: var(--text-primary); }
 .digital-subtabs { display: flex; flex: 0 0 auto; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 24px; border-bottom: 1px solid var(--divider); background: var(--surface); }
 .digital-subtab { display: inline-flex; align-items: center; justify-content: center; min-height: 34px; padding: 0 16px; border: 1px solid transparent; border-radius: 18px; background: var(--surface-hover); color: var(--text-secondary); cursor: pointer; font: inherit; font-size: 12px; white-space: nowrap; }

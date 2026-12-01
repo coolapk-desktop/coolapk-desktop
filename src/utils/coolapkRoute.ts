@@ -110,6 +110,7 @@ export function normalizeCoolapkCollectionLink(href: string): string | null {
 }
 
 function normalizeCoolapkRatingRoute(href: string): string | null {
+  if (/^\/rating\/square\/?(?:\?[^#]*)?$/i.test(href)) return '/rating/square';
   const match = href.match(/^\/feed\/nodeRatingList\/?(?:\?([^#]*))?$/i);
   if (!match) return null;
 

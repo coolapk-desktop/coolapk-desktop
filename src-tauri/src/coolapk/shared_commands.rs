@@ -976,6 +976,10 @@ async fn search_by_type(state,
         .await
 }
 
+async fn search_rating_targets(state, query: String, page: u32, first_item: String, last_item: String) -> Value {
+    state.client.search_rating_targets(&query, page, &first_item, &last_item).await
+}
+
 async fn get_hot_searches(state, refresh: bool) -> Value {
     state.client.get_hot_searches(refresh).await
 }

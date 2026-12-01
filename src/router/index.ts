@@ -149,6 +149,7 @@ const routes = [
   { path: '/albums', name: 'Albums', component: AlbumsPage },
   { path: '/pictures', name: 'Pictures', component: PicturesPage },
   { path: '/headline', name: 'Headline', component: HeadlinePage },
+  { path: '/rating/square', name: 'RatingSquare', component: PageDataListPage, meta: { title: '点评广场' } },
   { path: '/page', name: 'PageDataList', component: PageDataListPage },
   {
     path: '/settings',
