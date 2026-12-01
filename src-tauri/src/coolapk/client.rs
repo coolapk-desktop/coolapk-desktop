@@ -3037,6 +3037,9 @@ impl CoolapkClient {
 
         // 列表接口会把关联标的和视频字段放在这些扩展字段中，必须在归一化时保留下来。
         copy_first_field(&mut cleaned, obj, "targetRow", &["targetRow", "target_row"]);
+        copy_first_field(&mut cleaned, obj, "targetFullId", &["targetFullId", "target_full_id"]);
+        copy_first_field(&mut cleaned, obj, "targetNodeType", &["targetType", "target_type"]);
+        copy_first_field(&mut cleaned, obj, "targetNodeId", &["targetId", "target_id"]);
         copy_first_field(&mut cleaned, obj, "relationRows", &["relationRows", "relation_rows"]);
         copy_first_field(&mut cleaned, obj, "extraRows", &["extraRows", "extra_rows"]);
         copy_first_field(&mut cleaned, obj, "productRows", &["productRows", "product_rows"]);
@@ -6754,6 +6757,36 @@ impl CoolapkClient {
     }
 
     /// 加载个人页卡片配置
+    /// 首页屏蔽管理使用与 APK 相同的账号级节点列表。
+    pub async fn get_home_blocked_nodes(&self) -> Result<Value, String> {
+        let response = wrap_api_data(self.api_get("/v6/user/spamWordList", &[]).await?)?;
+        let data = response.get("data").unwrap_or(&Value::Null);
+        let config = data.get("spam_word_config").unwrap_or(data);
+        let decoded;
+        let config = match config.as_str() {
+            Some(value) if value.trim().is_empty() => &Value::Null,
+            Some(value) => {
+                decoded = serde_json::from_str::<Value>(value).map_err(|_| "节点屏蔽配置格式无效")?;
+                &decoded
+            }
+            None => config,
+        };
+        if !config.is_object() && !config.is_null() { return Err("节点屏蔽配置格式无效".to_string()); }
+        let nodes = config.get("node").and_then(Value::as_array).cloned().unwrap_or_default();
+        Ok(json!({ "code": 200, "data": nodes }))
+    }
+
+    /// 只提交节点的增删项，保留官方客户端中的屏蔽关键词和用户。
+    pub async fn set_home_blocked_node(&self, full_id: &str, title: &str, blocked: bool) -> Result<Value, String> {
+        let full_id = full_id.trim();
+        let id = full_id.parse::<u64>().ok();
+        let valid = id.is_some_and(|id| [1, 3, 7].contains(&(id / 1_000_000_000)));
+        if !valid || title.trim().is_empty() { return Err("无效的屏蔽节点".to_string()); }
+        let action = if blocked { "add" } else { "cancel" };
+        let payload = json!({ "node": { (action): [{ "tid": full_id, "name": title.trim() }] } });
+        wrap_api_data(self.api_post("/v6/account/updateConfig", &[], &[("key", "spam_word_config".to_string()), ("value", payload.to_string())]).await?)
+    }
+
     /// 官方账号设置存于 system_config 字符串，返回隐私页需要的字段。
     pub async fn get_account_privacy(&self) -> Result<Value, String> {
         let raw = self.api_get("/v6/account/loadConfig", &[("key", "system_config".to_string())]).await?;

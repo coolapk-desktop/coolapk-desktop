@@ -20,13 +20,13 @@
       <ErrorState title="加载失败" :message="error" @retry="loadFeeds(true)" />
     </div>
 
-    <div v-else-if="feeds.length === 0" class="state-wrapper">
+    <div v-else-if="visibleFeeds.length === 0" class="state-wrapper">
       <EmptyState title="暂无内容" />
     </div>
 
     <div v-else class="feed-list">
       <FeedCard
-        v-for="(item, idx) in feeds"
+        v-for="(item, idx) in visibleFeeds"
         :key="item.id || idx"
         :feed="item"
         @deleted="handleFeedDeleted"
@@ -52,6 +52,7 @@ import LoadingState from '../components/common/LoadingState.vue';
 import EmptyState from '../components/common/EmptyState.vue';
 import ErrorState from '../components/common/ErrorState.vue';
 import { useSettingsStore } from '../stores/settings';
+import { useHomeBlockedNodesStore } from '../stores/homeBlockedNodes';
 import { hasFeedRenderableContent, shouldHideFeed } from '../utils/feedFilter';
 
 const settingsStore = useSettingsStore();
@@ -65,6 +66,8 @@ const tabs = [
 
 const page = ref(1);
 const feeds = ref<any[]>([]);
+const blockedNodes = useHomeBlockedNodesStore();
+const visibleFeeds = computed(() => activeTab.value === 'headline' ? feeds.value.filter(item => !blockedNodes.shouldHide(item)) : feeds.value);
 const loading = ref(false);
 const loadingMore = ref(false);
 const noMore = ref(false);

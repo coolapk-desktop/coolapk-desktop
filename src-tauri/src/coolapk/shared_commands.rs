@@ -829,6 +829,14 @@ async fn get_product_detail_by_name(state,
     state.client.get_product_detail_by_name(&name).await
 }
 
+async fn get_home_blocked_nodes(state) -> Value {
+    state.client.get_home_blocked_nodes().await
+}
+
+async fn set_home_blocked_node(state, full_id: String, title: String, blocked: bool) -> Value {
+    state.client.set_home_blocked_node(&full_id, &title, blocked).await
+}
+
 async fn get_account_privacy(state) -> Value {
     state.client.get_account_privacy().await
 }

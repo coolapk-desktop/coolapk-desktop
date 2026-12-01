@@ -1,6 +1,7 @@
 <template>
   <div class="settings-section">
     <h3 class="section-title">内容偏好设置</h3>
+    <HomeBlockedNodesSettings />
 
     <div class="setting-group">
       <h4 class="group-title">正文与列表</h4>
@@ -226,6 +227,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
 import { useSettingsStore } from '../../stores/settings';
+import HomeBlockedNodesSettings from '../../components/settings/HomeBlockedNodesSettings.vue';
 import AppSwitch from '../../components/common/AppSwitch.vue';
 import AppButton from '../../components/common/AppButton.vue';
 import SearchTabOrderList from '../../components/search/SearchTabOrderList.vue';

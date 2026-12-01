@@ -909,6 +909,14 @@ export class CoolapkTauriAPI {
     return await invokeNative('list_chat_history', { ukey, page, firstItem, lastItem });
   }
 
+  static async getHomeBlockedNodes() {
+    return await invokeNative('get_home_blocked_nodes');
+  }
+
+  static async setHomeBlockedNode(fullId: string, title: string, blocked: boolean) {
+    return await invokeNative('set_home_blocked_node', { fullId, title, blocked }, { retry: false });
+  }
+
   static async getAccountPrivacy() {
     return await invokeNative('get_account_privacy');
   }

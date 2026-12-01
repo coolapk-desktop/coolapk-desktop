@@ -13,12 +13,12 @@
         <LoadingState text="正在获取热榜" />
       </div>
       <div v-else-if="error" class="empty-wrapper"><ErrorState title="热榜加载失败" :message="error" @retry="fetchHot" /></div>
-      <div v-else-if="items.length === 0" class="empty-wrapper">
+      <div v-else-if="visibleItems.length === 0" class="empty-wrapper">
         <EmptyState title="暂无热榜" />
       </div>
       <div v-else class="trending-list">
         <div
-          v-for="(item, index) in items.slice(0, 5)"
+          v-for="(item, index) in visibleItems.slice(0, 5)"
           :key="item.id || index"
           class="trending-item"
           :data-feed-id="item.id || undefined"
@@ -43,12 +43,15 @@ import LoadingState from '../common/LoadingState.vue';
 import EmptyState from '../common/EmptyState.vue';
 import ErrorState from '../common/ErrorState.vue';
 import { useSettingsStore } from '../../stores/settings';
+import { useHomeBlockedNodesStore } from '../../stores/homeBlockedNodes';
 import { hasFeedRenderableContent } from '../../utils/feedFilter';
 import { openFeedDetail } from '../../utils/feedNavigation';
 
 const router = useRouter();
 const loading = ref(false);
 const items = ref<any[]>([]);
+const blockedNodes = useHomeBlockedNodesStore();
+const visibleItems = computed(() => items.value.filter(item => !blockedNodes.shouldHide(item)));
 const error = ref('');
 const settings = useSettingsStore();
 const periods = [{ key: 'day', title: '今日热榜' }, { key: 'week', title: '本周热榜' }, { key: 'month', title: '本月热榜' }] as const;

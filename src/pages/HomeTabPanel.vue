@@ -265,7 +265,7 @@
           />
         </div>
 
-        <div v-else-if="!isDyhTab && feeds.length === 0" class="empty-padding">
+        <div v-else-if="!isDyhTab && visibleFeeds.length === 0" class="empty-padding">
           <EmptyState title="暂无动态内容" />
         </div>
 
@@ -305,7 +305,7 @@
             </template>
             </div>
           </template>
-          <template v-else v-for="(item, idx) in feeds" :key="item.id || idx">
+          <template v-else v-for="(item, idx) in visibleFeeds" :key="item.id || idx">
             <QuestionAnswerCard
               v-if="isQuestionTab && isAnswerHomeItem(item)"
               :answer="item"
@@ -376,6 +376,7 @@ import AppImage from '../components/common/AppImage.vue';
 import ProductSelectorPage from './ProductSelectorPage.vue';
 import { CoolapkTauriAPI } from '../api/coolapk';
 import { useSettingsStore } from '../stores/settings';
+import { useHomeBlockedNodesStore } from '../stores/homeBlockedNodes';
 import { hasFeedRenderableContent, shouldHideFeed } from '../utils/feedFilter';
 import { describeApiError } from '../utils/apiErrorMessage';
 import { decodeDiscoveryRouteSegment, getEntityImage, getEntityKey, parseDiscoveryPage, resolveDiscoveryRoute } from '../utils/discovery';
@@ -533,7 +534,11 @@ const feedLayout = computed<FeedLayout>({
   get: () => settingsStore.settings.feedLayout,
   set: (value) => { settingsStore.settings.feedLayout = value; },
 });
-const feedEntries = computed(() => feeds.value.map((item, index) => ({ item, index })));
+const homeBlockedNodes = useHomeBlockedNodesStore();
+const visibleFeeds = computed(() => isHeadlineTab.value || isHotTab.value
+  ? feeds.value.filter(item => !homeBlockedNodes.shouldHide(item))
+  : feeds.value);
+const feedEntries = computed(() => visibleFeeds.value.map((item, index) => ({ item, index })));
 // 固定左右归属，追加动态或图片高度变化时只更新本列，不重新平衡已有卡片。
 const feedColumns = computed(() => [feedEntries.value.filter(entry => entry.index % 2 === 0), feedEntries.value.filter(entry => entry.index % 2 === 1)]);
 
@@ -1748,10 +1753,10 @@ function isRatingHomeItem(item: unknown): boolean {
 }
 
 function handleFeedNav(delta: number) {
-  if (feeds.value.length === 0) return;
+  if (visibleFeeds.value.length === 0) return;
   let next = navIndex.value + delta;
   if (next < 0) next = 0;
-  if (next >= feeds.value.length) next = feeds.value.length - 1;
+  if (next >= visibleFeeds.value.length) next = visibleFeeds.value.length - 1;
   if (next === navIndex.value && delta > 0) return;
   navIndex.value = next;
   const el = cardEls[next];
@@ -1763,8 +1768,8 @@ function handleFeedNav(delta: number) {
 const onNavNext = () => handleFeedNav(1);
 const onNavPrev = () => handleFeedNav(-1);
 const onNavComment = () => {
-  if (feeds.value.length === 0) return;
-  if (navIndex.value < 0 || navIndex.value >= feeds.value.length) {
+  if (visibleFeeds.value.length === 0) return;
+  if (navIndex.value < 0 || navIndex.value >= visibleFeeds.value.length) {
     navIndex.value = 0;
   }
   const inst = cardInstances[navIndex.value];
