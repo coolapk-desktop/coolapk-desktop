@@ -1218,6 +1218,14 @@ async fn delete_all_notifications(state) -> Value {
     state.client.delete_all_notifications().await
 }
 
+async fn delete_notification(state, id: String, subitem: bool, account_uid: String) -> Value {
+    state.client.delete_notification(&id, subitem, &account_uid).await
+}
+
+async fn set_notification_mute(state, note_type: String, target_type: String, target_id: String, muted: bool, account_uid: String) -> Value {
+    state.client.set_notification_mute(&note_type, &target_type, &target_id, muted, &account_uid).await
+}
+
 async fn report_notification_click(state, task_id: String) -> Value {
     state.client.report_notification_click(&task_id).await
 }

@@ -1536,6 +1536,8 @@ pub fn run() {
             coolapk::commands::edit_emoji_pictures,
             clear_notification_count,
             delete_all_notifications,
+            coolapk::commands::delete_notification,
+            coolapk::commands::set_notification_mute,
             coolapk::commands::report_notification_click,
             coolapk::commands::read_notification,
             get_notifications,

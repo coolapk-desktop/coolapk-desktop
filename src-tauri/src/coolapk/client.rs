@@ -7219,6 +7219,28 @@ impl CoolapkClient {
         wrap_api_data(self.api_post("/v6/notificationV18/deleteAll", &[], &[("type", "notification".to_string())]).await?)
     }
 
+    /// 普通通知省略 type，分组内的子通知按 subitem 删除。
+    pub async fn delete_notification(&self, id: &str, subitem: bool, account_uid: &str) -> Result<Value, String> {
+        if !valid_notification_action_id(id) { return Err("无效的通知 ID".into()); }
+        let mut form = vec![("id", id.to_string())];
+        if subitem { form.push(("type", "subitem".to_string())); }
+        wrap_api_data(self.request_api_from_with_validation("https://api.coolapk.com", Method::POST,
+            "/v6/notificationV18/delete", &[], Some(&form), None, Some(account_uid)).await?)
+    }
+
+    /// 使用通知返回的免打扰目标和通知类型，保留同一内容的其他通知类型。
+    pub async fn set_notification_mute(&self, note_type: &str, target_type: &str, target_id: &str, muted: bool, account_uid: &str) -> Result<Value, String> {
+        if !matches!(note_type, "feed_reply" | "feed_reply_reply" | "feed_like" | "reply_like")
+            || !matches!(target_type, "feed" | "feed_reply")
+            || !valid_notification_action_id(target_id) {
+            return Err("无效的通知免打扰目标".into());
+        }
+        let path = if muted { "/v6/notificationV18/setMute" } else { "/v6/notificationV18/unsetMute" };
+        let form = [("noteType", note_type.to_string()), ("targetType", target_type.to_string()), ("targetId", target_id.to_string())];
+        wrap_api_data(self.request_api_from_with_validation("https://api.coolapk.com", Method::POST,
+            path, &[], Some(&form), None, Some(account_uid)).await?)
+    }
+
     /// 与 APK NotificationReportUtils 一致，只上报携带任务标识的通知点击。
     pub async fn report_notification_click(&self, task_id: &str) -> Result<Value, String> {
         wrap_api_data(self.api_post("/v6/notificationV18/reportPushTaskClick", &[], &[("task_id", task_id.to_string()), ("source", "2".to_string())]).await?)
@@ -10587,6 +10609,10 @@ fn cookie_with_captcha_validation(cookie: &str, token: Option<&str>) -> String {
         && value.split_once('=').is_none_or(|(name, _)| name.trim() != "validate")).collect();
     cookies.push(encoded.query().unwrap_or_default());
     cookies.join("; ")
+}
+
+fn valid_notification_action_id(id: &str) -> bool {
+    id.parse::<u64>().is_ok_and(|number| number > 0) && id.bytes().all(|byte| byte.is_ascii_digit())
 }
 
 fn wrap_api_data(response: Value) -> Result<Value, String> {

@@ -885,6 +885,14 @@ export class CoolapkTauriAPI {
     return await invokeNative('delete_all_notifications', {}, { retry: false });
   }
 
+  static async deleteNotification(id: string, subitem: boolean, accountUid: string) {
+    return await invokeNative('delete_notification', { id, subitem, accountUid }, { retry: false });
+  }
+
+  static async setNotificationMute(noteType: string, targetType: string, targetId: string, muted: boolean, accountUid: string) {
+    return await invokeNative('set_notification_mute', { noteType, targetType, targetId, muted, accountUid }, { retry: false });
+  }
+
   static async reportNotificationClick(taskId: string) {
     return await invokeNative('report_notification_click', { taskId }, { retry: false });
   }

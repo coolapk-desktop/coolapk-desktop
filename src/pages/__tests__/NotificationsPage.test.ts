@@ -6,11 +6,12 @@ import { createPinia, setActivePinia } from 'pinia';
 import { useNotificationStore } from '../../stores/notifications';
 import { useAppStore } from '../../stores/app';
 
-const mocks = vi.hoisted(() => ({ notifications: vi.fn(), feedFullText: vi.fn(), reply: vi.fn(), likeReply: vi.fn(), unlikeReply: vi.fn(), unlikeFeed: vi.fn(), likeFeed: vi.fn(), openFeed: vi.fn(), push: vi.fn(), anchor: vi.fn(), clear: vi.fn(), deleteAll: vi.fn(), confirm: vi.fn(), report: vi.fn(), read: vi.fn(), count: vi.fn(), toast: vi.fn() }));
+const mocks = vi.hoisted(() => ({ notifications: vi.fn(), feedFullText: vi.fn(), reply: vi.fn(), likeReply: vi.fn(), unlikeReply: vi.fn(), unlikeFeed: vi.fn(), likeFeed: vi.fn(), openFeed: vi.fn(), push: vi.fn(), anchor: vi.fn(), clear: vi.fn(), deleteAll: vi.fn(), deleteRow: vi.fn(), muteRow: vi.fn(), confirm: vi.fn(), report: vi.fn(), read: vi.fn(), count: vi.fn(), toast: vi.fn() }));
 const openUrl = vi.hoisted(() => vi.fn());
 vi.mock('vue-router', () => ({ useRoute: () => ({ query: {} }), useRouter: () => ({ push: mocks.push }) }));
 vi.mock('../../api/coolapk', () => ({ CoolapkTauriAPI: {
   getNotifications: mocks.notifications, getReplyDetail: mocks.reply, clearNotificationCount: mocks.clear, deleteAllNotifications: mocks.deleteAll, reportNotificationClick: mocks.report, readNotification: mocks.read, getNotificationCount: mocks.count,
+  deleteNotification: mocks.deleteRow, setNotificationMute: mocks.muteRow,
   likeFeed: mocks.likeFeed, likeReply: mocks.likeReply, unlikeReply: mocks.unlikeReply, unlikeFeed: mocks.unlikeFeed,
   openUrl,
 } }));
@@ -55,14 +56,98 @@ describe('通知评论点击入口', () => {
     } finally { wrapper.unmount(); routeNavigationIsHistory.value = false; }
   });
   beforeEach(() => { vi.clearAllMocks(); mocks.feedFullText.mockRejectedValue(new Error('动态不可用')); localStorage.clear(); setActivePinia(createPinia()); mocks.clear.mockResolvedValue({}); mocks.report.mockResolvedValue({}); mocks.confirm.mockResolvedValue(false); mocks.read.mockResolvedValue({ data: { notifyCount: { notification_v18: 0, dateline: 101 } } }); });
-  async function mountPage(item: any) {
+  async function mountPage(item: any, keepFirstPage = false) {
     mocks.notifications.mockImplementation(async (_tab: string, page: number) => ({ data: page === 1 ? (Array.isArray(item) ? item : [item]) : [] }));
     const wrapper = mount(defineComponent({ components: { NotificationsPage, KeepAlive }, template: '<KeepAlive><NotificationsPage /></KeepAlive>' }), {
       global: { stubs: { AppAvatar: true, AppImage: true, AppButton: true, LoadingState: true, ErrorState: true, EmptyState: true, FeedCommentSection: true } },
     });
+    if (keepFirstPage) Object.defineProperty(wrapper.get('.page-container').element, 'scrollHeight', { configurable: true, value: 10000 });
     await flushPromises();
     return wrapper;
   }
+
+  it('按官方免打扰字段关闭和恢复通知，权限不相关的行共享状态时不覆盖其他通知类型', async () => {
+    const target = { fromuid: '10004', mute_target_type: 'feed_reply', mute_target_id: '834', target_id: '950', note_type: 'feed_reply_reply' };
+    const wrapper = await mountPage([{ ...target, id: '101', message: '回复甲' }, { ...target, id: '102', message: '回复乙' },
+      { ...target, id: '103', note_type: 'feed_reply', message: '其他类型' }]);
+    const clickAction = async (row: number, label: string) => {
+      await wrapper.findAll('.notify-more')[row].trigger('click');
+      await flushPromises();
+      const action = Array.from(document.querySelectorAll<HTMLButtonElement>('.notification-row-menu button')).find(button => button.textContent?.trim() === label);
+      expect(action).toBeDefined();
+      action!.click();
+      await flushPromises();
+    };
+    try {
+      mocks.muteRow.mockResolvedValueOnce({ code: 200 }).mockResolvedValueOnce({ code: 200 }).mockRejectedValueOnce(new Error('失败'));
+      await clickAction(0, '不再通知');
+      expect(mocks.muteRow).toHaveBeenNthCalledWith(1, 'feed_reply_reply', 'feed_reply', '834', true, 'notification-test');
+      await clickAction(1, '恢复通知');
+      expect(mocks.muteRow).toHaveBeenNthCalledWith(2, 'feed_reply_reply', 'feed_reply', '834', false, 'notification-test');
+      await clickAction(0, '不再通知');
+      expect(mocks.toast).toHaveBeenLastCalledWith(expect.stringContaining('设置通知失败'), 'error');
+      await wrapper.findAll('.notify-more')[0].trigger('click');
+      await flushPromises();
+      expect(document.querySelector('.notification-row-menu')?.textContent).toContain('不再通知');
+    } finally { wrapper.unmount(); }
+  });
+
+  it('只在删除单条通知成功后移除卡片，并过滤随后返回的旧列表', async () => {
+    const rows = [
+      { id: '71', target_id: '99', message: '可删除通知' },
+      { id: '72', message: '其他通知' },
+      { id: '73', note_type: 'reply_like', message: '收到的赞' },
+    ];
+    const wrapper = await mountPage(rows, true);
+    const deleteFirst = async () => {
+      await wrapper.get('.notify-more').trigger('click');
+      await flushPromises();
+      document.querySelector<HTMLButtonElement>('.notification-row-delete')!.click();
+      await flushPromises();
+    };
+    try {
+      expect(wrapper.findAll('.notify-more')).toHaveLength(2);
+      await deleteFirst();
+      expect(mocks.deleteRow).not.toHaveBeenCalled();
+      mocks.confirm.mockResolvedValue(true);
+      mocks.deleteRow.mockRejectedValueOnce(new Error('离线')).mockResolvedValueOnce({ code: 200 });
+      mocks.count.mockResolvedValue({ data: { notification_v18: 3, message: 1 } });
+      await deleteFirst();
+      expect(wrapper.text()).toContain('可删除通知');
+      let finishFetch!: (value: { data: typeof rows }) => void;
+      mocks.notifications.mockImplementationOnce(() => new Promise(resolve => { finishFetch = resolve; }));
+      window.dispatchEvent(new CustomEvent('coolapk-notification-count-increased'));
+      expect(finishFetch).toBeDefined();
+      await deleteFirst();
+      expect(mocks.deleteRow).toHaveBeenLastCalledWith('71', false, 'notification-test');
+      expect(mocks.count).toHaveBeenCalled();
+      expect(wrapper.text()).not.toContain('可删除通知');
+      expect(wrapper.text()).toContain('其他通知');
+      finishFetch({ data: rows });
+      await flushPromises();
+      expect(wrapper.text()).not.toContain('可删除通知');
+    } finally { wrapper.unmount(); }
+  });
+
+  it('把分组里的子通知按 subitem 删除，使用通知 ID', async () => {
+    const wrapper = await mountPage({ id: '80', fromuid: '10', note_type: 'system', message: '通知分组' });
+    try {
+      mocks.notifications.mockImplementation(async (tab: string, page: number) => ({ data: tab === 'subList' && page === 1
+        ? [{ id: '91', entityType: 'notificationV18Subitem', target_id: '97', message: '子通知' }] : [],
+      }));
+      await wrapper.get('.notify-card').trigger('click');
+      await flushPromises();
+      mocks.confirm.mockResolvedValue(true);
+      mocks.deleteRow.mockResolvedValue({ code: 200 });
+      mocks.count.mockResolvedValue({ data: { notification_v18: 0 } });
+      await wrapper.get('.notify-more').trigger('click');
+      await flushPromises();
+      document.querySelector<HTMLButtonElement>('.notification-row-delete')!.click();
+      await flushPromises();
+      expect(mocks.deleteRow).toHaveBeenCalledWith('91', true, 'notification-test');
+      expect(wrapper.text()).not.toContain('子通知');
+    } finally { wrapper.unmount(); }
+  });
 
   it('针对通知的评论目标点赞和取消点赞，失败恢复状态', async () => {
     const wrapper = await mountPage({ id: '99', fromuid: '12345', target_type: 'feed_reply', target_id: '222', userAction: { like: 0 } });
@@ -743,13 +828,18 @@ describe('通知页自动刷新增量合并（角标增长不丢阅读位置）'
       expect(wrapper.find('.quick-nav-btn.like .quick-nav-badge').text()).toBe('4');
       expect(wrapper.findAll('.notify-card')).toHaveLength(2);
 
+      await wrapper.get('.like-mute-trigger').trigger('click');
+      expect(wrapper.get('.like-mute-trigger').attributes('aria-expanded')).toBe('true');
       const oneHourButton = wrapper.findAll('.like-mute-option').find(btn => btn.text().includes('忽略 1 小时'))!;
       await oneHourButton.trigger('click');
       await flushPromises();
 
       expect(store.categoryCounts.like).toBe(0);
       expect(wrapper.find('.quick-nav-btn.like .quick-nav-badge').exists()).toBe(false);
-      expect(wrapper.get('.like-mute-trigger').text()).toContain('已忽略 1小时');
+      expect(wrapper.get('.like-mute-trigger').text()).toBe('');
+      expect(wrapper.get('.like-mute-trigger').attributes('aria-expanded')).toBe('false');
+      expect(wrapper.get('.like-mute-trigger').attributes('aria-label')).toContain('已忽略 1小时');
+      expect(wrapper.get('.like-mute-trigger .fa-alarm-clock').classes()).toContain('fas');
       expect(wrapper.findAll('.notify-card')).toHaveLength(1);
       expect(wrapper.text()).toContain('普通回复正文');
       expect(wrapper.text()).not.toContain('点赞通知正文');
@@ -762,7 +852,8 @@ describe('通知页自动刷新增量合并（角标增长不丢阅读位置）'
       const restoreButton = wrapper.findAll('button').find(btn => btn.text().includes('恢复显示'))!;
       await restoreButton.trigger('click');
       await flushPromises();
-      expect(wrapper.get('.like-mute-trigger').text()).toContain('忽略点赞');
+      expect(wrapper.get('.like-mute-trigger').text()).toBe('');
+      expect(wrapper.get('.like-mute-trigger .fa-alarm-clock').classes()).toContain('far');
       expect(wrapper.findAll('.notify-card')).toHaveLength(1);
     } finally { wrapper.unmount(); }
   });

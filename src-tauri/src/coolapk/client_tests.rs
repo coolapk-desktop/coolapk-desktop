@@ -1,5 +1,15 @@
 use super::*;
 
+#[tokio::test]
+async fn notification_writes_reject_invalid_targets_before_requesting() {
+    let client = CoolapkClient::new();
+    assert_eq!(client.delete_notification("0", false, "42").await.unwrap_err(), "无效的通知 ID");
+    assert_eq!(client.delete_notification("feed:12", true, "42").await.unwrap_err(), "无效的通知 ID");
+    assert_eq!(client.set_notification_mute("system", "feed", "12", true, "42").await.unwrap_err(), "无效的通知免打扰目标");
+    assert_eq!(client.set_notification_mute("feed_reply", "product", "12", false, "42").await.unwrap_err(), "无效的通知免打扰目标");
+    assert!(valid_notification_action_id("9007199254740993"));
+}
+
 #[test]
 fn notification_reply_cannot_use_the_cookie_of_another_account() {
     let client = CoolapkClient::new();

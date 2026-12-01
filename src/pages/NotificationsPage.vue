@@ -7,24 +7,24 @@
           <h2 class="page-title">{{ currentTabTitle }}</h2>
         </div>
         <div v-if="isNotificationRoot || currentTab === 'feedLikeList'" class="notification-actions">
-          <details
+          <div
             ref="likeMuteActions"
             class="notification-like-mute"
-            @toggle="handleLikeMuteToggle"
             @focusout="closeLikeMuteOnBlur"
             @keydown.esc.stop="closeLikeMuteActions"
           >
-            <summary
-              class="like-mute-trigger"
+            <button
+              type="button"
+              class="header-action-btn like-mute-trigger"
               :class="{ 'is-active': isLikeMuted }"
-              aria-label="忽略点赞提醒"
+              :aria-label="isLikeMuted ? `忽略点赞提醒，${likeMuteTriggerLabel}` : '忽略点赞提醒'"
+              :aria-expanded="likeMuteOpen"
               :title="likeMuteTriggerTitle"
+              @click="toggleLikeMuteActions"
             >
-              <i :class="['fas', isLikeMuted ? 'fa-bell-slash' : 'fa-thumbs-up']" aria-hidden="true"></i>
-              <span class="like-mute-trigger-text">{{ likeMuteTriggerLabel }}</span>
-              <i class="fas fa-chevron-down like-mute-chevron" aria-hidden="true"></i>
-            </summary>
-            <div class="notification-like-mute-menu" role="menu" aria-label="忽略点赞提醒时长">
+              <i :class="[isLikeMuted ? 'fas' : 'far', 'fa-alarm-clock']" aria-hidden="true"></i>
+            </button>
+            <div v-show="likeMuteOpen" class="notification-like-mute-menu" role="menu" aria-label="忽略点赞提醒时长">
               <button
                 v-for="option in LIKE_MUTE_OPTIONS"
                 :key="option.key"
@@ -39,7 +39,7 @@
                 <i v-if="selectedLikeMuteKey === option.key" class="fas fa-check" aria-hidden="true"></i>
               </button>
             </div>
-          </details>
+          </div>
           <button v-if="isNotificationRoot" type="button" class="header-action-btn" aria-label="全部已读" title="全部已读" :disabled="!authStore.isLoggedIn || clearingNotifications || deletingNotifications" @click="markAllViewed"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19,4C19,4.17 18.96,4.34 18.87,4.49L9.87,20.49C9.6,20.97 8.99,21.14 8.51,20.87C8.39,20.8 8.28,20.71 8.2,20.6L2.2,12.6C2.07,12.43 2,12.22 2,12C2,11.45 2.45,11 3,11C3.31,11 3.61,11.15 3.8,11.4L8.88,18.17L17.13,3.51C17.31,3.2 17.64,3 18,3C18.55,3 19,3.45 19,4ZM18,11C17.45,11 17,11.45 17,12C17,12.55 17.45,13 18,13L21,13C21.55,13 22,12.55 22,12C22,11.45 21.55,11 21,11L18,11ZM16,15C15.45,15 15,15.45 15,16C15,16.55 15.45,17 16,17L21,17C21.55,17 22,16.55 22,16C22,15.45 21.55,15 21,15L16,15ZM14,19C13.45,19 13,19.45 13,20C13,20.55 13.45,21 14,21L21,21C21.55,21 22,20.55 22,20C22,19.45 21.55,19 21,19L14,19Z" /></svg></button>
           <button v-if="isNotificationRoot" type="button" class="header-action-btn notification-mobile-delete" aria-label="全部删除" title="全部删除" :disabled="!authStore.isLoggedIn || clearingNotifications || deletingNotifications" @click="deleteAllNotifications"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9,3V4H4V6H5V19A2,2 0,0 0,7 21H17A2,2 0,0 0,19 19V6H20V4H15V3H9M7,6H17V19H7V6M9,8V17H11V8H9M13,8V17H15V8H13Z" /></svg></button>
           <details v-if="isNotificationRoot" ref="desktopActions" class="notification-desktop-actions" @toggle="handleDesktopActionsToggle" @focusout="closeDesktopActionsOnBlur" @keydown.esc.stop="closeDesktopActions">
@@ -91,7 +91,7 @@
       </div>
 
       <div v-else class="notification-list">
-        <div v-for="({ item, target, actionKey }, cardIndex) in notificationCards" :key="getNotificationKey(item, cardIndex)" :class="['notify-card', { unread: isNotificationUnread(item) }]" @click="handleNotifyClick($event, item)">
+        <div v-for="({ item, target, actionKey, muteTarget, deleteTarget }, cardIndex) in notificationCards" :key="getNotificationKey(item, cardIndex)" :class="['notify-card', { unread: isNotificationUnread(item) }]" @click="handleNotifyClick($event, item)">
           <button type="button" class="notify-avatar-wrap notify-profile" :disabled="!getActorUid(item)" :aria-label="`查看${getUsername(item)}的主页`" @click.stop="openActor(item)">
             <AppAvatar :src="getAvatar(item)" :size="40" />
           </button>
@@ -112,14 +112,19 @@
               </button>
               <div v-else-if="getAdditionInfo(item)" class="notify-message notify-right-text" v-html="renderNotificationText(getAdditionInfo(item))"></div>
             </div>
-            <div class="notify-meta" :class="{ 'with-actions': target }">
+            <div class="notify-meta" :class="{ 'with-actions': target || muteTarget || deleteTarget }">
               <span class="notify-time">{{ formatTime(item.likeTime || item.dateline) }}</span>
-              <div v-if="target" class="notify-row-actions">
-                <button type="button" class="notify-row-action" :aria-pressed="likedTargets.get(actionKey) ?? target.liked" :aria-label="(likedTargets.get(actionKey) ?? target.liked) ? '取消点赞' : '点赞'" :title="(likedTargets.get(actionKey) ?? target.liked) ? '取消点赞' : '点赞'" :disabled="pendingLikes.has(actionKey)" @click.stop="toggleTargetLike(target, actionKey)">
+              <div v-if="target || muteTarget || deleteTarget" class="notify-row-actions">
+                <button v-if="target" type="button" class="notify-row-action" :aria-pressed="likedTargets.get(actionKey) ?? target.liked" :aria-label="(likedTargets.get(actionKey) ?? target.liked) ? '取消点赞' : '点赞'" :title="(likedTargets.get(actionKey) ?? target.liked) ? '取消点赞' : '点赞'" :disabled="pendingLikes.has(actionKey)" @click.stop="toggleTargetLike(target, actionKey)">
                   <i :class="[(likedTargets.get(actionKey) ?? target.liked) ? 'fas' : 'far', 'fa-thumbs-up']" aria-hidden="true"></i>
                 </button>
-                <button type="button" class="notify-row-action" aria-label="回复" title="回复" :disabled="!!pendingReply" @click.stop="openReplyComposer(item, target)">
+                <button v-if="target" type="button" class="notify-row-action" aria-label="回复" title="回复" :disabled="!!pendingReply" @click.stop="openReplyComposer(item, target)">
                   <i class="far fa-comment-dots" aria-hidden="true"></i>
+                </button>
+                <button v-if="muteTarget || deleteTarget" type="button" class="notify-row-action notify-more" aria-label="通知操作" title="通知操作"
+                  :aria-expanded="rowMenu?.item === item" :aria-disabled="!!pendingRowAction || deletingNotifications || clearingNotifications"
+                  @click.stop="toggleRowMenu($event, item, muteTarget, deleteTarget)" @keydown.esc.stop="closeRowMenu(true)">
+                  <i class="fas fa-ellipsis" aria-hidden="true"></i>
                 </button>
               </div>
             </div>
@@ -142,6 +147,18 @@
         </div>
       </div>
     </div>
+    <Teleport to="body">
+      <div v-if="rowMenu" ref="rowMenuElement" class="notification-row-menu" role="group" aria-label="通知操作"
+        :style="rowMenuPosition" @keydown.esc.stop.prevent="closeRowMenu(true)" @focusout="closeRowMenuOnBlur">
+        <button v-if="rowMenu.muteTarget" type="button" @click="changeNotificationMute(rowMenu.muteTarget)">
+          <i :class="['far', rowMenu.muteTarget.muted ? 'fa-bell' : 'fa-bell-slash']" aria-hidden="true"></i>
+          {{ rowMenu.muteTarget.muted ? '恢复通知' : '不再通知' }}
+        </button>
+        <button v-if="rowMenu.deleteTarget" type="button" class="notification-row-delete" @click="deleteNotificationRow(rowMenu.deleteTarget)">
+          <i class="far fa-trash-can" aria-hidden="true"></i> 删除此通知
+        </button>
+      </div>
+    </Teleport>
     <FeedCommentSection
       v-if="replyComposer"
       :feed-id="replyComposer.feedId"
@@ -181,7 +198,7 @@ import {
   type LikeMuteOptionKey,
 } from '../utils/likeNotificationMute';
 import type { NotificationCategory } from '../utils/notificationCount';
-import { getNotificationActionTarget, getNotificationActor, getNotificationImage } from '../utils/notificationItem';
+import { getNotificationActionTarget, getNotificationActor, getNotificationDeleteTarget, getNotificationImage, getNotificationMuteTarget } from '../utils/notificationItem';
 import { isCoarsePointer, isTouchMobilePlatform } from '../utils/platform';
 import { renderCoolapkRichText, renderNotificationRichText } from '../utils/richText';
 import { handleAnchorClick } from '../utils/anchorClick';
@@ -244,7 +261,8 @@ const notificationError = ref('');
 // 区分「首屏加载失败」与「翻页失败」：翻页失败不能清空已加载的 2+ 页内容。
 const loadMoreFailed = ref(false);
 const desktopActions = ref<HTMLDetailsElement | null>(null);
-const likeMuteActions = ref<HTMLDetailsElement | null>(null);
+const likeMuteActions = ref<HTMLElement | null>(null);
+const likeMuteOpen = ref(false);
 const likeMuteNow = ref(Date.now());
 let likeMuteClockTimer: ReturnType<typeof setInterval> | null = null;
 const currentLikeMuteUntil = computed(() => notificationStore.likeMuteUntil);
@@ -268,6 +286,100 @@ function resetTargetLikeState() {
 const pendingReply = ref<symbol>();
 const replyComposer = ref<{ feedId: string; rid?: string; username: string; item?: any }>();
 const mobileReplyComposer = isTouchMobilePlatform() || isCoarsePointer();
+type NotificationMuteTarget = NonNullable<ReturnType<typeof getNotificationMuteTarget>>;
+type NotificationDeleteTarget = NonNullable<ReturnType<typeof getNotificationDeleteTarget>>;
+const rowMenu = ref<{ item: any; anchor: HTMLButtonElement; muteTarget: NotificationMuteTarget | null; deleteTarget: NotificationDeleteTarget | null }>();
+const rowMenuElement = ref<HTMLElement>();
+const rowMenuPosition = ref({ left: '0px', top: '0px', visibility: 'hidden' as 'hidden' | 'visible' });
+const pendingRowAction = ref<symbol>();
+const deletedRows = new Set<string>();
+let muteRevision = 0;
+const muteChanges = new Map<string, { revision: number; muted: boolean }>();
+
+function closeRowMenu(restoreFocus = false) {
+  const anchor = rowMenu.value?.anchor;
+  rowMenu.value = undefined;
+  if (restoreFocus) anchor?.focus({ preventScroll: true });
+}
+
+async function toggleRowMenu(event: MouseEvent, item: any, muteTarget: NotificationMuteTarget | null, deleteTarget: NotificationDeleteTarget | null) {
+  if (pendingRowAction.value || deletingNotifications.value || clearingNotifications.value) return;
+  const anchor = event.currentTarget as HTMLButtonElement;
+  if (rowMenu.value?.anchor === anchor) { closeRowMenu(true); return; }
+  rowMenuPosition.value.visibility = 'hidden';
+  rowMenu.value = { item, anchor, muteTarget, deleteTarget };
+  await nextTick();
+  const menu = rowMenuElement.value;
+  if (!menu || rowMenu.value?.anchor !== anchor) return;
+  const rect = anchor.getBoundingClientRect();
+  const left = Math.max(8, Math.min(rect.right - menu.offsetWidth, window.innerWidth - menu.offsetWidth - 8));
+  const top = rect.bottom + menu.offsetHeight + 12 <= window.innerHeight ? rect.bottom + 4 : Math.max(8, rect.top - menu.offsetHeight - 4);
+  rowMenuPosition.value = { left: `${left}px`, top: `${top}px`, visibility: 'visible' };
+  await nextTick();
+  menu.querySelector('button')?.focus({ preventScroll: true });
+}
+
+function closeRowMenuOnBlur(event: FocusEvent) {
+  if (!rowMenuElement.value?.contains(event.relatedTarget as Node) && rowMenu.value?.anchor !== event.relatedTarget) closeRowMenu();
+}
+
+function handleViewportResize() {
+  closeRowMenu();
+}
+
+async function changeNotificationMute(target: NotificationMuteTarget) {
+  closeRowMenu(true);
+  if (pendingRowAction.value || !authStore.isLoggedIn) return;
+  const operation = Symbol();
+  const uid = authStore.user?.uid;
+  if (!uid) return;
+  const muted = !target.muted;
+  pendingRowAction.value = operation;
+  try {
+    await CoolapkTauriAPI.setNotificationMute(target.noteType, target.targetType, target.targetId, muted, String(uid));
+    if (pendingRowAction.value !== operation || authStore.user?.uid !== uid) return;
+    muteChanges.set(target.key, { revision: ++muteRevision, muted });
+    for (const item of items.value) {
+      if (getNotificationMuteTarget(item)?.key === target.key) item.disallow_notify = muted ? 1 : 0;
+    }
+    showToast(muted ? '已关闭此类通知' : '已恢复此类通知', 'success');
+  } catch (error) {
+    if (pendingRowAction.value === operation) showToast(`设置通知失败：${error instanceof Error ? error.message : String(error)}`, 'error');
+  } finally {
+    if (pendingRowAction.value === operation) pendingRowAction.value = undefined;
+  }
+}
+
+async function deleteNotificationRow(target: NotificationDeleteTarget) {
+  closeRowMenu(true);
+  if (pendingRowAction.value || !authStore.isLoggedIn) return;
+  const operation = Symbol();
+  const uid = authStore.user?.uid;
+  if (!uid) return;
+  const stillCurrent = () => pendingRowAction.value === operation && authStore.user?.uid === uid && authStore.isLoggedIn;
+  pendingRowAction.value = operation;
+  try {
+    if (!await requestConfirmation({ title: '删除此通知', message: '确定删除这条通知？', danger: true }) || !stillCurrent()) return;
+    await CoolapkTauriAPI.deleteNotification(target.id, target.subitem, String(uid));
+    if (!stillCurrent()) return;
+    deletedRows.add(target.key);
+    notificationStore.beginNotificationClear();
+    const version = notificationStore.notificationStateVersion;
+    if (currentTab.value === 'list') {
+      items.value = items.value.filter(item => getNotificationDeleteTarget(item, Boolean(subNoteType.value))?.key !== target.key);
+      if (!items.value.length && hasMore.value && !loading.value) void refreshNotifications();
+    }
+    // 角标刷新失败时由后续轮询同步，已删除的卡片不受影响。
+    void CoolapkTauriAPI.getNotificationCount().then(count => {
+      if (count && authStore.user?.uid === uid && notificationStore.notificationStateVersion === version) notificationStore.applyServerResponse(count);
+    }).catch(() => {});
+  } catch (error) {
+    if (stillCurrent()) showToast(`删除通知失败：${error instanceof Error ? error.message : String(error)}`, 'error');
+  } finally {
+    if (pendingRowAction.value === operation) pendingRowAction.value = undefined;
+  }
+}
+
 const visibleItems = computed(() => {
   if (!isLikeMuted.value) return items.value;
   if (currentTab.value === 'feedLikeList') return [];
@@ -278,7 +390,9 @@ const visibleItems = computed(() => {
 });
 const notificationCards = computed(() => visibleItems.value.map(item => {
   const target = currentTab.value === 'list' ? getNotificationActionTarget(item) : null;
-  return { item, target, actionKey: target ? `${target.type}:${target.id}` : '' };
+  const muteTarget = getNotificationMuteTarget(item);
+  const deleteTarget = currentTab.value === 'list' ? getNotificationDeleteTarget(item, Boolean(subNoteType.value)) : null;
+  return { item, target, actionKey: target ? `${target.type}:${target.id}` : '', muteTarget, deleteTarget };
 }));
 
 async function toggleTargetLike(target: NotificationActionTarget, key: string) {
@@ -346,28 +460,24 @@ function closeDesktopActionsOnBlur(event: FocusEvent) {
 }
 
 function handleDesktopActionsToggle() {
-  if (desktopActions.value?.open && likeMuteActions.value?.open) {
-    likeMuteActions.value.open = false;
-  }
+  if (desktopActions.value?.open) likeMuteOpen.value = false;
 }
 
 function closeLikeMuteActions() {
-  const details = likeMuteActions.value;
-  if (!details?.open) return;
-  details.open = false;
-  details.querySelector('summary')?.focus();
+  if (!likeMuteOpen.value) return;
+  likeMuteOpen.value = false;
+  likeMuteActions.value?.querySelector('button')?.focus();
 }
 
 function closeLikeMuteOnBlur(event: FocusEvent) {
-  const details = likeMuteActions.value;
-  if (details && event.relatedTarget instanceof Node && !details.contains(event.relatedTarget)) details.open = false;
+  if (event.relatedTarget instanceof Node && !likeMuteActions.value?.contains(event.relatedTarget)) likeMuteOpen.value = false;
 }
 
-function handleLikeMuteToggle() {
-  if (likeMuteActions.value?.open) {
-    likeMuteNow.value = Date.now();
-    if (desktopActions.value?.open) desktopActions.value.open = false;
-  }
+function toggleLikeMuteActions() {
+  likeMuteOpen.value = !likeMuteOpen.value;
+  if (!likeMuteOpen.value) return;
+  likeMuteNow.value = Date.now();
+  if (desktopActions.value?.open) desktopActions.value.open = false;
 }
 
 function selectLikeMuteOption(optionKey: LikeMuteOptionKey) {
@@ -386,12 +496,11 @@ function selectLikeMuteOption(optionKey: LikeMuteOptionKey) {
 
 function handleOutsideHeaderMenuPointerDown(event: PointerEvent) {
   const target = event.target as Node | null;
+  if (rowMenu.value && !rowMenu.value.anchor.contains(target) && !rowMenuElement.value?.contains(target)) closeRowMenu();
   if (desktopActions.value?.open && (!target || !desktopActions.value.contains(target))) {
     desktopActions.value.open = false;
   }
-  if (likeMuteActions.value?.open && (!target || !likeMuteActions.value.contains(target))) {
-    likeMuteActions.value.open = false;
-  }
+  if (likeMuteOpen.value && !likeMuteActions.value?.contains(target)) likeMuteOpen.value = false;
 }
 
 function startLikeMuteClock() {
@@ -433,6 +542,7 @@ async function closeNotificationGroup() {
 
 // 切换 Tab
 async function switchTab(tabValue: string) {
+  closeRowMenu();
   if (currentTab.value === tabValue && items.value.length > 0) {
     return;
   }
@@ -459,6 +569,7 @@ async function loadMore() {
  * 距离底部不足一张卡片高度时提前预取，按钮仍保留作键盘/兜底入口。
  */
 function handlePageScroll(event: Event) {
+  closeRowMenu();
   const container = event.currentTarget as HTMLElement | null;
   loadMoreWhenNearBottom(container);
 }
@@ -476,6 +587,8 @@ async function fetchNotifications(options: { mergeFirstPage?: boolean } = {}): P
   const requestedTab = currentTab.value;
   const requestedPage = page.value;
   const requestedUid = authStore.user?.uid;
+  const requestedCountVersion = notificationStore.notificationStateVersion;
+  const requestedMuteRevision = muteRevision;
   if (!authStore.isLoggedIn) {
     items.value = [];
     page.value = 1;
@@ -498,13 +611,21 @@ async function fetchNotifications(options: { mergeFirstPage?: boolean } = {}): P
       hasMore.value = false;
       return false;
     }
-    const data = res?.data || [];
+    const rows = res?.data || [];
     
-    if (Array.isArray(data)) {
+    if (Array.isArray(rows)) {
       // 与官方一致，采用第一份完整 NotifyCount，不能把多个响应的字段取最大值再拼接。
-      notificationStore.applyNotifyCount(res);
+      if (requestedCountVersion === notificationStore.notificationStateVersion) notificationStore.applyNotifyCount(res);
+      // 请求发出后完成的操作优先于旧列表响应，避免恢复已经删除的卡片或回滚免打扰。
+      const data = rows.filter(item => requestedTab !== 'list'
+        || !deletedRows.has(getNotificationDeleteTarget(item, Boolean(subNoteType.value))?.key ?? ''));
+      for (const item of data) {
+        const target = getNotificationMuteTarget(item);
+        const change = target && muteChanges.get(target.key);
+        if (change && change.revision > requestedMuteRevision) item.disallow_notify = change.muted ? 1 : 0;
+      }
 
-      if (data.length === 0) {
+      if (rows.length === 0) {
         hasMore.value = false;
       } else {
         if (page.value === 1) {
@@ -901,7 +1022,7 @@ function markCurrentTabViewed(): number {
 
 /** 全部已读与官方一致包含私信，必须由用户确认后才发送请求。 */
 async function markAllViewed(): Promise<void> {
-  if (clearingNotifications.value || deletingNotifications.value || !authStore.isLoggedIn) return;
+  if (clearingNotifications.value || deletingNotifications.value || pendingRowAction.value || !authStore.isLoggedIn) return;
   const accountUid = authStore.user?.uid;
   clearingNotifications.value = true;
   try {
@@ -924,7 +1045,7 @@ async function markAllViewed(): Promise<void> {
 
 /** 官方批量删除只清理通知列表，成功后从服务端重新加载列表和计数。 */
 async function deleteAllNotifications(): Promise<void> {
-  if (deletingNotifications.value || clearingNotifications.value || !authStore.isLoggedIn) return;
+  if (deletingNotifications.value || clearingNotifications.value || pendingRowAction.value || !authStore.isLoggedIn) return;
   const accountUid = authStore.user?.uid;
   deletingNotifications.value = true;
   try {
@@ -1009,6 +1130,7 @@ let entryTab: string | undefined;
 let entryNoteType: string | undefined;
 
 function loadNotificationEntry(restoreHistory = false) {
+  closeRowMenu();
   const requestedTab = normalizeNotificationTab(route.query.tab);
   const requestedNoteType = typeof route.query.noteType === 'string' ? route.query.noteType : '';
   // 历史返回要保留分页和列表高度，供路由恢复滚动位置。
@@ -1038,11 +1160,14 @@ function loadNotificationEntry(restoreHistory = false) {
 
 onMounted(() => {
   document.addEventListener('pointerdown', handleOutsideHeaderMenuPointerDown);
+  window.addEventListener('resize', handleViewportResize);
   startLikeMuteClock();
 });
 
 onBeforeUnmount(() => {
+  closeRowMenu();
   document.removeEventListener('pointerdown', handleOutsideHeaderMenuPointerDown);
+  window.removeEventListener('resize', handleViewportResize);
   stopLikeMuteClock();
 });
 
@@ -1054,6 +1179,7 @@ onActivated(() => {
 });
 
 onDeactivated(() => {
+  closeRowMenu();
   closeReplyComposer();
   closeDesktopActions();
   closeLikeMuteActions();
@@ -1072,6 +1198,10 @@ watch(
 watch(
   () => [authStore.isLoggedIn, authStore.user?.uid] as const,
   ([isLoggedIn]) => {
+    closeRowMenu();
+    pendingRowAction.value = undefined;
+    deletedRows.clear();
+    muteChanges.clear();
     closeReplyComposer();
     resetTargetLikeState();
     feedSummaries.value = new Map();
@@ -1127,36 +1257,16 @@ async function refreshMobilePage() { await refreshNotifications(); }
 .notification-actions { grid-column: 2; grid-row: 1; }
 .notification-desktop-actions { display: none; }
 .notification-like-mute { position: relative; flex-shrink: 0; }
-.notification-like-mute summary { list-style: none; }
-.notification-like-mute summary::-webkit-details-marker { display: none; }
 .like-mute-trigger {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 30px;
-  padding: 0 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-full, 999px);
-  background: var(--surface);
-  color: var(--text-secondary);
-  font-size: var(--notification-font-caption);
+  font-size: 18px;
   line-height: 1;
-  white-space: nowrap;
-  flex-shrink: 0;
-  cursor: pointer;
-  user-select: none;
-  transition: border-color 0.2s, background-color 0.2s, color 0.2s;
+  transition: background-color 0.2s, color 0.2s;
 }
-.like-mute-trigger:hover { background: var(--background); color: var(--text-primary); }
-.like-mute-trigger.is-active,
-.notification-like-mute[open] .like-mute-trigger {
-  border-color: var(--brand-primary);
+.notification-like-mute .like-mute-trigger.is-active,
+.like-mute-trigger[aria-expanded="true"] {
   background: var(--brand-soft, color-mix(in srgb, var(--brand-primary) 12%, transparent));
   color: var(--brand-primary);
 }
-.like-mute-trigger-text { white-space: nowrap; }
-.like-mute-chevron { font-size: 10px; opacity: 0.75; transition: transform 0.2s; }
-.notification-like-mute[open] .like-mute-chevron { transform: rotate(180deg); }
 .notification-like-mute-menu {
   position: absolute;
   top: calc(100% + 6px);
@@ -1267,6 +1377,43 @@ async function refreshMobilePage() { await refreshNotifications(); }
 .notify-row-action[aria-pressed="true"] { color: var(--brand-primary); }
 .notify-row-action:hover:not(:disabled) { background: var(--background); }
 .notify-row-action:disabled { cursor: default; opacity: 0.65; }
+.notify-more[aria-expanded="true"] { color: var(--text-primary); background: var(--surface-hover); }
+.notify-more[aria-disabled="true"] { opacity: 0.65; cursor: default; }
+.notification-row-menu {
+  position: fixed;
+  z-index: 950;
+  display: grid;
+  min-width: 148px;
+  max-width: calc(100vw - 16px);
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  box-shadow: var(--shadow-dropdown);
+}
+.notification-row-menu button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--font-size-sub);
+  cursor: pointer;
+}
+.notification-row-menu button:hover { background: var(--surface-hover); }
+.notification-row-menu button:focus-visible { outline: 2px solid var(--brand-primary); outline-offset: -2px; }
+.notification-row-menu .notification-row-delete {
+  color: var(--danger);
+  color: color-mix(in srgb, var(--danger) 76%, var(--text-primary));
+}
+@media (pointer: coarse) {
+  .notification-row-menu button { min-height: 44px; }
+}
 .notify-time { font-size: var(--notification-font-caption); color: var(--text-tertiary); }
 .page-container :is(button, summary):focus-visible { outline: 2px solid var(--brand-primary); outline-offset: 2px; }
 
@@ -1413,9 +1560,6 @@ async function refreshMobilePage() { await refreshNotifications(); }
     padding-right: 4px;
   }
 
-  .like-mute-trigger {
-    padding: 0 8px;
-  }
   .empty-wrapper :deep(.error-state) {
     width: 100%;
     max-width: 100%;
