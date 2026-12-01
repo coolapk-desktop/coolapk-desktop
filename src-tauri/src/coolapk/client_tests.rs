@@ -898,6 +898,28 @@ fn test_create_feed_form_includes_pic_and_publish_state() {
 }
 
 #[test]
+fn test_create_question_uses_question_type_and_title() {
+    let mut form = build_create_feed_form("", Some("https://example.com/picture.jpg"), Some("token"));
+    let options = PublishOptions { question_title: Some(" 如何选显示器 ".into()), ..Default::default() };
+    apply_publish_options(&mut form, &options).unwrap();
+    let form: std::collections::HashMap<_, _> = form.into_iter().collect();
+    assert_eq!(form["type"], "question");
+    assert_eq!(form["message_title"], "如何选显示器？");
+    assert_eq!(form["is_html_article"], "0");
+    assert_eq!(form["_v2_post_token"], "token");
+    assert_eq!(form["pic"], "https://example.com/picture.jpg");
+}
+
+#[test]
+fn test_question_title_enforces_utf16_limit_after_appending_punctuation() {
+    assert!(normalize_publish_question_title(" ").is_err());
+    assert!(normalize_publish_question_title(&"问".repeat(59)).is_ok());
+    assert!(normalize_publish_question_title(&"问".repeat(60)).is_err());
+    assert!(normalize_publish_question_title(&format!("{}?", "问".repeat(59))).is_ok());
+    assert!(normalize_publish_question_title(&"😀".repeat(30)).is_err());
+}
+
+#[test]
 fn test_create_answer_form_uses_answer_type_and_question_fid() {
     let form = build_create_feed_form_for_type("回答内容", None, None, "answer", "question-42");
     let value = |key: &str| {

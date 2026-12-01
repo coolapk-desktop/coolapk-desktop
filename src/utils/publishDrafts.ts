@@ -3,11 +3,12 @@ import { createUuid } from './uuid';
 import { readFilePreview, type PublishImage } from './publishMedia';
 import { normalizePublishArticleBlocks } from './publishArticle';
 import type { PublishVideo } from './publishVideo';
-import type { PublishTarget, PublishOptions } from '../types/publish';
+import type { PublishTarget, PublishOptions, PublishMode } from '../types/publish';
 import type { PublishArticleState, PublishArticleBlock } from './publishArticle';
 
 export interface PublishDraftState {
-  mode?: 'feed' | 'article';
+  mode?: PublishMode;
+  questionTitle?: string;
   article?: PublishArticleState;
   text: string;
   images: PublishImage[];
@@ -74,7 +75,9 @@ async function writeFullPublishDraft(uid: string, id: string, state: PublishDraf
   const video = state.video ? { file: await serializeFile(state.video.file), cover: await serializeFile(state.video.cover), coverPreview: state.video.coverPreview, duration: state.video.duration, mediaUrl: state.video.mediaUrl, mediaInfo: state.video.mediaInfo } : undefined;
   const storedState: StoredDraftState = { ...state, article, images, video };
   const articleImageCount = (article?.cover ? 1 : 0) + (article?.blocks.filter((block) => block.type === 'image').length || 0);
-  const draftTitle = state.mode === 'article' ? state.article?.title.trim() : state.text.trim();
+  const draftTitle = state.mode === 'question'
+    ? state.questionTitle?.trim() || state.text.trim()
+    : state.mode === 'article' ? state.article?.title.trim() : state.text.trim();
   const draft: FullPublishDraft = { id, title: draftTitle?.slice(0, 40) || state.target?.title || state.attachmentTitle || (video ? '视频草稿' : images.length || articleImageCount ? '图片草稿' : '新草稿'), updatedAt: Date.now(), state: storedState };
   await updateTauriStoreValue<FullDraftMap>('publish_drafts.json', 'fullDrafts', {}, (map) => ({ ...map, [uid]: [draft, ...(map[uid] || []).filter((item) => item.id !== id)] }));
 }

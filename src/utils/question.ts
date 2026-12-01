@@ -177,6 +177,14 @@ export function normalizeQuestionAnswer(value: unknown, index: number): FeedItem
   };
 }
 
+// 官方按补齐问号后的标题计算 60 个 UTF-16 字符。
+export const QUESTION_TITLE_LIMIT = 60;
+
+export function normalizeQuestionTitle(value: string): string {
+  const title = value.trim();
+  return title && !/[?？]$/u.test(title) ? title + '？' : title;
+}
+
 export function getQuestionTitle(question: unknown): string {
   const source = asRecord(question);
   return firstText(source, ['title', 'message_title', 'messageTitle', 'questionTitle']) || '未命名问题';

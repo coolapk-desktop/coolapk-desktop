@@ -3,7 +3,7 @@
     :is-open="appStore.isPublishOpen && !shuzilmGuideState.visible"
     :keep-content="true"
     trigger-key="publish"
-    :title="isEditMode ? (publishMode === 'article' ? '重新编辑图文' : '重新编辑动态') : publishMode === 'article' ? '发布图文' : '发布新动态'"
+    :title="isEditMode ? (publishMode === 'article' ? '重新编辑图文' : '重新编辑动态') : publishMode === 'article' ? '发布图文' : isQuestion ? '提问' : '发布新动态'"
     :width="760"
     dialog-class="publish-dialog"
     @close="closePublish"
@@ -27,6 +27,7 @@
           :disabled="submitting"
           @click="setPublishMode('article')"
         >图文</button>
+        <button type="button" role="tab" :aria-selected="isQuestion" :class="{ 'is-selected': isQuestion }" :disabled="submitting" @click="setPublishMode('question')">提问</button>
       </div>
       <h3 v-else class="publish-title">{{ publishMode === 'article' ? '重新编辑图文' : '重新编辑动态' }}</h3>
       <button v-if="!isEditMode" type="button" class="header-drafts" :disabled="submitting || savingDraft" @click="showDrafts = true">
@@ -43,7 +44,7 @@
       <fieldset :disabled="submitting" class="publish-fields">
       <div class="publish-fields-layout">
       <PublishOptionSheet :is-open="showDrafts && !isEditMode" title="草稿箱" @close="showDrafts = false">
-        <div class="draft-list"><div v-for="draft in draftList" :key="draft.id" class="draft-card"><button type="button" class="draft-open" @click="switchDraft(draft)"><span class="draft-title">{{ draft.title }}</span><span class="draft-meta">{{ draft.state.mode === 'article' ? '图文' : '动态' }} · {{ draftImageCount(draft) }} 张图片 · {{ draft.state.target?.title || '未选择板块' }}</span></button><button type="button" class="draft-delete" :disabled="savingDraft" :aria-label="`删除草稿${draft.title}`" @click="removeDraft(draft.id)"><i class="far fa-trash-alt"></i></button></div><p v-if="!draftList.length" class="publish-picker-state">暂无草稿</p></div>
+        <div class="draft-list"><div v-for="draft in draftList" :key="draft.id" class="draft-card"><button type="button" class="draft-open" @click="switchDraft(draft)"><span class="draft-title">{{ draft.title }}</span><span class="draft-meta">{{ draft.state.mode === 'article' ? '图文' : draft.state.mode === 'question' ? '提问' : '动态' }} · {{ draftImageCount(draft) }} 张图片 · {{ draft.state.target?.title || '未选择板块' }}</span></button><button type="button" class="draft-delete" :disabled="savingDraft" :aria-label="`删除草稿${draft.title}`" @click="removeDraft(draft.id)"><i class="far fa-trash-alt"></i></button></div><p v-if="!draftList.length" class="publish-picker-state">暂无草稿</p></div>
         <template #footer><button type="button" class="publish-confirm" :disabled="savingDraft" @click="newDraft">新建草稿</button></template>
       </PublishOptionSheet>
       <div class="publish-compose-scroll custom-scrollbar">
@@ -54,7 +55,23 @@
         <button type="button" class="publish-error-dismiss" aria-label="关闭提示" @click="dismissPublishError"><i class="fas fa-times" aria-hidden="true"></i></button>
       </div>
       <!-- 关联板块与权限设置合并在顶部，方案1：发到哪里与谁能看并排一目了然 -->
-      <div v-if="!isEditMode" class="publish-target-area">
+      <div v-if="isQuestion" class="publish-question">
+        <div class="question-title-row">
+          <input ref="questionTitleInput" v-model="questionTitle" type="text" maxlength="60" placeholder="你想问什么？" aria-label="问题标题" :aria-invalid="questionTitleTooLong" />
+          <span :class="{ 'is-over-limit': questionTitleTooLong }">{{ normalizedQuestionTitle.length }} / {{ QUESTION_TITLE_LIMIT }}</span>
+        </div>
+        <p v-if="questionTitleTooLong" class="question-hint">问题标题最多 60 个字符（含问号）</p>
+        <div v-if="relatedQuestions.length" class="question-matches">
+          <h4>相似问题</h4>
+          <a
+            v-for="question in relatedQuestions"
+            :key="question.id"
+            :href="router.resolve(questionLocation(question.id)).href"
+            @click.exact.prevent="viewRelatedQuestion(question.id)"
+          >{{ question.title }}</a>
+        </div>
+      </div>
+      <div v-if="!isEditMode && !isQuestion" class="publish-target-area">
         <div class="publish-target-header">
           <PublishTargetPicker ref="targetPicker" v-model="publishTarget" />
           <button type="button" class="publish-visibility" title="谁可以看" @click="showVisibility = true">
@@ -67,18 +84,18 @@
       </div>
       <PublishArticleComposer v-if="publishMode === 'article'" v-show="!previewMode" ref="articleComposer" :model-value="articleState" :disabled="submitting || processingMedia" @update:model-value="articleState = $event" />
       <div v-if="previewMode && publishMode === 'article'" class="publish-article-preview preview-box custom-scrollbar" v-html="articlePreviewHtml"></div>
-      <div v-else-if="previewMode && publishMode === 'feed'" class="preview-box custom-scrollbar">
+      <div v-else-if="previewMode" class="preview-box custom-scrollbar">
         <div class="preview-content" v-html="previewHtml"></div>
         <div v-if="!message.trim()" class="preview-empty">输入内容后此处显示预览效果</div>
       </div>
       <div
-        v-else-if="publishMode === 'feed'"
+        v-else
         ref="messageInput"
         :contenteditable="!submitting"
         role="textbox"
-        aria-label="动态内容"
+        :aria-label="isQuestion ? '问题描述' : '动态内容'"
         aria-multiline="true"
-        data-placeholder="分享这一刻的酷搞感受，与酷友讨论数码生活..."
+        :data-placeholder="isQuestion ? '补充问题描述（选填）' : '分享这一刻的酷搞感受，与酷友讨论数码生活...'"
         class="publish-textarea custom-scrollbar"
         @input="handleEditorInput"
         @keydown="handleEditorKeydown"
@@ -90,10 +107,10 @@
         @compositionend="syncEditor"
       ></div>
 
-      <div v-if="publishMode === 'feed' && videoAttachment" class="publish-video-preview"><video :src="videoAttachment.preview" :poster="videoAttachment.coverPreview" controls preload="metadata"></video><button type="button" aria-label="移除视频" :disabled="submitting" @click="clearVideo"><i class="fas fa-times"></i></button><p v-if="uploadingVideo">正在上传视频…</p></div>
+      <div v-if="publishMode !== 'article' && videoAttachment" class="publish-video-preview"><video :src="videoAttachment.preview" :poster="videoAttachment.coverPreview" controls preload="metadata"></video><button type="button" aria-label="移除视频" :disabled="submitting" @click="clearVideo"><i class="fas fa-times"></i></button><p v-if="uploadingVideo">正在上传视频…</p></div>
       <div v-if="errorMessage.startsWith('最多只能添加')" class="publish-image-limit-tip"><i class="fas fa-exclamation-circle"></i> {{ errorMessage }}</div>
-      <div v-if="publishMode === 'feed' && images.length > 0" class="publish-media-area">
-        <div v-if="!isEditMode && !['3', '4'].includes(productOptions.subTypeId || '')" class="publish-cover-mode" role="group" aria-label="图片展示模式">
+      <div v-if="publishMode !== 'article' && images.length > 0" class="publish-media-area">
+        <div v-if="!isEditMode && !isQuestion && !['3', '4'].includes(productOptions.subTypeId || '')" class="publish-cover-mode" role="group" aria-label="图片展示模式">
           <span class="publish-cover-mode-indicator" :class="{ 'is-large-cover': largeCover }" aria-hidden="true"></span>
           <button type="button" :class="{ 'is-selected': largeCover }" :aria-pressed="largeCover" :disabled="submitting" @click="largeCover = true">大封面</button>
           <button type="button" :class="{ 'is-selected': !largeCover }" :aria-pressed="!largeCover" :disabled="submitting" @click="largeCover = false">九宫格</button>
@@ -157,7 +174,7 @@
           >
             <PublishIcon name="emotion" /> <span>表情</span>
           </button>
-          <button class="tool-btn" :disabled="publishMode === 'feed' && !!videoAttachment" title="添加图片" @click="triggerImageUpload"><PublishIcon name="photo" /> <span>图片</span></button>
+          <button class="tool-btn" :disabled="publishMode !== 'article' && !!videoAttachment" title="添加图片" @click="triggerImageUpload"><PublishIcon name="photo" /> <span>图片</span></button>
           <button class="tool-btn" title="@酷友" @mousedown.prevent @click="insertAtMention"><PublishIcon name="mention" /> <span>提醒</span></button>
           <button
             class="tool-btn"
@@ -169,8 +186,8 @@
             <PublishIcon name="topic" /> <span>话题</span>
           </button>
 
-          <button v-if="!isEditMode" class="tool-btn" title="添加应用" @click="targetPicker?.openPicker('apk')"><PublishIcon name="app" /><span>应用</span></button>
-          <button v-if="!isEditMode" class="tool-btn" title="添加好物" @click="extrasPicker?.openGoods()"><PublishIcon name="goods" /><span>好物</span></button>
+          <button v-if="!isEditMode && !isQuestion" class="tool-btn" title="添加应用" @click="targetPicker?.openPicker('apk')"><PublishIcon name="app" /><span>应用</span></button>
+          <button v-if="!isEditMode && !isQuestion" class="tool-btn" title="添加好物" @click="extrasPicker?.openGoods()"><PublishIcon name="goods" /><span>好物</span></button>
           <button class="tool-btn" title="更多" :aria-expanded="showMore" aria-controls="publish-more-panel" @click="toggleMorePanel"><PublishIcon name="more" /><span>更多</span></button>
           <button v-if="publishMode === 'article'" class="tool-btn article-preview-toggle" :title="previewMode ? '返回编辑' : '预览效果'" :aria-label="previewMode ? '返回编辑' : '预览效果'" @click="previewMode = !previewMode">
             <PublishIcon name="eye" /> <span>{{ previewMode ? '编辑' : '预览' }}</span>
@@ -184,9 +201,9 @@
       <!-- APK 的更多区域使用图标网格，在工具栏下方展开。 -->
       <div v-if="showMore" id="publish-more-panel" class="publish-more-grid" aria-label="更多发布选项">
         <button v-if="!isEditMode" type="button" class="mobile-device-option" role="switch" aria-label="发动态时附带型号" :aria-checked="includeDeviceModel" :class="{ 'is-active': includeDeviceModel }" :disabled="submitting" @click="includeDeviceModel = !includeDeviceModel"><span class="more-icon"><i class="fas fa-mobile-alt"></i></span><span>附带型号</span><small>{{ includeDeviceModel ? '已开启' : '已关闭' }}</small></button>
-        <button v-if="!isEditMode && publishMode === 'feed'" type="button" :disabled="processingMedia" @click="openVideoPicker"><span class="more-icon"><i class="fas fa-video"></i></span><span>视频</span></button>
-        <button v-if="!isEditMode" type="button" @click="showMore = false; extrasPicker?.openDeclaration()"><span class="more-icon"><i class="far fa-file-alt"></i></span><span>内容声明</span></button>
-        <button v-if="!isEditMode && extrasPicker?.hasDyhs" type="button" @click="showMore = false; extrasPicker?.openDyh()"><span class="more-icon"><i class="far fa-newspaper"></i></span><span>订阅号</span></button>
+        <button v-if="!isEditMode && publishMode !== 'article'" type="button" :disabled="processingMedia" @click="openVideoPicker"><span class="more-icon"><i class="fas fa-video"></i></span><span>视频</span></button>
+        <button v-if="!isEditMode && !isQuestion" type="button" @click="showMore = false; extrasPicker?.openDeclaration()"><span class="more-icon"><i class="far fa-file-alt"></i></span><span>内容声明</span></button>
+        <button v-if="!isEditMode && !isQuestion && extrasPicker?.hasDyhs" type="button" @click="showMore = false; extrasPicker?.openDyh()"><span class="more-icon"><i class="far fa-newspaper"></i></span><span>订阅号</span></button>
         <button type="button" @click="showMore = false; showDrafts = true"><span class="more-icon"><i class="far fa-save"></i></span><span>草稿箱</span></button>
         <button v-if="publishMode === 'feed'" type="button" @click="showMore = false; previewMode = !previewMode"><span class="more-icon"><PublishIcon name="eye" /></span><span>{{ previewMode ? '返回编辑' : '预览' }}</span></button>
         <p v-if="videoPickerHint" class="publish-more-hint">{{ videoPickerHint }}</p>
@@ -219,6 +236,8 @@
 import { createUuid } from '../../utils/uuid';
 import { preparePublishVideo, type PublishVideo } from '../../utils/publishVideo';
 import { ref, computed, watch, nextTick, onBeforeUnmount } from 'vue';
+import { useRouter } from 'vue-router';
+import { getQuestionTitle, normalizeQuestionTitle, QUESTION_TITLE_LIMIT } from '../../utils/question';
 import { useAppStore } from '../../stores/app';
 import { useSettingsStore } from '../../stores/settings';
 import { useAuthStore } from '../../stores/auth';
@@ -256,6 +275,7 @@ import { buildPublishArticleMessage, hasPublishableArticleText, parsePublishArti
 import { renderPublishArticlePreview } from '../../utils/publishArticleMarkdown';
 
 const appStore = useAppStore();
+const router = useRouter();
 const settingsStore = useSettingsStore();
 const authStore = useAuthStore();
 const MAX_IMAGES = 9;
@@ -263,6 +283,44 @@ const message = ref('');
 const images = ref<PublishImage[]>([]);
 const videoAttachment = ref<PublishVideo>();
 const publishMode = ref<PublishMode>('feed');
+const isQuestion = computed(() => publishMode.value === 'question');
+const questionTitle = ref('');
+const questionTitleInput = ref<HTMLInputElement | null>(null);
+const normalizedQuestionTitle = computed(() => normalizeQuestionTitle(questionTitle.value));
+const questionTitleTooLong = computed(() => normalizedQuestionTitle.value.length > QUESTION_TITLE_LIMIT);
+const relatedQuestions = ref<{ id: string; title: string }[]>([]);
+
+function questionLocation(id: string) {
+  return { name: 'QuestionDetail', params: { questionId: id } };
+}
+
+async function viewRelatedQuestion(id: string) {
+  await closePublish();
+  if (!appStore.isPublishOpen) await router.push(questionLocation(id));
+}
+
+// 标题更新、切换草稿或关闭编辑器后，放弃旧查询的结果。
+watch([() => appStore.isPublishOpen, isQuestion, questionTitle, questionTitleTooLong], ([open, question, title, tooLong], _, onCleanup) => {
+  relatedQuestions.value = [];
+  const query = title.trim();
+  if (!open || !question || tooLong || !query) return;
+  let active = true;
+  const timer = setTimeout(async () => {
+    try {
+      const response = await CoolapkTauriAPI.getRelatedQuestions(query);
+      if (!active || !Array.isArray(response?.data)) return;
+      relatedQuestions.value = response.data.flatMap((item: { id?: string | number }) =>
+        item?.id ? [{ id: String(item.id), title: getQuestionTitle(item) }] : [],
+      ).slice(0, 5);
+    } catch {
+      // 推荐查询失败时仍可继续编辑和发布。
+    }
+  }, 350);
+  onCleanup(() => {
+    active = false;
+    clearTimeout(timer);
+  });
+});
 function emptyArticle(text = ''): PublishArticleState { return { title: '', cover: null, blocks: [{ id: createUuid(), type: 'text', text }] }; }
 const articleState = ref<PublishArticleState>(emptyArticle());
 const selectedFavoriteUrls = computed(() => (publishMode.value === 'article'
@@ -278,7 +336,9 @@ const topicSeedText = ref('');
 const hasNewText = computed(() => topicSourceText.value.trim() !== topicSeedText.value.trim());
 const canPublish = computed(() => publishMode.value === 'article'
   ? !articleComposer.value?.isPreparing() && !!articleState.value.title.trim() && articleBodyLength.value <= 12000 && articleEmojiCount.value <= 100 && hasNewText.value && hasPublishableArticleText(articleState.value)
-  : (!!message.value.trim() && hasNewText.value) || images.value.length > 0 || !!videoAttachment.value);
+  : isQuestion.value
+    ? !!normalizedQuestionTitle.value && !questionTitleTooLong.value && message.value.length <= 1000
+    : (!!message.value.trim() && hasNewText.value) || images.value.length > 0 || !!videoAttachment.value);
 const uploadableImageCount = computed(() => publishMode.value === 'article'
   ? [articleState.value.cover, ...articleState.value.blocks.filter((block) => block.type === 'image').map((block) => block.image)].filter((image) => !!image?.file && !image.url).length
   : images.value.filter((image) => !!image.file && !image.url).length);
@@ -383,7 +443,7 @@ async function closePublish() {
 }
 
 function draftSnapshot(): PublishDraftState {
-  return { mode: publishMode.value, article: { title: articleState.value.title, cover: articleState.value.cover ? { ...articleState.value.cover } : null, blocks: articleState.value.blocks.map((block) => block.type === 'image' ? { ...block, image: { ...block.image } } : { ...block }) }, text: message.value, images: images.value.map((image) => ({ ...image })), target: publishTarget.value ? JSON.parse(JSON.stringify(publishTarget.value)) : null, productOptions: { ...productOptions.value }, visibleStatus: visibleStatus.value, largeCover: largeCover.value, extraOptions: { ...extraOptions.value }, attachmentTitle: attachmentTitle.value, video: videoAttachment.value ? { ...videoAttachment.value } : undefined };
+  return { mode: publishMode.value, ...(questionTitle.value ? { questionTitle: questionTitle.value } : {}), article: { title: articleState.value.title, cover: articleState.value.cover ? { ...articleState.value.cover } : null, blocks: articleState.value.blocks.map((block) => block.type === 'image' ? { ...block, image: { ...block.image } } : { ...block }) }, text: message.value, images: images.value.map((image) => ({ ...image })), target: publishTarget.value ? JSON.parse(JSON.stringify(publishTarget.value)) : null, productOptions: { ...productOptions.value }, visibleStatus: visibleStatus.value, largeCover: largeCover.value, extraOptions: { ...extraOptions.value }, attachmentTitle: attachmentTitle.value, video: videoAttachment.value ? { ...videoAttachment.value } : undefined };
 }
 async function persistCurrentDraft() {
   clearTimeout(draftTimer);
@@ -401,7 +461,7 @@ async function persistCurrentDraft() {
       const articleHasContent = !!state.article?.title.trim() || !!state.article?.cover || !!state.article?.blocks.some((block) =>
         block.type === 'image' || block.type === 'preserved' || (block.type === 'text' && block.text.trim()),
       );
-      const hasContent = state.text.trim() || state.images.length || state.video || articleHasContent || state.target || state.extraOptions.extraUrl || state.extraOptions.dyhId || state.extraOptions.originalType || state.visibleStatus !== 1 || state.largeCover;
+      const hasContent = state.questionTitle?.trim() || state.text.trim() || state.images.length || state.video || articleHasContent || state.target || state.extraOptions.extraUrl || state.extraOptions.dyhId || state.extraOptions.originalType || state.visibleStatus !== 1 || state.largeCover;
       if (hasContent && (!topicDraftSeed || JSON.stringify(state) !== topicDraftSeed)) await saveFullPublishDraft(uid, id, state);
       else await deleteFullPublishDraft(uid, id);
       if (uid === draftAccount) draftList.value = await listFullPublishDrafts(uid);
@@ -420,6 +480,7 @@ async function applyDraftState(state: PublishDraftState, id: string) {
   topicDraftSeed = '';
   topicSeedText.value = '';
   publishMode.value = state.mode || 'feed';
+  questionTitle.value = state.questionTitle || '';
   articleState.value = state.article || emptyArticle();
   message.value = state.text;
   images.value = state.images;
@@ -467,7 +528,7 @@ function currentDraftAccount(): string {
   return appStore.isPublishOpen && draftAccount ? draftAccount : String(authStore.user?.uid || 'guest');
 }
 
-function setPublishMode(mode: PublishMode) {
+async function setPublishMode(mode: PublishMode) {
   if (isEditMode.value || submitting.value || publishMode.value === mode) return;
   publishMode.value = mode;
   previewMode.value = false;
@@ -476,6 +537,9 @@ function setPublishMode(mode: PublishMode) {
   showMentionPanel.value = false;
   showMore.value = false;
   errorMessage.value = '';
+  await nextTick();
+  renderEditor();
+  if (mode === 'question') questionTitleInput.value?.focus();
 }
 
 function draftImageCount(draft: FullPublishDraft): number {
@@ -511,6 +575,7 @@ watch(() => appStore.isPublishOpen, async (open) => {
     clearTimeout(draftTimer);
     message.value = '';
     publishMode.value = 'feed';
+    questionTitle.value = '';
     articleState.value = emptyArticle();
     publishTarget.value = null;
     productOptions.value = {};
@@ -609,11 +674,11 @@ watch(() => appStore.isPublishOpen, async (open) => {
     renderEditor();
     restoringDraft = false;
     if (sessionIsEdit && !editLoadError.value) editBaseline = JSON.stringify(draftSnapshot());
-    nextTick(() => messageInput.value?.focus());
+    nextTick(() => (isQuestion.value ? questionTitleInput.value : messageInput.value)?.focus());
   }
 }, { immediate: true });
 
-watch([publishMode, articleState, message, images, videoAttachment, publishTarget, productOptions, visibleStatus, largeCover, extraOptions, attachmentTitle], () => {
+watch([publishMode, questionTitle, articleState, message, images, videoAttachment, publishTarget, productOptions, visibleStatus, largeCover, extraOptions, attachmentTitle], () => {
   if (restoringDraft || sessionIsEdit || !appStore.isPublishOpen) return;
   clearTimeout(draftTimer);
   draftTimer = setTimeout(() => {
@@ -824,7 +889,7 @@ function selectFavoritePicture(picture: EmojiPicture) {
 
 function insertRecommendedTopic(title: string) {
   insertPublishText(`#${title}# `);
-  if (publishMode.value === 'feed') topicInsertOffset.value = editorOffset();
+  if (publishMode.value !== 'article') topicInsertOffset.value = editorOffset();
 }
 
 function selectPublishTopic(topic: PublishTopic) {
@@ -1064,6 +1129,11 @@ async function handlePublish() {
   // 设备指引弹窗覆盖期间不接受发布操作，避免在被遮挡的发布页上重复提交。
   if (shuzilmGuideState.visible) return;
   if (!canPublish.value || submitting.value || processingMedia.value || editLoading.value || editLoadError.value) return;
+  if (isQuestion.value && !authStore.isLoggedIn) {
+    await closePublish();
+    if (!appStore.isPublishOpen) authStore.openLoginModal();
+    return;
+  }
   const articleImages = [articleState.value.cover, ...articleState.value.blocks.filter((block) => block.type === 'image').map((block) => block.image)].filter((image): image is PublishImage => !!image);
   const selectedImages = publishMode.value === 'article' ? articleImages : images.value;
   if (selectedImages.some(image => image.liveEnabled && !image.liveVideo)) { errorMessage.value = '实况照片缺少原始动态文件，请同时选择原片及对应 MOV，或选择仅静态照片'; return; }
@@ -1071,7 +1141,7 @@ async function handlePublish() {
   if (missingImage >= 0) { errorMessage.value = `第 ${missingImage + 1} 张图片缺少图片数据，请移除后重新选择该图片`; return; }
   if (draftAccount !== String(authStore.user?.uid || 'guest')) { errorMessage.value = '账号已切换，请重新打开发帖页'; return; }
 
-  if (!isEditMode.value) {
+  if (!isEditMode.value && !isQuestion.value) {
     const validation = validateProductPublish(publishTarget.value, productOptions.value, publishMode.value === 'article' ? articleImages.length : images.value.length);
     if (validation) { errorMessage.value = validation; return; }
   }
@@ -1093,7 +1163,7 @@ async function handlePublish() {
       let requestMessage = '';
       let articleCoverUrl = '';
       let articleImageUrls: Record<string, string> = {};
-      if (publishMode.value === 'feed' && videoAttachment.value && !videoAttachment.value.mediaUrl) {
+      if (publishMode.value !== 'article' && videoAttachment.value && !videoAttachment.value.mediaUrl) {
         uploadingVideo.value = true;
         const video = videoAttachment.value;
         const result = await CoolapkTauriAPI.uploadPublishVideo(new Uint8Array(await video.file.arrayBuffer()), video.file.name, new Uint8Array(await video.cover.arrayBuffer()), video.duration);
@@ -1135,6 +1205,13 @@ async function handlePublish() {
             ? { htmlArticle: true, messageTitle: articleState.value.title, messageCover: articleCoverUrl }
             : undefined;
           return await CoolapkTauriAPI.updateFeed(String(appStore.editFeedTarget.id), requestMessage, pic, postToken, editOptions);
+        }
+        if (isQuestion.value) {
+          return await CoolapkTauriAPI.createFeed(requestMessage, pic || undefined, postToken, {
+            questionTitle: normalizedQuestionTitle.value,
+            includeDeviceModel: includeDeviceModel.value,
+            ...(videoAttachment.value ? { mediaUrl: videoAttachment.value.mediaUrl, mediaInfo: videoAttachment.value.mediaInfo } : {}),
+          });
         }
         const options: PublishOptions = {
           targetType: publishTarget.value?.type || '',
@@ -1238,6 +1315,13 @@ async function handlePublish() {
           await deleteFullPublishDraft(draftAccount, draftId.value);
           draftId.value = '';
         }
+        const questionId = isQuestion.value ? res.data?.id : null;
+        if (questionId) {
+          appStore.closePublish();
+          showToast('提问已发布', 'success');
+          void router.push(questionLocation(String(questionId)));
+          return;
+        }
         message.value = '';
         images.value = []; clearVideo();
         articleState.value = emptyArticle();
@@ -1252,10 +1336,10 @@ async function handlePublish() {
           appStore.closePublish();
         }, 600);
       } else {
-        errorMessage.value = res?.message || `${isEditMode.value ? '修改' : '发布'}动态失败`;
+        errorMessage.value = res?.message || `${isEditMode.value ? '修改' : '发布'}${isQuestion.value ? '问题' : '动态'}失败`;
       }
     } catch (err: any) {
-      errorMessage.value = typeof err === 'string' ? err : (err?.message || `${isEditMode.value ? '修改' : '发布'}${publishMode.value === 'article' ? '图文' : '动态'}服务异常`);
+      errorMessage.value = typeof err === 'string' ? err : (err?.message || `${isEditMode.value ? '修改' : '发布'}${publishMode.value === 'article' ? '图文' : isQuestion.value ? '问题' : '动态'}服务异常`);
       // 失败时保持弹窗打开并聚焦输入框，便于用户修改重试
       nextTick(() => messageInput.value?.focus());
     } finally {
@@ -2016,6 +2100,46 @@ async function handlePublish() {
 .publish-video-preview video { display: block; width: 100%; max-height: 280px; border-radius: 8px; background: #111; }
 .publish-video-preview > button { position: absolute; top: 8px; right: 8px; width: 24px; height: 24px; color: white; background: rgb(0 0 0 / 55%); border-radius: 50%; }
 .publish-video-preview p { margin-top: 8px; color: var(--text-tertiary); font-size: 12px; }
+.publish-question {
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--border-light);
+}
+.question-title-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 0;
+}
+.question-title-row input {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 18px;
+  font-weight: 600;
+}
+.question-title-row input:focus-visible {
+  outline: 2px solid var(--brand-primary);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.question-title-row input::placeholder { color: var(--text-secondary); }
+.question-title-row span, .question-hint { color: var(--text-secondary); font-size: 12px; }
+.question-title-row .is-over-limit, .question-hint { color: var(--danger, #c13030); }
+.question-matches { display: grid; gap: 4px; padding-bottom: 10px; }
+.question-matches h4 { margin: 4px 0 0; color: var(--text-secondary); font-size: 13px; font-weight: 500; }
+.question-matches a {
+  display: block;
+  padding: 8px;
+  border-radius: 6px;
+  color: var(--brand-primary);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.question-matches a:hover, .question-matches a:focus-visible { background: var(--background); }
 @media (max-width: 600px) {
   .publish-title { font-size: 18px; font-weight: 500; color: var(--text-primary); }
   .publish-back { width: 38px; height: 38px; }
@@ -2025,8 +2149,8 @@ async function handlePublish() {
     margin: 0 auto;
   }
   .header-mode-switch button {
-    min-width: 52px;
-    padding: 4px 10px;
+    min-width: 45px;
+    padding: 4px 8px;
     font-size: 12px;
   }
   .header-drafts { display: none; }
@@ -2046,6 +2170,7 @@ async function handlePublish() {
     font-weight: 600;
   }
   .mobile-publish:disabled { background: transparent; color: var(--text-tertiary); opacity: 1; }
+  .publish-question { margin-inline: 16px; }
   .publish-target-area { margin-bottom: 0; }
   .publish-target-header {
     gap: 8px;

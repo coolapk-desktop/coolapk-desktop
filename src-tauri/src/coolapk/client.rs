@@ -22,6 +22,7 @@ pub struct PublishOptions {
     pub large_cover: Option<bool>,
     pub html_article: Option<bool>,
     pub message_title: Option<String>,
+    pub question_title: Option<String>,
     pub message_cover: Option<String>,
     pub original_type: Option<u32>,
     pub extra_url: Option<String>,
@@ -35,6 +36,13 @@ fn apply_publish_options(form: &mut Vec<(&'static str, String)>, options: &Publi
     let target_id = options.target_id.as_deref().unwrap_or("");
     if options.visible_status.is_some_and(|status| status != 1 && status != -1) { return Err("动态可见范围无效".to_string()); }
     if options.original_type.is_some_and(|status| status > 3) { return Err("内容声明无效".to_string()); }
+    let question_title = options.question_title.as_deref().map(normalize_publish_question_title).transpose()?;
+    if question_title.is_some()
+        && (options.html_article == Some(true) || options.large_cover == Some(true)
+            || options.message_title.is_some() || options.message_cover.is_some() || target_type == "apk")
+    {
+        return Err("提问不能使用图文、大图封面或应用点评格式".to_string());
+    }
     if options.html_article == Some(true) {
         if options.large_cover == Some(true) { return Err("图文发布不能同时设置大图封面模式".to_string()); }
         if !options.message_title.as_deref().is_some_and(|title| !title.trim().is_empty()) { return Err("图文标题不能为空".to_string()); }
@@ -81,6 +89,8 @@ fn apply_publish_options(form: &mut Vec<(&'static str, String)>, options: &Publi
             "publish_status" if options.visible_status.is_some() => *value = if options.visible_status == Some(-1) { "1" } else { "0" }.to_string(),
             "is_html_article" if options.html_article == Some(true) => *value = "1".to_string(),
             "is_html_article" if options.large_cover.is_some() => *value = if options.large_cover == Some(true) { "2" } else { "0" }.to_string(),
+            "message_title" if question_title.is_some() => *value = question_title.as_deref().unwrap_or_default().to_string(),
+            "type" if question_title.is_some() => *value = "question".to_string(),
             "message_title" if options.message_title.is_some() => *value = options.message_title.clone().unwrap_or_default(),
             "message_cover" if options.message_cover.is_some() => *value = options.message_cover.clone().unwrap_or_default(),
             "original_type" if options.original_type.is_some() => *value = options.original_type.unwrap_or(0).to_string(),
@@ -93,6 +103,21 @@ fn apply_publish_options(form: &mut Vec<(&'static str, String)>, options: &Publi
         }
     }
     Ok(())
+}
+
+// 问号和长度与官方提问页一致，避免绕过前端调用时提交无效标题。
+fn normalize_publish_question_title(title: &str) -> Result<String, String> {
+    let mut title = title.trim().to_string();
+    if title.is_empty() {
+        return Err("问题标题不能为空".to_string());
+    }
+    if !title.ends_with(['?', '？']) {
+        title.push('？');
+    }
+    if title.encode_utf16().count() > 60 {
+        return Err("问题标题最多 60 个字符（含问号）".to_string());
+    }
+    Ok(title)
 }
 
 /// 按官方 OSS 清单登记实况关系，视频名使用内容摘要避免同名覆盖。
@@ -6162,6 +6187,15 @@ impl CoolapkClient {
         Ok(json!({ "code": 200, "data": data, "firstItem": first, "lastItem": last }))
     }
 
+    /// 根据提问标题查找已有的相似问题。
+    pub async fn get_related_questions(&self, title: &str) -> Result<Value, String> {
+        let title = title.trim();
+        if title.is_empty() || title.encode_utf16().count() > 60 {
+            return Ok(json!({ "code": 200, "data": [] }));
+        }
+        wrap_api_data(self.api_get("/v6/feed/relatedQuestion", &[("title", title.to_string())]).await?)
+    }
+
     /// 问答（Q&A）列表
     /// 数据来源: GET /v6/question/answerList?id={feedId}&sort={sort}&page={page}&firstItem={firstItem}&lastItem={lastItem}
     pub async fn get_question_answers(
@@ -8096,7 +8130,8 @@ impl CoolapkClient {
     pub async fn create_feed_with_options(&self, message: &str, pic: Option<&str>, post_token: Option<&str>, options: Option<&PublishOptions>) -> Result<Value, String> {
         let mut form = build_create_feed_form(message, pic, post_token);
         if let Some(options) = options { apply_publish_options(&mut form, options)?; }
-        self.submit_create_feed_form_with_device(form, "发布动态失败：", options.and_then(|value| value.include_device_model).unwrap_or_else(|| self.default_publish_device_model())).await
+        let failure = if options.is_some_and(|value| value.question_title.is_some()) { "发布问题失败：" } else { "发布动态失败：" };
+        self.submit_create_feed_form_with_device(form, failure, options.and_then(|value| value.include_device_model).unwrap_or_else(|| self.default_publish_device_model())).await
     }
 
     /// 回答问题（需登录）。APK 仍使用 createFeed，只是 type=answer 且 fid 为问题 ID。

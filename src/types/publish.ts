@@ -8,10 +8,10 @@ export interface PublishTarget {
   isOwner?: number;
 }
 
-export type PublishMode = 'feed' | 'article';
+export type PublishMode = 'feed' | 'article' | 'question';
 
 export interface TopicPublishContext {
-  mode: PublishMode;
+  mode: Exclude<PublishMode, 'question'>;
   target: PublishTarget;
 }
 
@@ -26,6 +26,7 @@ export interface PublishOptions {
   largeCover?: boolean;
   htmlArticle?: boolean;
   messageTitle?: string;
+  questionTitle?: string;
   messageCover?: string;
   originalType?: 0 | 1 | 2 | 3;
   extraUrl?: string;

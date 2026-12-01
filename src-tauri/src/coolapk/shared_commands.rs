@@ -693,6 +693,10 @@ async fn get_device_feed_list(state,
         .await
 }
 
+async fn get_related_questions(state, title: String) -> Value {
+    state.client.get_related_questions(&title).await
+}
+
 async fn get_question_answers(state,
     feed_id: String,
     sort: String,

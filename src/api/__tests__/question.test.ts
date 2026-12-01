@@ -8,6 +8,11 @@ describe('CoolapkTauriAPI 问答接口封装', () => {
     vi.mocked(invoke).mockResolvedValue({ code: 200, data: [] });
   });
 
+  it('按输入的标题查询相似问题', async () => {
+    await CoolapkTauriAPI.getRelatedQuestions('如何选显示器');
+    expect(invoke).toHaveBeenCalledWith('get_related_questions', { title: '如何选显示器' });
+  });
+
   it('调用回答列表并传入 APK 的 reply 排序', async () => {
     await CoolapkTauriAPI.getQuestionAnswers('42');
     expect(invoke).toHaveBeenCalledWith('get_question_answers', { feedId: '42', sort: 'reply', page: 1 });

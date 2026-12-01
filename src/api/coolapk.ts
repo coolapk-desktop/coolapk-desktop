@@ -1164,6 +1164,10 @@ export class CoolapkTauriAPI {
     });
   }
 
+  static async getRelatedQuestions(title: string) {
+    return await invokeNative('get_related_questions', { title }, { retry: true, kind: 'feed' });
+  }
+
   static async getQuestionAnswers(
     feedId: string,
     sort: string = 'reply',

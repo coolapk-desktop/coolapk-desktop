@@ -157,7 +157,7 @@ import { useAppStore } from '../stores/app';
 import { useAuthStore } from '../stores/auth';
 import { useSettingsStore } from '../stores/settings';
 import { useMobileLayout } from '../composables/useOfficialMobileFeedDetail';
-import type { PublishMode } from '../types/publish';
+import type { TopicPublishContext } from '../types/publish';
 import FeedCard from '../components/feed/FeedCard.vue';
 import DiscoveryEntityCard from '../components/discovery/DiscoveryEntityCard.vue';
 import AppImage from '../components/common/AppImage.vue';
@@ -273,7 +273,7 @@ function openTopicPublish() {
   topicPublishOpen.value = true;
 }
 
-function composeTopicPost(mode: PublishMode) {
+function composeTopicPost(mode: TopicPublishContext['mode']) {
   topicPublishOpen.value = false;
   if (!showTopicPublish.value || publishRestricted.value) return;
   if (!authStore.isLoggedIn) { authStore.openLoginModal(); return; }

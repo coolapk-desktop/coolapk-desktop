@@ -10,9 +10,16 @@ import {
   isQuestionHomeTab,
   normalizeInviteUids,
   normalizeQuestionDetail,
+  normalizeQuestionTitle,
 } from '../question';
 
 describe('问答数据归一化', () => {
+  it('清理提问标题并补全问号，保留手动输入的问号', () => {
+    expect(normalizeQuestionTitle('  如何选显示器  ')).toBe('如何选显示器？');
+    expect(normalizeQuestionTitle('如何选显示器?')).toBe('如何选显示器?');
+    expect(normalizeQuestionTitle('  ')).toBe('');
+  });
+
   it('保留问题标题、正文和关注状态', () => {
     const question = normalizeQuestionDetail({
       id: '42',
