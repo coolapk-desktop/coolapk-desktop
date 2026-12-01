@@ -1,15 +1,24 @@
 <template>
   <section class="vote-card" @click.stop>
     <div class="vote-heading">
-      <div>
-        <span class="vote-title"><i class="fas fa-square-poll-vertical"></i> {{ voteTitle }}</span>
+      <div class="vote-title-group">
+        <span class="vote-icon" aria-hidden="true"><i class="fas fa-square-poll-vertical"></i></span>
+        <span class="vote-title">{{ voteTitle }}</span>
         <span class="vote-rule">{{ ruleText }}</span>
       </div>
-      <span v-if="totalVotes > 0" class="vote-total">{{ totalVotes }}人参与</span>
+      <span v-if="totalVotes > 0" class="vote-total">{{ totalVotes }} 人参与</span>
     </div>
 
     <div class="vote-options">
-      <div v-for="option in options" :key="optionKey(option)" class="vote-option-row">
+      <div
+        v-for="option in options"
+        :key="optionKey(option)"
+        class="vote-option-row"
+        :class="{
+          'is-selected': selectedIds.includes(optionKey(option)),
+          'is-result': submitted || ended,
+        }"
+      >
         <button
           type="button"
           class="vote-option"
@@ -18,13 +27,32 @@
           :disabled="submitted || ended || submitting"
           @click="toggleOption(option)"
         >
-          <span class="vote-option-mark" :style="{ borderColor: optionColor(option) }">
-            <i v-if="selectedIds.includes(optionKey(option))" class="fas fa-check"></i>
+          <span
+            v-if="(submitted || ended) && optionPercent(option) !== null"
+            class="vote-option-bar"
+            :style="{ width: `${optionPercent(option)}%` }"
+            aria-hidden="true"
+          ></span>
+          <span
+            class="vote-option-mark"
+            :style="!selectedIds.includes(optionKey(option)) ? { borderColor: optionColor(option) } : undefined"
+          >
+            <i v-if="selectedIds.includes(optionKey(option))" class="fas fa-check" aria-hidden="true"></i>
           </span>
           <span class="vote-option-name">{{ optionTitle(option) }}</span>
-          <span v-if="(submitted || ended) && optionCount(option) !== null" class="vote-option-count">{{ optionCount(option) }}票</span>
+          <span v-if="(submitted || ended) && optionCount(option) !== null" class="vote-option-stats">
+            <span class="vote-option-count">{{ optionCount(option) }} 票</span>
+            <span v-if="optionPercent(option) !== null" class="vote-option-percent">{{ optionPercent(option) }}%</span>
+          </span>
         </button>
-        <button v-if="(submitted || ended) && detailId && optionKey(option)" type="button" class="vote-option-details" :aria-label="`查看选项 ${optionTitle(option)} 的详情`" @click="viewOption(option)">
+        <button
+          v-if="(submitted || ended) && detailId && optionKey(option)"
+          type="button"
+          class="vote-option-details"
+          :aria-label="`查看选项 ${optionTitle(option)} 的详情`"
+          title="查看选项详情"
+          @click="viewOption(option)"
+        >
           <i class="fas fa-chevron-right" aria-hidden="true"></i>
         </button>
       </div>
@@ -41,7 +69,18 @@
     <div class="vote-footer">
       <span v-if="ended" class="vote-hint">投票已结束</span>
       <span v-else-if="submitted" class="vote-submitted"><i class="fas fa-check-circle" aria-hidden="true"></i> 已参与投票</span>
-      <label v-else-if="canVoteAnonymously" class="vote-hint vote-anonymous"><input v-model="anonymous" type="checkbox" /> 匿名投票</label>
+      <button
+        v-else-if="canVoteAnonymously"
+        type="button"
+        role="switch"
+        class="vote-anonymous"
+        :class="{ 'is-active': anonymous }"
+        :aria-checked="anonymous"
+        @click="anonymous = !anonymous"
+      >
+        <span class="vote-anonymous-track" aria-hidden="true"></span>
+        <span>匿名投票</span>
+      </button>
       <span v-else class="vote-hint">{{ maxSelect === 1 ? '请选择一个选项' : minSelect > 1 ? `至少选择 ${minSelect} 项` : '请选择投票选项' }}</span>
       <button
         v-if="!submitted && !ended"
@@ -57,7 +96,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, onDeactivated, ref, watch } from 'vue';
 import { CoolapkTauriAPI } from '../../api/coolapk';
 import { useAuthStore } from '../../stores/auth';
 import { showToast } from '../../utils/toast';
@@ -76,6 +115,10 @@ const submitted = ref(hasExistingVote(props.vote));
 const submitting = ref(false);
 const anonymous = ref(false);
 const activeOption = ref<{ id: string; title: string } | null>(null);
+
+onDeactivated(() => {
+  activeOption.value = null;
+});
 
 watch([() => props.vote, () => props.feedId], ([value, feedId], [_, previousId]) => {
   voteState.value = value || {};
@@ -121,7 +164,8 @@ const minSelect = computed(() => {
 
 const voteTitle = computed(() => String(voteState.value?.message_title || voteState.value?.title || '投票'));
 const totalVotes = computed(() => Number(voteState.value?.total_vote_num ?? voteState.value?.totalVoteNum ?? 0));
-const ruleText = computed(() => maxSelect.value > 1 ? `最多选择 ${maxSelect.value} 项` : '单选');
+const optionCountSum = computed(() => options.value.reduce((sum, item) => sum + Math.max(0, optionCount(item) ?? 0), 0));
+const ruleText = computed(() => maxSelect.value > 1 ? `最多选 ${maxSelect.value} 项` : '单选');
 const canSubmit = computed(() => selectedIds.value.length >= minSelect.value && selectedIds.value.length <= maxSelect.value);
 
 function optionKey(option: any): string {
@@ -134,7 +178,7 @@ function optionTitle(option: any): string {
 }
 
 function optionColor(option: any): string {
-  return String(option?.color || '#00b578');
+  return String(option?.color || 'var(--brand-primary)');
 }
 
 function optionCount(option: any): number | null {
@@ -142,6 +186,13 @@ function optionCount(option: any): number | null {
   if (value === undefined || value === null || value === '') return null;
   const count = Number(value);
   return Number.isFinite(count) ? count : null;
+}
+
+function optionPercent(option: any): number | null {
+  const count = optionCount(option);
+  const denominator = optionCountSum.value > 0 ? optionCountSum.value : totalVotes.value;
+  if (count === null || denominator <= 0) return null;
+  return Math.max(0, Math.min(100, Math.round((count / denominator) * 100)));
 }
 
 function hasExistingVote(vote: any): boolean {
@@ -202,13 +253,12 @@ async function submitVote() {
 
 <style scoped>
 .vote-card {
-  margin: 14px 0 6px;
-  padding: 16px 18px 14px;
-  width: fit-content;
-  max-width: 100%;
-  border: 1px solid var(--border);
+  margin: 12px 0 6px;
+  padding: 14px 16px;
+  width: min(520px, 100%);
+  border: 1px solid var(--border-light);
   border-radius: 12px;
-  background: var(--surface);
+  background: var(--background);
 }
 
 .vote-heading,
@@ -216,48 +266,124 @@ async function submitVote() {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
 }
 
-.vote-heading { margin-bottom: 12px; }
-.vote-title { color: var(--text-primary); font-size: 15px; font-weight: 700; }
-.vote-title i { margin-right: 6px; color: #00b578; }
-.vote-rule, .vote-total, .vote-hint { color: var(--text-secondary); font-size: 12px; }
-.vote-rule { margin-left: 10px; }
+.vote-heading {
+  margin-bottom: 12px;
+  align-items: flex-start;
+}
+
+.vote-title-group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+.vote-icon {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 22px;
+  width: 22px;
+  height: 22px;
+  border-radius: var(--radius-sm);
+  background: var(--brand-soft);
+  color: var(--brand-primary);
+  font-size: 12px;
+}
+
+.vote-title {
+  color: var(--text-primary);
+  font-size: 14.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.vote-rule {
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  border: 1px solid var(--border-light);
+  color: var(--text-tertiary);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.vote-total,
+.vote-hint {
+  color: var(--text-tertiary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 .vote-options {
   display: flex;
   flex-direction: column;
   gap: 8px;
 }
 
-.vote-option-row { display: flex; gap: 4px; width: min(480px, 100%); }
-.vote-option-details { flex: 0 0 40px; border-radius: 8px; color: var(--text-secondary); }
-.vote-option-details:hover, .vote-option-details:focus-visible { background: var(--surface-hover); color: var(--brand-primary); }
-.vote-anonymous { display: inline-flex; align-items: center; gap: 6px; }
-.vote-anonymous input { accent-color: var(--brand-primary); }
-@media (max-width: 600px) {
-  .vote-card { width: 100%; padding: 12px; }
-  .vote-option-details { flex-basis: 44px; min-height: 44px; }
+.vote-option-row {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  transition: border-color var(--duration-fast) var(--ease-default), background-color var(--duration-fast) var(--ease-default);
+}
+
+.vote-option-row:hover:not(.is-result) {
+  border-color: var(--brand-primary);
+}
+
+.vote-option-row.is-selected {
+  border-color: var(--brand-primary);
+}
+
+.vote-option-bar {
+  position: absolute;
+  inset: 0 auto 0 0;
+  z-index: 0;
+  background: var(--surface-active);
+  pointer-events: none;
+  transition: width 260ms var(--ease-default);
+}
+
+.vote-option-row.is-selected .vote-option-bar {
+  background: var(--brand-soft);
 }
 
 .vote-option {
+  position: relative;
   display: flex;
   align-items: center;
   flex: 1;
   min-width: 0;
-  min-height: 42px;
-  padding: 8px 11px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--background);
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 0;
+  background: transparent;
   color: var(--text-primary);
   cursor: pointer;
   text-align: left;
-  transition: border-color .15s ease, background .15s ease;
+  overflow: hidden;
 }
 
-.vote-option:hover:not(:disabled), .vote-option.is-selected { border-color: var(--brand-primary); background: var(--surface-hover); }
-.vote-option:disabled { cursor: default; }
+.vote-option > :not(.vote-option-bar) {
+  position: relative;
+  z-index: 1;
+}
+
+.vote-option:disabled {
+  cursor: default;
+}
+
 .vote-option-mark {
   display: inline-flex;
   align-items: center;
@@ -265,30 +391,171 @@ async function submitVote() {
   flex: 0 0 18px;
   width: 18px;
   height: 18px;
-  margin-right: 9px;
-  border: 2px solid #b9c3ca;
+  margin-right: 10px;
+  border: 2px solid var(--border);
   border-radius: 50%;
-  color: #fff;
+  color: var(--text-inverse);
   font-size: 10px;
+  transition: border-color var(--duration-fast) var(--ease-default), background-color var(--duration-fast) var(--ease-default);
 }
 
-.is-selected .vote-option-mark { border-color: #00b578 !important; background: #00b578; }
-.vote-option-name { flex: 1; overflow-wrap: anywhere; font-size: 14px; }
-.vote-option-count { margin-left: 10px; color: var(--text-secondary); font-size: 12px; }
-.vote-footer { margin-top: 13px; }
+.vote-option-row.is-selected .vote-option-mark {
+  border-color: var(--brand-primary);
+  background: var(--brand-primary);
+}
+
+.vote-option-name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.vote-option-stats {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 10px;
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.vote-option-count {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.vote-option-percent {
+  color: var(--text-tertiary);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.vote-option-row.is-selected .vote-option-percent {
+  color: var(--brand-primary);
+}
+
+.vote-option-details {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 36px;
+  border-left: 1px solid var(--border-light);
+  color: var(--text-tertiary);
+  font-size: 11px;
+  transition: background-color var(--duration-fast) var(--ease-default), color var(--duration-fast) var(--ease-default);
+}
+
+.vote-option-details:hover,
+.vote-option-details:focus-visible {
+  background: var(--surface-hover);
+  color: var(--brand-primary);
+}
+
+.vote-footer {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-light);
+}
+
+.vote-anonymous {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  padding: 2px 4px 2px 0;
+  border-radius: var(--radius-pill);
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  transition: color var(--duration-fast) var(--ease-default);
+}
+
+.vote-anonymous:hover,
+.vote-anonymous.is-active {
+  color: var(--text-primary);
+}
+
+.vote-anonymous-track {
+  position: relative;
+  width: 30px;
+  height: 17px;
+  border-radius: var(--radius-pill);
+  background: var(--border);
+  transition: background-color var(--duration-fast) var(--ease-default);
+}
+
+.vote-anonymous-track::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+  transition: transform var(--duration-fast) var(--ease-default);
+}
+
+.vote-anonymous.is-active .vote-anonymous-track {
+  background: var(--brand-primary);
+}
+
+.vote-anonymous.is-active .vote-anonymous-track::after {
+  transform: translateX(13px);
+}
 
 .vote-submit {
-  min-width: 68px;
-  padding: 6px 16px;
-  border: 0;
-  border-radius: 16px;
-  background: #00b578;
-  color: #fff;
-  cursor: pointer;
+  min-width: 72px;
+  height: 30px;
+  padding: 0 16px;
+  border-radius: var(--radius-pill);
+  background: var(--brand-primary);
+  color: var(--text-inverse);
   font-size: 13px;
+  font-weight: 600;
+  transition: background-color var(--duration-fast) var(--ease-default), opacity var(--duration-fast) var(--ease-default);
 }
 
-.vote-submit:disabled { background: #c7d8d1; cursor: not-allowed; }
-.vote-submitted { color: #00a86f; font-size: 13px; }
-.vote-submitted i { margin-right: 5px; }
+.vote-submit:hover:not(:disabled) {
+  background: var(--brand-hover);
+}
+
+.vote-submit:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.vote-submitted {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--brand-primary);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.vote-card button:focus-visible {
+  outline: 2px solid var(--brand-primary);
+  outline-offset: -2px;
+}
+
+@media (max-width: 600px) {
+  .vote-card {
+    width: 100%;
+    padding: 12px;
+  }
+
+  .vote-option {
+    min-height: 44px;
+  }
+
+  .vote-option-details {
+    flex-basis: 42px;
+    min-height: 44px;
+  }
+}
 </style>

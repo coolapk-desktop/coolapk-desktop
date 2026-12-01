@@ -23,7 +23,7 @@
           :data-context-message-new="session.isNewConversation ? 'true' : 'false'"
           :data-context-message-pin-key="getPinKey(session)"
           :data-context-message-pinned="String(isSessionPinned(session))"
-          :class="{ active: isSameSession(currentSession, session), unread: isSessionUnread(session) }"
+          :class="{ active: isSameSession(currentSession, session), unread: isSessionUnread(session), pinned: isSessionPinned(session) }"
           @click="selectSession(session)"
         >
           <AppAvatar :src="getSessionPartnerAvatar(session)" size="md" />
@@ -2694,7 +2694,26 @@ async function refreshMobilePage() { await loadSessions(); }
   text-overflow: ellipsis;
 }
 
-.session-pin { flex-shrink: 0; color: var(--brand-primary); font-size: 12px; }
+.session-item.pinned:not(.active) {
+  background: var(--surface-hover);
+}
+
+.session-item.pinned:not(.active):hover {
+  background: var(--surface-active);
+}
+
+.session-pin {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  border-radius: var(--radius-xs);
+  background: var(--brand-soft);
+  color: var(--brand-primary);
+  font-size: 10px;
+}
 
 .session-header .time {
   font-size: var(--font-size-caption);

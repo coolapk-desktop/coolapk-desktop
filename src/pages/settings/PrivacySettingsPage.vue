@@ -33,19 +33,31 @@
 
     <div class="setting-group" :aria-busy="loading || !!saving">
       <h4 class="group-title">账号隐私</h4>
-      <div v-if="!authStore.isLoggedIn" class="setting-row">
-        <span class="row-label">登录后管理账号隐私</span>
+      <div v-if="!authStore.isLoggedIn" class="privacy-notice-card">
+        <div class="row-info">
+          <span class="row-label">登录后管理账号隐私</span>
+          <span class="row-sub">可同步管理酷安账号的一键防护、私信与动态互动权限</span>
+        </div>
         <AppButton v-if="!authStore.isWebDemo" size="sm" @click="authStore.openLoginModal()">登录</AppButton>
       </div>
-      <p v-else-if="loading" class="tray-tip" role="status">正在读取账号隐私…</p>
-      <div v-else-if="loadError" class="setting-row" role="alert">
-        <span class="row-label">{{ loadError }}</span>
-        <AppButton variant="ghost" size="sm" @click="loadAccountPrivacy">重试</AppButton>
+
+      <div v-else-if="loading" class="privacy-loading">
+        <LoadingState text="正在读取账号隐私..." />
       </div>
+
+      <div v-else-if="loadError" class="privacy-alert is-error" role="alert">
+        <i class="fas fa-exclamation-circle" aria-hidden="true"></i>
+        <span class="privacy-alert-text">{{ loadError }}</span>
+        <AppButton variant="secondary" size="sm" @click="loadAccountPrivacy">重试</AppButton>
+      </div>
+
       <template v-else-if="privacy">
         <div class="setting-row">
           <div class="row-info">
-            <span class="row-label">一键防护</span>
+            <span class="row-label-line">
+              <span class="row-label">一键防护</span>
+              <span v-if="guardEnabled" class="guard-active-badge"><i class="fas fa-shield-alt" aria-hidden="true"></i> 防护中</span>
+            </span>
             <span class="row-sub">开启后，7 天内限制未关注用户的互动，并暂停自己的发布功能。{{ guardExpiry }}</span>
           </div>
           <AppSwitch
@@ -56,17 +68,41 @@
             @update:model-value="savePrivacy('net_abuse_guard', $event ? '1' : '0')"
           />
         </div>
+
         <div v-for="field in fields" :key="field.key" class="setting-row">
           <div class="row-info">
             <span class="row-label">{{ field.label }}</span>
-            <span v-if="field.key === 'feed_disallow_reply' && replyLocked" class="row-sub">{{ privacy.feed_disallow_reply_err_message || '酷安暂时限制修改此设置' }}</span>
+            <span class="row-sub">
+              {{ field.key === 'feed_disallow_reply' && replyLocked
+                ? (privacy.feed_disallow_reply_err_message || '酷安暂时限制修改此设置')
+                : field.description }}
+            </span>
           </div>
-          <select class="text-input privacy-select" :aria-label="field.label" :value="privacy[field.key]" :disabled="!!saving || (guardEnabled && field.interaction) || (field.key === 'feed_disallow_reply' && replyLocked)" @change="changePrivacy(field.key, $event)">
-            <option v-if="!field.options.some(option => option[0] === privacy?.[field.key])" :value="privacy[field.key]" disabled>当前设置受限</option>
-            <option v-for="[key, label] in field.options" :key="key" :value="key">{{ label }}</option>
-          </select>
+          <div class="privacy-control-wrap">
+            <i v-if="saving === field.key" class="fas fa-circle-notch fa-spin privacy-saving-icon" aria-hidden="true"></i>
+            <span
+              class="select-wrap"
+              :class="{ 'is-disabled': !!saving || (guardEnabled && field.interaction) || (field.key === 'feed_disallow_reply' && replyLocked) }"
+            >
+              <select
+                class="select-control"
+                :aria-label="field.label"
+                :value="privacy[field.key]"
+                :disabled="!!saving || (guardEnabled && field.interaction) || (field.key === 'feed_disallow_reply' && replyLocked)"
+                @change="changePrivacy(field.key, $event)"
+              >
+                <option v-if="!field.options.some(option => option[0] === privacy?.[field.key])" :value="privacy[field.key]" disabled>当前设置受限</option>
+                <option v-for="[key, label] in field.options" :key="key" :value="key">{{ label }}</option>
+              </select>
+              <i class="fas fa-chevron-down select-arrow" aria-hidden="true"></i>
+            </span>
+          </div>
         </div>
-        <p v-if="saveError" class="privacy-error" role="alert">{{ saveError }}</p>
+
+        <div v-if="saveError" class="privacy-alert is-error" role="alert">
+          <i class="fas fa-exclamation-circle" aria-hidden="true"></i>
+          <span class="privacy-alert-text">{{ saveError }}</span>
+        </div>
       </template>
     </div>
   </div>
@@ -82,16 +118,17 @@ import { getErrorMessage } from '../../utils/errors';
 import { showToast } from '../../utils/toast';
 import AppButton from '../../components/common/AppButton.vue';
 import AppSwitch from '../../components/common/AppSwitch.vue';
+import LoadingState from '../../components/common/LoadingState.vue';
 
 type PrivacyKey = 'net_abuse_guard' | 'receive_at_message' | 'receive_message' | 'feed_disallow_reply' | 'hidden_history_feed' | 'my_device_visibility';
 type PrivacyConfig = Record<PrivacyKey, string> & { net_abuse_guard_timestamp: string; feed_disallow_reply_err_message: string };
 
-const fields: { key: PrivacyKey; label: string; options: [string, string][]; interaction?: boolean }[] = [
-  { key: 'receive_at_message', label: '接收 @ 消息', interaction: true, options: [['0', '接受所有人 @'], ['1', '仅接收我关注的人'], ['-1', '不接收任何人 @']] },
-  { key: 'receive_message', label: '接收私信的范围', interaction: true, options: [['0', '接收所有人私信'], ['1', '仅接收我关注的人私信'], ['-1', '不接收任何人私信']] },
-  { key: 'feed_disallow_reply', label: '动态回复控制', interaction: true, options: [['0', '所有人可回复'], ['2', '仅我关注的人'], ['3', '仅关注我的人'], ['1', '关闭回复']] },
-  { key: 'hidden_history_feed', label: '动态公开时间范围', options: [['0', '全部可见'], ['1', '最近半年内可见']] },
-  { key: 'my_device_visibility', label: '我的装备可见范围', options: [['1', '他人可见'], ['0', '仅自己可见']] },
+const fields: { key: PrivacyKey; label: string; description: string; options: [string, string][]; interaction?: boolean }[] = [
+  { key: 'receive_at_message', label: '接收 @ 消息', description: '控制谁可以在动态或评论中 @ 提醒你', interaction: true, options: [['0', '接受所有人 @'], ['1', '仅接收我关注的人'], ['-1', '不接收任何人 @']] },
+  { key: 'receive_message', label: '接收私信的范围', description: '控制哪些用户可以直接向你发送私信', interaction: true, options: [['0', '接收所有人私信'], ['1', '仅接收我关注的人私信'], ['-1', '不接收任何人私信']] },
+  { key: 'feed_disallow_reply', label: '动态回复控制', description: '默认限制他人回复你发布动态的权限', interaction: true, options: [['0', '所有人可回复'], ['2', '仅我关注的人'], ['3', '仅关注我的人'], ['1', '关闭回复']] },
+  { key: 'hidden_history_feed', label: '动态公开时间范围', description: '设置他人访问主页时可查看的历史动态范围', options: [['0', '全部可见'], ['1', '最近半年内可见']] },
+  { key: 'my_device_visibility', label: '我的装备可见范围', description: '控制他人能否在个人主页查看你的装备列表', options: [['1', '他人可见'], ['0', '仅自己可见']] },
 ];
 
 const settingsStore = useSettingsStore();
@@ -233,6 +270,13 @@ async function savePrivacy(key: PrivacyKey, value: string) {
   overflow-wrap: anywhere;
 }
 
+.row-label-line {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .row-label {
   font-size: var(--font-size-sub);
   font-weight: var(--font-weight-medium);
@@ -246,13 +290,27 @@ async function savePrivacy(key: PrivacyKey, value: string) {
   overflow-wrap: anywhere;
 }
 
+.guard-active-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--brand-soft);
+  color: var(--brand-primary);
+  font-size: 11px;
+  font-weight: 600;
+}
+
 .text-input {
   background-color: var(--background);
   border: 1px solid var(--border);
   border-radius: var(--radius-control);
   padding: 6px 12px;
+  min-height: 36px;
   font-size: var(--font-size-sub);
   color: var(--text-primary);
+  caret-color: var(--brand-primary);
   outline: none;
   width: 220px;
   max-width: 100%;
@@ -261,13 +319,119 @@ async function savePrivacy(key: PrivacyKey, value: string) {
   transition: border-color var(--duration-fast) var(--ease-default);
 }
 
-.privacy-select { min-height: 40px; font-size: 16px; }
-.privacy-select:focus-visible { outline: 2px solid var(--brand-primary); outline-offset: 2px; }
-.privacy-error { margin: 0; color: var(--danger, #c13030); font-size: var(--font-size-caption); }
-
 .text-input:hover,
 .text-input:focus {
   border-color: var(--brand-primary);
+}
+
+.privacy-control-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+}
+
+.privacy-saving-icon {
+  color: var(--brand-primary);
+  font-size: 13px;
+  flex-shrink: 0;
+}
+
+.select-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 220px;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.select-wrap.is-disabled {
+  opacity: 0.55;
+}
+
+.select-control {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 100%;
+  min-width: 0;
+  min-height: 36px;
+  padding: 6px 32px 6px 12px;
+  background-color: var(--background);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  font-size: var(--font-size-sub);
+  color: var(--text-primary);
+  cursor: pointer;
+  outline: none;
+  box-sizing: border-box;
+  transition: border-color var(--duration-fast) var(--ease-default), background-color var(--duration-fast) var(--ease-default);
+}
+
+.select-control:hover:not(:disabled),
+.select-control:focus:not(:disabled) {
+  border-color: var(--brand-primary);
+}
+
+.select-control:focus-visible {
+  outline: 2px solid var(--brand-primary);
+  outline-offset: 2px;
+}
+
+.select-control:disabled {
+  cursor: not-allowed;
+}
+
+.select-control option {
+  background-color: var(--surface);
+  color: var(--text-primary);
+}
+
+.select-arrow {
+  position: absolute;
+  right: 11px;
+  color: var(--text-tertiary);
+  font-size: 11px;
+  pointer-events: none;
+}
+
+.privacy-notice-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-card);
+  background: var(--background);
+}
+
+.privacy-loading {
+  padding: var(--space-2) 0;
+}
+
+.privacy-alert {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-3);
+  border-radius: var(--radius-control);
+  font-size: var(--font-size-caption);
+  line-height: 1.5;
+}
+
+.privacy-alert.is-error {
+  border: 1px solid rgba(240, 68, 68, 0.28);
+  background: rgba(240, 68, 68, 0.08);
+  color: var(--danger);
+}
+
+.privacy-alert-text {
+  flex: 1 1 200px;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .tray-tip {
@@ -292,13 +456,22 @@ async function savePrivacy(key: PrivacyKey, value: string) {
 }
 
 @media (max-width: 600px) {
-  .text-input {
+  .text-input,
+  .privacy-control-wrap,
+  .select-wrap {
     width: 100%;
+  }
+
+  .select-control {
+    min-height: 42px;
+    font-size: 15px;
   }
 }
 
 @container privacy-settings (max-width: 560px) {
-  .text-input {
+  .text-input,
+  .privacy-control-wrap,
+  .select-wrap {
     width: 100%;
   }
 }

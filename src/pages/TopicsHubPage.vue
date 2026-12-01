@@ -31,7 +31,7 @@
             {{ cat.title }}
           </button>
         </div>
-        <AppButton v-if="!authStore.isWebDemo" variant="soft" size="sm" class="create-topic-action" @click="openCreateTopic"><i class="fas fa-plus" aria-hidden="true"></i> 创建话题</AppButton>
+        <AppButton v-if="!authStore.isWebDemo" variant="soft" size="sm" icon="fas fa-plus" class="create-topic-action" @click="openCreateTopic">创建话题</AppButton>
       </div>
 
       <div class="topics-scroll-container custom-scrollbar" data-resource-scroll-root @scroll.passive="handleScroll">
@@ -288,7 +288,7 @@
 <script setup lang="ts">
 import { vPullRefresh } from '../directives/pullRefresh';
 import { observeResizeOnFrame } from '../utils/observeResizeOnFrame';
-import { ref, computed, inject, onMounted, onUnmounted, onActivated, nextTick, watch } from 'vue';
+import { ref, computed, inject, onMounted, onUnmounted, onActivated, onDeactivated, nextTick, watch } from 'vue';
 import { mobileReadingNavigationKey } from '../composables/useMobileReadingNavigation';
 import { usePersistedColumnResize } from '../composables/usePersistedColumnResize';
 import { useRoute, useRouter } from 'vue-router';
@@ -310,6 +310,7 @@ const route = useRoute();
 const router = useRouter();
 const authStore = useAuthStore();
 const createTopicOpen = ref(false);
+onDeactivated(() => { createTopicOpen.value = false; });
 
 function openCreateTopic() {
   if (!authStore.isLoggedIn) { authStore.openLoginModal(); return; }
@@ -1064,7 +1065,14 @@ async function refreshMobilePage() { await fetchTopicData(activeCategoryUrl.valu
   background-color: var(--surface);
 }
 
-.create-topic-action { margin: 0 12px; flex: 0 0 auto; min-height: 36px; }
+.create-topic-action {
+  margin: 0 14px 0 8px;
+  flex: 0 0 auto;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: var(--radius-pill);
+  font-size: 13px;
+}
 .topics-toolbar-bar { flex-direction: row; align-items: center; }
 .topics-tabs-wrapper {
   flex: 1;
@@ -1442,8 +1450,19 @@ async function refreshMobilePage() { await fetchTopicData(activeCategoryUrl.valu
   /* 官方话题目录：左侧分类独立滚动，右侧固定三列，不能沿用桌面卡片的最小宽度。 */
   .grid-mode-layout { display: grid; grid-template-columns: clamp(72px, 22.5%, 96px) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
   .topics-toolbar-bar { flex-direction: column; align-items: stretch; min-height: 0; overflow: hidden; border: 0; }
-  .create-topic-action { order: -1; min-height: 44px; margin: 0; padding: 0 3px; border-radius: 0; font-size: 13px; }
-  .create-topic-action i { display: none; }
+  .create-topic-action {
+    order: -1;
+    height: 34px;
+    min-height: 34px;
+    margin: 8px 6px 4px;
+    padding: 0 4px;
+    border: 1px dashed var(--brand-primary);
+    border-radius: var(--radius-control);
+    background: transparent;
+    color: var(--brand-primary);
+    font-size: 12px;
+  }
+  .create-topic-action :deep(.icon-left) { display: none; }
   .topics-scroll-container { padding: 8px 8px calc(16px + env(safe-area-inset-bottom, 0px)); background: var(--background-secondary); border-radius: 16px 0 0 0; }
   .topics-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px 8px; padding: 12px 8px; border-radius: 12px; background: var(--surface); }
   .topics-tabs-wrapper { flex-direction: column; align-items: stretch; min-height: 0; overflow-x: hidden; overflow-y: auto; padding: 0; scrollbar-width: none; }

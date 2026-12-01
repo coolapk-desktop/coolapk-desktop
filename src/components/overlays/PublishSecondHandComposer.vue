@@ -1,53 +1,150 @@
 <template>
   <div class="secondhand-composer">
-    <input ref="titleInput" v-model="model.title" type="text" maxlength="50" placeholder="商品标题" aria-label="商品标题" />
-    <div class="secondhand-fields">
-      <label>交易类型
-        <select v-model.number="model.dealType" @change="resetPriceType">
-          <option :value="0">出售</option>
-          <option :value="1">收购</option>
-          <option :value="2">换机</option>
-        </select>
-      </label>
-      <label v-if="model.dealType !== 2">卖家身份
-        <select v-model.number="model.storeType">
-          <option :value="2">个人</option>
-          <option :value="1">商家</option>
-        </select>
-      </label>
-      <label>商品分类
-        <select v-model="model.categoryId" :disabled="loadingCategories">
-          <option value="" disabled>{{ loadingCategories ? '正在加载…' : '选择分类' }}</option>
-          <option v-for="category in categories" :key="category.id" :value="category.id">{{ category.title }}</option>
-        </select>
-      </label>
-      <label>报价方式
-        <select v-model.number="model.priceType">
-          <option :value="0">填写价格</option>
-          <option v-if="model.dealType === 2" :value="1">卖家加钱</option>
-          <option v-if="model.dealType === 2" :value="2">买家加钱</option>
-          <option :value="3">价格面议</option>
-        </select>
-      </label>
-      <label v-if="model.priceType !== 3">价格（元）
-        <input v-model="model.price" type="text" inputmode="decimal" placeholder="输入金额" />
-      </label>
-      <label class="listing-link">商品链接{{ model.dealType === 1 ? '（选填）' : '' }}
-        <input v-model="model.link" type="text" inputmode="url" placeholder="粘贴交易平台的商品链接" maxlength="2048" />
-      </label>
+    <div class="secondhand-title-row">
+      <input
+        ref="titleInput"
+        v-model="model.title"
+        class="secondhand-title-input"
+        type="text"
+        maxlength="50"
+        placeholder="填写商品标题..."
+        aria-label="商品标题"
+      />
+      <span class="secondhand-title-count">{{ model.title.length }} / 50</span>
     </div>
-    <div v-if="categoryError" class="listing-error" role="alert">
-      {{ categoryError }} <button type="button" @click="loadCategories">重试</button>
+
+    <div class="secondhand-mode-bar">
+      <div class="segmented-group">
+        <span class="segmented-label">交易类型</span>
+        <div class="segmented-control" role="group" aria-label="交易类型">
+          <button
+            v-for="item in dealTypeOptions"
+            :key="item.value"
+            type="button"
+            :class="{ 'is-selected': model.dealType === item.value }"
+            :aria-pressed="model.dealType === item.value"
+            @click="selectDealType(item.value)"
+          >{{ item.label }}</button>
+        </div>
+      </div>
+
+      <div v-if="model.dealType !== 2" class="segmented-group">
+        <span class="segmented-label">卖家身份</span>
+        <div class="segmented-control" role="group" aria-label="卖家身份">
+          <button
+            v-for="item in storeTypeOptions"
+            :key="item.value"
+            type="button"
+            :class="{ 'is-selected': model.storeType === item.value }"
+            :aria-pressed="model.storeType === item.value"
+            @click="model.storeType = item.value"
+          >{{ item.label }}</button>
+        </div>
+      </div>
     </div>
-    <div class="listing-location">
-      <strong>交易地区</strong>
-      <span v-if="model.city || model.country">{{ model.city || model.country }}</span>
-      <span v-else-if="locating" role="status">正在获取…</span>
-      <button type="button" :disabled="locating" @click="locate(true)">使用设备位置</button>
-      <button type="button" :disabled="locating" @click="locate(false)">按网络位置查找</button>
+
+    <div class="secondhand-panel">
+      <div class="secondhand-fields" :class="{ 'is-negotiable': model.priceType === 3 }">
+        <label class="field-item">
+          <span class="field-label">商品分类</span>
+          <span class="field-select-wrap">
+            <select v-model="model.categoryId" class="field-select" :disabled="loadingCategories" aria-label="商品分类">
+              <option value="" disabled>{{ loadingCategories ? '正在加载…' : '选择分类' }}</option>
+              <option v-for="category in categories" :key="category.id" :value="category.id">{{ category.title }}</option>
+            </select>
+            <i class="fas fa-chevron-down field-select-arrow" aria-hidden="true"></i>
+          </span>
+        </label>
+
+        <label class="field-item">
+          <span class="field-label">报价方式</span>
+          <span class="field-select-wrap">
+            <select v-model.number="model.priceType" class="field-select" aria-label="报价方式">
+              <option :value="0">填写价格</option>
+              <option v-if="model.dealType === 2" :value="1">卖家加钱</option>
+              <option v-if="model.dealType === 2" :value="2">买家加钱</option>
+              <option :value="3">价格面议</option>
+            </select>
+            <i class="fas fa-chevron-down field-select-arrow" aria-hidden="true"></i>
+          </span>
+        </label>
+
+        <label v-if="model.priceType !== 3" class="field-item">
+          <span class="field-label">价格（元）</span>
+          <span class="field-input-wrap">
+            <span class="field-prefix" aria-hidden="true">¥</span>
+            <input
+              v-model="model.price"
+              class="field-input is-price"
+              type="text"
+              inputmode="decimal"
+              placeholder="输入金额"
+            />
+          </span>
+        </label>
+
+        <label class="field-item listing-link">
+          <span class="field-label">
+            商品链接
+            <span v-if="model.dealType === 1" class="optional-badge">选填</span>
+          </span>
+          <span class="field-input-wrap">
+            <i class="fas fa-link field-prefix-icon" aria-hidden="true"></i>
+            <input
+              v-model="model.link"
+              class="field-input"
+              type="text"
+              inputmode="url"
+              placeholder="粘贴交易平台的商品链接"
+              maxlength="2048"
+            />
+          </span>
+        </label>
+      </div>
+
+      <div v-if="categoryError" class="listing-error" role="alert">
+        <i class="fas fa-exclamation-circle" aria-hidden="true"></i>
+        <span>{{ categoryError }}</span>
+        <button type="button" class="listing-retry" @click="loadCategories">重试</button>
+      </div>
+
+      <div class="listing-location">
+        <div class="location-summary">
+          <i class="fas fa-map-marker-alt location-icon" aria-hidden="true"></i>
+          <strong class="location-label">交易地区</strong>
+          <span v-if="model.city || model.country" class="location-value is-set">{{ model.city || model.country }}</span>
+          <span v-else-if="locating" class="location-value" role="status"><i class="fas fa-circle-notch fa-spin" aria-hidden="true"></i> 正在获取…</span>
+          <span v-else class="location-value">未定位</span>
+        </div>
+        <div class="location-actions">
+          <button type="button" class="location-btn" :disabled="locating" @click="locate(true)">
+            <i class="fas fa-location-crosshairs" aria-hidden="true"></i>
+            <span>使用设备位置</span>
+          </button>
+          <button type="button" class="location-btn" :disabled="locating" @click="locate(false)">
+            <i class="fas fa-globe" aria-hidden="true"></i>
+            <span>按网络位置查找</span>
+          </button>
+        </div>
+      </div>
+
+      <p v-if="locationError" class="listing-error" role="alert">
+        <i class="fas fa-exclamation-circle" aria-hidden="true"></i>
+        <span>{{ locationError }}</span>
+      </p>
     </div>
-    <p v-if="locationError" class="listing-error" role="alert">{{ locationError }}</p>
-    <button v-if="!hasImages" type="button" class="listing-add" @click="emit('images')"><i class="fas fa-camera" aria-hidden="true"></i> 添加商品图片</button>
+
+    <button v-if="!hasImages" type="button" class="listing-add" @click="emit('images')">
+      <span class="listing-add-icon" aria-hidden="true"><i class="fas fa-camera"></i></span>
+      <span class="listing-add-copy">
+        <span class="listing-add-title">
+          <strong>添加商品图片</strong>
+          <span class="required-badge">必填</span>
+        </span>
+        <small>添加商品实拍图后即可发布</small>
+      </span>
+      <span class="listing-add-plus" aria-hidden="true"><i class="fas fa-plus"></i></span>
+    </button>
   </div>
 </template>
 
@@ -57,6 +154,17 @@ import { CoolapkTauriAPI } from '../../api/coolapk';
 import type { PublishSecondHand } from '../../types/publish';
 import { getErrorMessage } from '../../utils/errors';
 import { getSecondHandCoordinates } from '../../utils/secondHandPublish';
+
+const dealTypeOptions = [
+  { value: 0, label: '出售' },
+  { value: 1, label: '收购' },
+  { value: 2, label: '换机' },
+] as const;
+
+const storeTypeOptions = [
+  { value: 2, label: '个人' },
+  { value: 1, label: '商家' },
+] as const;
 
 defineProps<{ hasImages: boolean }>();
 const emit = defineEmits<{ images: [] }>();
@@ -70,6 +178,11 @@ const locationError = ref('');
 
 onMounted(() => void loadCategories());
 
+function selectDealType(value: PublishSecondHand['dealType']) {
+  model.value.dealType = value;
+  resetPriceType();
+}
+
 function resetPriceType() {
   if (model.value.dealType === 2) model.value.storeType = 2;
   else if ([1, 2].includes(model.value.priceType)) model.value.priceType = 0;
@@ -82,15 +195,36 @@ async function loadCategories() {
   try {
     const result = await CoolapkTauriAPI.getSecondHandCategories();
     const seen = new Set<string>();
-    type Category = { id?: string | number; ershouTypeId?: string | number; title?: string; entityTitle?: string; entities?: Category[]; items?: Category[] };
+    type Category = {
+      id?: string | number;
+      entityId?: string | number;
+      ershouTypeId?: string | number;
+      entityType?: string;
+      type?: string;
+      title?: string;
+      entityTitle?: string;
+      entities?: Category[] | Record<string, Category>;
+      items?: Category[] | Record<string, Category>;
+    };
     const rows: Category[] = Array.isArray(result?.data) ? result.data : [];
-    categories.value = rows.flatMap(item => {
-      const children = item?.entities || item?.items;
-      return Array.isArray(children) && children.length ? children : [item];
-    }).flatMap(item => {
-      const id = String(item?.id ?? item?.ershouTypeId ?? '');
+    const childList = (source?: Category[] | Record<string, Category>): Category[] => {
+      if (Array.isArray(source)) return source;
+      if (source && typeof source === 'object') return Object.values(source);
+      return [];
+    };
+    // 酷安 /v6/erShou/categoryList 将可发布的商品类型（ershouTypeId: 100..106）放在 type=ershouType 的 entities 对象字典里；
+    // 其余 productBrand 条目（id=1000+）用于列表筛选，不能直接作为 ershouTypeId 提交。
+    const ershouTypeGroup = rows.find(item => item?.type === 'ershouType' || childList(item?.entities).some(child => child?.entityType === 'mainErshouType'));
+    const candidates = ershouTypeGroup
+      ? childList(ershouTypeGroup.entities || ershouTypeGroup.items)
+      : rows.flatMap(item => {
+          const children = childList(item?.entities || item?.items);
+          return children.length ? children : [item];
+        });
+    categories.value = candidates.flatMap(item => {
+      const id = String(item?.id ?? item?.entityId ?? item?.ershouTypeId ?? '');
       const title = String(item?.title || item?.entityTitle || '');
-      if (!id || !title || seen.has(id)) return [];
+      if (!id || id === '0' || !title || seen.has(id)) return [];
       seen.add(id);
       return [{ id, title }];
     });
@@ -130,30 +264,477 @@ defineExpose({ focusTitle: () => titleInput.value?.focus() });
 </script>
 
 <style scoped>
-.secondhand-composer { display: grid; gap: 14px; padding-bottom: 12px; border-bottom: 1px solid var(--border-light); }
-.secondhand-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px; }
-.secondhand-fields label { display: grid; align-content: start; gap: 5px; color: var(--text-secondary); font-size: 13px; }
-.secondhand-composer input, .secondhand-composer select {
+.secondhand-composer {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 2px 0 14px;
+  margin-bottom: 6px;
+  border-bottom: 1px solid var(--border-light);
+}
+
+.secondhand-title-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 4px 2px;
+  border-bottom: 1.5px solid var(--border-light);
+  transition: border-color var(--duration-normal) var(--ease-default);
+}
+
+.secondhand-title-row:focus-within {
+  border-bottom-color: var(--brand-primary);
+}
+
+.secondhand-title-input {
+  flex: 1;
   min-width: 0;
-  min-height: 42px;
-  padding: 8px 10px;
+  padding: 6px 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  caret-color: var(--brand-primary);
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.secondhand-title-input:focus {
+  outline: none;
+}
+
+.secondhand-title-input::placeholder {
+  color: var(--text-tertiary);
+  font-weight: 400;
+}
+
+.secondhand-title-count {
+  flex-shrink: 0;
+  color: var(--text-tertiary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.secondhand-mode-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+}
+
+.segmented-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.segmented-label {
+  color: var(--text-secondary);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.segmented-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-pill);
+  background: var(--background);
+}
+
+.segmented-control button {
+  min-height: 28px;
+  padding: 0 12px;
+  border-radius: var(--radius-pill);
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 500;
+  transition: background-color var(--duration-fast) var(--ease-default), color var(--duration-fast) var(--ease-default), box-shadow var(--duration-fast) var(--ease-default);
+}
+
+.segmented-control button:hover {
+  color: var(--text-primary);
+}
+
+.segmented-control button.is-selected {
+  background: var(--surface);
+  color: var(--brand-primary);
+  font-weight: 600;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
+}
+
+.secondhand-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-card);
+  background: var(--background);
+}
+
+.secondhand-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 12px;
+}
+
+.secondhand-fields.is-negotiable .listing-link {
+  grid-column: 1 / -1;
+}
+
+.field-item {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.field-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.optional-badge,
+.required-badge {
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.optional-badge {
+  background: var(--surface-active);
+  color: var(--text-tertiary);
+}
+
+.required-badge {
+  background: var(--brand-soft);
+  color: var(--brand-primary);
+}
+
+.field-select-wrap,
+.field-input-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-height: 36px;
   border: 1px solid var(--border);
   border-radius: var(--radius-control);
   background: var(--surface);
+  transition: border-color var(--duration-fast) var(--ease-default);
+}
+
+.field-select-wrap:hover,
+.field-input-wrap:hover {
+  border-color: var(--text-tertiary);
+}
+
+.field-select-wrap:focus-within,
+.field-input-wrap:focus-within {
+  border-color: var(--brand-primary);
+}
+
+.field-input-wrap {
+  gap: 8px;
+  padding: 0 10px;
+}
+
+.field-select {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 100%;
+  min-width: 0;
+  height: 34px;
+  padding: 0 30px 0 10px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--text-primary);
+  font-size: 13.5px;
+  cursor: pointer;
+}
+
+.field-select option {
+  background: var(--surface);
   color: var(--text-primary);
 }
-.secondhand-composer > input { font-size: 18px; font-weight: 600; }
-.secondhand-composer input::placeholder { color: var(--text-secondary); }
-.secondhand-composer :is(input, select, button):focus-visible { outline: 2px solid var(--brand-primary); outline-offset: 2px; }
-.listing-link { grid-column: 1 / -1; }
-.listing-location { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; font-size: 13px; }
-.listing-location strong { font-weight: 500; color: var(--text-secondary); }
-.listing-location button, .listing-add, .listing-error button { min-height: 40px; color: var(--brand-primary); }
-.listing-error { color: var(--danger, #c13030); font-size: 13px; }
-.listing-add { justify-self: start; }
+
+.field-select:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.field-select:focus {
+  outline: none;
+}
+
+.field-select-arrow {
+  position: absolute;
+  right: 10px;
+  color: var(--text-tertiary);
+  font-size: 10px;
+  pointer-events: none;
+}
+
+.field-prefix {
+  flex-shrink: 0;
+  color: var(--text-tertiary);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.field-prefix-icon {
+  flex-shrink: 0;
+  width: 14px;
+  text-align: center;
+  color: var(--text-tertiary);
+  font-size: 12px;
+}
+
+.field-input {
+  flex: 1;
+  min-width: 0;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  caret-color: var(--brand-primary);
+  font-size: 13.5px;
+}
+
+.field-input.is-price {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.field-input:focus {
+  outline: none;
+}
+
+.field-input::placeholder {
+  color: var(--text-tertiary);
+  font-weight: 400;
+}
+
+.listing-location {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-light);
+}
+
+.location-summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  font-size: 13px;
+}
+
+.location-icon {
+  color: var(--brand-primary);
+  font-size: 13px;
+}
+
+.location-label {
+  color: var(--text-secondary);
+  font-weight: 500;
+}
+
+.location-value {
+  color: var(--text-tertiary);
+  font-size: 12.5px;
+}
+
+.location-value.is-set {
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--brand-soft);
+  color: var(--brand-primary);
+  font-weight: 500;
+}
+
+.location-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.location-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  font-weight: 500;
+  transition: border-color var(--duration-fast) var(--ease-default), color var(--duration-fast) var(--ease-default), background-color var(--duration-fast) var(--ease-default);
+}
+
+.location-btn:hover:not(:disabled) {
+  border-color: var(--brand-primary);
+  background: var(--brand-soft);
+  color: var(--brand-primary);
+}
+
+.location-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.listing-error {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 7px 10px;
+  border: 1px solid rgba(240, 68, 68, 0.25);
+  border-radius: var(--radius-control);
+  background: rgba(240, 68, 68, 0.08);
+  color: var(--danger);
+  font-size: 12.5px;
+}
+
+.listing-retry {
+  margin-left: auto;
+  padding: 2px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--brand-primary);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.listing-retry:hover {
+  background: var(--brand-soft);
+}
+
+.listing-add {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 46px;
+  padding: 8px 12px;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-card);
+  background: transparent;
+  color: var(--text-primary);
+  text-align: left;
+  transition: border-color var(--duration-normal) var(--ease-default), background-color var(--duration-normal) var(--ease-default);
+}
+
+.listing-add:hover {
+  border-color: var(--brand-primary);
+  background: var(--brand-soft);
+}
+
+.listing-add-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 32px;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-control);
+  background: var(--brand-soft);
+  color: var(--brand-primary);
+  font-size: 14px;
+}
+
+.listing-add-copy {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  min-width: 0;
+}
+
+.listing-add-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.listing-add-title strong {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.listing-add-copy small {
+  color: var(--text-tertiary);
+  font-size: 12px;
+}
+
+.listing-add-plus {
+  display: grid;
+  place-items: center;
+  flex: 0 0 24px;
+  width: 24px;
+  height: 24px;
+  color: var(--brand-primary);
+  font-size: 13px;
+}
+
+.secondhand-composer :is(button, select):focus-visible {
+  outline: 2px solid var(--brand-primary);
+  outline-offset: 2px;
+}
+
 @media (max-width: 600px) {
-  .secondhand-composer { margin: 0 16px; padding-top: 10px; }
-  .secondhand-composer input, .secondhand-composer select { min-height: 44px; font-size: 16px; }
-  .listing-location button, .listing-add { min-height: 44px; }
+  .secondhand-composer {
+    margin: 0 16px 6px;
+    padding-top: 8px;
+  }
+
+  .secondhand-title-input {
+    font-size: 18px;
+  }
+
+  .secondhand-fields {
+    grid-template-columns: 1fr;
+  }
+
+  .field-select-wrap,
+  .field-input-wrap {
+    min-height: 42px;
+  }
+
+  .field-select,
+  .field-input {
+    height: 40px;
+    font-size: 15px;
+  }
+
+  .segmented-control button {
+    min-height: 34px;
+    padding: 0 12px;
+  }
+
+  .location-btn {
+    min-height: 36px;
+    padding: 0 12px;
+    font-size: 13px;
+  }
 }
 </style>

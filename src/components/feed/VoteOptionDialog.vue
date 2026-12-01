@@ -1,22 +1,49 @@
 <template>
-  <AppDialog :is-open="true" :title="title" :width="520" @close="emit('close')">
+  <AppDialog :is-open="true" :title="title" :width="500" @close="emit('close')">
     <div class="vote-detail-tabs" role="tablist" aria-label="选项详情">
-      <button type="button" role="tab" :aria-selected="tab === 'users'" @click="tab = 'users'">投票者</button>
-      <button type="button" role="tab" :aria-selected="tab === 'comments'" @click="tab = 'comments'">观点</button>
+      <button type="button" role="tab" :class="{ 'is-active': tab === 'users' }" :aria-selected="tab === 'users'" @click="tab = 'users'">投票者</button>
+      <button type="button" role="tab" :class="{ 'is-active': tab === 'comments' }" :aria-selected="tab === 'comments'" @click="tab = 'comments'">观点</button>
     </div>
+
     <div class="vote-detail-list" role="tabpanel" :aria-busy="loading">
-      <div v-for="entry in entries" :key="entry.id" class="vote-detail-row">
-        <AppAvatar :src="entry.avatar" :size="32" />
-        <div>
-          <RouterLink v-if="entry.uid" :to="{ name: 'User', params: { uid: entry.uid } }" @click="emit('close')">{{ entry.name }}</RouterLink>
-          <span v-else>{{ entry.name }}</span>
-          <p v-if="entry.message">{{ entry.message }}</p>
+      <LoadingState v-if="loading && !entries.length" :text="tab === 'users' ? '正在读取投票者...' : '正在读取观点...'" />
+
+      <ErrorState v-else-if="error && !entries.length" title="读取选项详情失败" :message="error" @retry="loadMore" />
+
+      <EmptyState
+        v-else-if="!entries.length"
+        :icon="tab === 'users' ? 'far fa-user' : 'far fa-comment-dots'"
+        :title="tab === 'users' ? '暂无公开投票者' : '暂无相关观点'"
+        :description="tab === 'users' ? '当前选项还没有可展示的投票用户' : '该选项还没有人发布观点'"
+      />
+
+      <template v-else>
+        <div v-for="entry in entries" :key="entry.id" class="vote-detail-row" :class="{ 'has-message': !!entry.message }">
+          <AppAvatar :src="entry.avatar" :size="36" />
+          <div class="vote-detail-content">
+            <RouterLink v-if="entry.uid" class="vote-detail-user" :to="{ name: 'User', params: { uid: entry.uid } }" @click="emit('close')">{{ entry.name }}</RouterLink>
+            <span v-else class="vote-detail-user is-static">{{ entry.name }}</span>
+            <p v-if="entry.message" class="vote-detail-message">{{ entry.message }}</p>
+          </div>
         </div>
-      </div>
-      <p v-if="error" class="vote-detail-status" role="alert">{{ error }}</p>
-      <p v-else-if="loading" class="vote-detail-status" role="status">加载中…</p>
-      <p v-else-if="!entries.length" class="vote-detail-status">{{ tab === 'users' ? '暂无公开投票者' : '该选项还没有人发布观点' }}</p>
-      <AppButton v-if="error || (entries.length && hasMore)" variant="ghost" class="vote-detail-more" :disabled="loading" @click="loadMore">{{ error ? '重试' : '加载更多' }}</AppButton>
+
+        <p v-if="error" class="vote-detail-inline-error" role="alert">
+          <i class="fas fa-exclamation-circle" aria-hidden="true"></i>
+          <span>{{ error }}</span>
+        </p>
+
+        <AppButton
+          v-if="error || hasMore"
+          variant="soft"
+          size="sm"
+          class="vote-detail-more"
+          :loading="loading"
+          :disabled="loading"
+          @click="loadMore"
+        >
+          {{ error ? '重试加载' : '加载更多' }}
+        </AppButton>
+      </template>
     </div>
   </AppDialog>
 </template>
@@ -29,6 +56,9 @@ import { htmlToPlainText } from '../../utils/htmlText';
 import AppAvatar from '../common/AppAvatar.vue';
 import AppButton from '../common/AppButton.vue';
 import AppDialog from '../common/AppDialog.vue';
+import EmptyState from '../common/EmptyState.vue';
+import ErrorState from '../common/ErrorState.vue';
+import LoadingState from '../common/LoadingState.vue';
 
 const props = defineProps<{ voteId: string; optionId: string; title: string }>();
 const emit = defineEmits<{ close: [] }>();
@@ -95,13 +125,116 @@ async function loadMore() {
 </script>
 
 <style scoped>
-.vote-detail-tabs { display: flex; border-bottom: 1px solid var(--border-light); }
-.vote-detail-tabs button { flex: 1; min-height: 44px; border-bottom: 2px solid transparent; color: var(--text-secondary); }
-.vote-detail-tabs button[aria-selected="true"] { border-color: var(--brand-primary); color: var(--brand-primary); font-weight: 600; }
-.vote-detail-row { display: flex; gap: 10px; min-width: 0; padding: 12px 0; border-bottom: 1px solid var(--border-light); }
-.vote-detail-row div { min-width: 0; }
-.vote-detail-row a { color: var(--brand-primary); font-weight: 600; }
-.vote-detail-row p { margin: 6px 0 0; white-space: pre-line; overflow-wrap: anywhere; }
-.vote-detail-status { padding: 20px 0; text-align: center; color: var(--text-secondary); }
-.vote-detail-more { display: flex; margin: 8px auto 0; min-height: 40px; }
+.vote-detail-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  margin-bottom: 14px;
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-card);
+  background: var(--background);
+}
+
+.vote-detail-tabs button {
+  flex: 1;
+  min-height: 36px;
+  padding: 6px 10px;
+  border-radius: var(--radius-control);
+  color: var(--text-secondary);
+  font-size: 13.5px;
+  font-weight: 500;
+  transition: background-color var(--duration-fast) var(--ease-default), color var(--duration-fast) var(--ease-default), box-shadow var(--duration-fast) var(--ease-default);
+}
+
+.vote-detail-tabs button:hover {
+  color: var(--text-primary);
+}
+
+.vote-detail-tabs button.is-active {
+  background: var(--surface);
+  color: var(--brand-primary);
+  font-weight: 600;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
+}
+
+.vote-detail-tabs button:focus-visible {
+  outline: 2px solid var(--brand-primary);
+  outline-offset: -2px;
+}
+
+.vote-detail-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.vote-detail-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 10px 8px;
+  border-radius: var(--radius-control);
+  border-bottom: 1px solid var(--border-light);
+  transition: background-color var(--duration-fast) var(--ease-default);
+}
+
+.vote-detail-row.has-message {
+  align-items: flex-start;
+}
+
+.vote-detail-row:last-of-type {
+  border-bottom: 0;
+}
+
+.vote-detail-row:hover {
+  background: var(--surface-hover);
+}
+
+.vote-detail-content {
+  flex: 1;
+  min-width: 0;
+}
+
+.vote-detail-user {
+  display: inline-block;
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: color var(--duration-fast) var(--ease-default);
+}
+
+.vote-detail-user:not(.is-static):hover {
+  color: var(--brand-primary);
+  text-decoration: none;
+}
+
+.vote-detail-message {
+  margin: 4px 0 0;
+  color: var(--text-secondary);
+  font-size: 13.5px;
+  line-height: 1.55;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.vote-detail-inline-error {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 0 0;
+  padding: 8px 12px;
+  border: 1px solid rgba(240, 68, 68, 0.25);
+  border-radius: var(--radius-control);
+  background: rgba(240, 68, 68, 0.08);
+  color: var(--danger);
+  font-size: 12.5px;
+}
+
+.vote-detail-more {
+  align-self: center;
+  margin-top: 12px;
+  min-width: 112px;
+}
 </style>

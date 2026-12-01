@@ -58,19 +58,28 @@
       </div>
       <!-- 关联板块与权限设置合并在顶部，方案1：发到哪里与谁能看并排一目了然 -->
       <div v-if="isQuestion" class="publish-question">
-        <div class="question-title-row">
+        <div class="question-title-row" :class="{ 'is-over-limit': questionTitleTooLong }">
           <input ref="questionTitleInput" v-model="questionTitle" type="text" maxlength="60" placeholder="你想问什么？" aria-label="问题标题" :aria-invalid="questionTitleTooLong" />
-          <span :class="{ 'is-over-limit': questionTitleTooLong }">{{ normalizedQuestionTitle.length }} / {{ QUESTION_TITLE_LIMIT }}</span>
+          <span class="question-count" :class="{ 'is-over-limit': questionTitleTooLong }">{{ normalizedQuestionTitle.length }} / {{ QUESTION_TITLE_LIMIT }}</span>
         </div>
-        <p v-if="questionTitleTooLong" class="question-hint">问题标题最多 60 个字符（含问号）</p>
+        <p v-if="questionTitleTooLong" class="question-hint" role="alert"><i class="fas fa-exclamation-circle" aria-hidden="true"></i> 问题标题最多 60 个字符（含问号）</p>
         <div v-if="relatedQuestions.length" class="question-matches">
-          <h4>相似问题</h4>
-          <a
-            v-for="question in relatedQuestions"
-            :key="question.id"
-            :href="router.resolve(questionLocation(question.id)).href"
-            @click.exact.prevent="viewRelatedQuestion(question.id)"
-          >{{ question.title }}</a>
+          <div class="question-matches-header">
+            <span class="question-matches-title"><i class="far fa-question-circle" aria-hidden="true"></i> 相似问题</span>
+            <span class="question-matches-sub">点击查看已有讨论</span>
+          </div>
+          <div class="question-matches-list">
+            <a
+              v-for="question in relatedQuestions"
+              :key="question.id"
+              class="question-match-item"
+              :href="router.resolve(questionLocation(question.id)).href"
+              @click.exact.prevent="viewRelatedQuestion(question.id)"
+            >
+              <span class="question-match-text">{{ question.title }}</span>
+              <i class="fas fa-chevron-right question-match-arrow" aria-hidden="true"></i>
+            </a>
+          </div>
         </div>
       </div>
       <PublishVoteComposer v-if="isVote" ref="voteComposer" v-model="voteDraft" />
@@ -2179,45 +2188,132 @@ async function handlePublish() {
 .publish-video-preview > button { position: absolute; top: 8px; right: 8px; width: 24px; height: 24px; color: white; background: rgb(0 0 0 / 55%); border-radius: 50%; }
 .publish-video-preview p { margin-top: 8px; color: var(--text-tertiary); font-size: 12px; }
 .publish-question {
-  margin-bottom: 12px;
-  border-bottom: 1px solid var(--border-light);
+  margin-bottom: 10px;
 }
 .question-title-row {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 6px 0;
+  gap: 10px;
+  min-height: 46px;
+  padding: 4px 2px;
+  border-bottom: 1.5px solid var(--border-light);
+  transition: border-color var(--duration-normal) var(--ease-default);
+}
+.question-title-row:focus-within {
+  border-bottom-color: var(--brand-primary);
+}
+.question-title-row.is-over-limit {
+  border-bottom-color: var(--danger);
 }
 .question-title-row input {
   flex: 1;
   min-width: 0;
-  min-height: 44px;
-  padding: 8px 0;
+  padding: 6px 0;
   border: 0;
   background: transparent;
   color: var(--text-primary);
-  font-size: 18px;
+  caret-color: var(--brand-primary);
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.question-title-row input:focus {
+  outline: none;
+}
+.question-title-row input::placeholder {
+  color: var(--text-tertiary);
+  font-weight: 400;
+}
+.question-count {
+  flex-shrink: 0;
+  color: var(--text-tertiary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.question-count.is-over-limit {
+  color: var(--danger);
   font-weight: 600;
 }
-.question-title-row input:focus-visible {
-  outline: 2px solid var(--brand-primary);
-  outline-offset: 2px;
-  border-radius: 4px;
+.question-hint {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  color: var(--danger);
+  font-size: 12px;
 }
-.question-title-row input::placeholder { color: var(--text-secondary); }
-.question-title-row span, .question-hint { color: var(--text-secondary); font-size: 12px; }
-.question-title-row .is-over-limit, .question-hint { color: var(--danger, #c13030); }
-.question-matches { display: grid; gap: 4px; padding-bottom: 10px; }
-.question-matches h4 { margin: 4px 0 0; color: var(--text-secondary); font-size: 13px; font-weight: 500; }
-.question-matches a {
-  display: block;
-  padding: 8px;
-  border-radius: 6px;
+.question-matches {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-card);
+  background: var(--background);
+}
+.question-matches-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-size: 12px;
+}
+.question-matches-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+.question-matches-title i {
   color: var(--brand-primary);
-  font-size: 14px;
+}
+.question-matches-sub {
+  color: var(--text-tertiary);
+}
+.question-matches-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.question-match-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 8px;
+  border-radius: var(--radius-sm);
+  color: var(--text-primary);
+  font-size: 13.5px;
+  line-height: 1.45;
+  text-decoration: none;
+  transition: background-color var(--duration-fast) var(--ease-default), color var(--duration-fast) var(--ease-default);
+}
+.question-match-text {
+  flex: 1;
+  min-width: 0;
   overflow-wrap: anywhere;
 }
-.question-matches a:hover, .question-matches a:focus-visible { background: var(--background); }
+.question-match-arrow {
+  flex-shrink: 0;
+  color: var(--text-tertiary);
+  font-size: 10px;
+  transition: transform var(--duration-fast) var(--ease-default), color var(--duration-fast) var(--ease-default);
+}
+.question-match-item:hover,
+.question-match-item:focus-visible {
+  background: var(--surface);
+  color: var(--brand-primary);
+  text-decoration: none;
+}
+.question-match-item:hover .question-match-arrow,
+.question-match-item:focus-visible .question-match-arrow {
+  transform: translateX(2px);
+  color: var(--brand-primary);
+}
+.question-match-item:focus-visible {
+  outline: 2px solid var(--brand-primary);
+  outline-offset: -2px;
+}
 @media (max-width: 600px) {
   .publish-title { font-size: 18px; font-weight: 500; color: var(--text-primary); }
   .publish-back { width: 38px; height: 38px; }
@@ -2248,7 +2344,8 @@ async function handlePublish() {
     font-weight: 600;
   }
   .mobile-publish:disabled { background: transparent; color: var(--text-tertiary); opacity: 1; }
-  .publish-question { margin-inline: 16px; }
+  .publish-question { margin: 0 16px 6px; }
+  .question-title-row input { font-size: 18px; }
   .publish-target-area { margin-bottom: 0; }
   .publish-target-header {
     gap: 8px;

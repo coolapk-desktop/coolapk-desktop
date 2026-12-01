@@ -9055,17 +9055,29 @@ impl CoolapkClient {
         if pick(info, &["ershou_status", "ershouStatus"]).parse::<i32>().is_ok_and(|status| status < 0) {
             return Err("交易已经结束".to_string());
         }
-        let message = ["message_raw_input", "messageRawInput", "message"].iter()
-            .find_map(|key| original.get(key).and_then(Value::as_str)).ok_or("缺少原动态正文")?;
+        let message = ["message_raw_input", "messageRawInput", "message", "message_raw_output"].iter()
+            .find_map(|key| original.get(key).and_then(Value::as_str).filter(|value| !value.trim().is_empty()))
+            .ok_or("缺少原动态正文")?;
         let pictures = original.get("pic").and_then(Value::as_str).filter(|value| !value.trim().is_empty()).map(str::to_owned)
             .or_else(|| ["picArr", "pics", "imageUriList"].iter().find_map(|key| original.get(key).and_then(Value::as_array))
                 .map(|images| images.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(",")))
             .filter(|pics| !pics.trim().is_empty()).ok_or("缺少原商品图片，请刷新后重试")?;
         let mut form = build_create_feed_form_for_type(message, Some(&pictures), post_token, "ershou", "");
         copy_editable_feed_fields(&mut form, feed_id, original);
+        let info_city = pick(info, &["city", "location_city", "locationCity"]);
+        let info_country = pick(info, &["country", "location_country", "locationCountry"]);
+        let info_location = if !info_city.is_empty() { info_city.clone() } else { info_country.clone() };
         for (key, value) in &mut form {
-            if *key == "productId" && value.is_empty() {
-                *value = pick(info, &["ershou_product_id", "productId"]);
+            match *key {
+                "productId" if value.is_empty() => *value = pick(info, &["ershou_product_id", "productId"]),
+                "message_title" if value.is_empty() => {
+                    let fallback_title = pick(original, &["title", "message_title", "messageTitle"]);
+                    *value = if fallback_title.is_empty() { pick(info, &["product_title", "productTitle", "title"]) } else { fallback_title };
+                }
+                "location" if value.is_empty() => *value = info_location.clone(),
+                "location_city" if value.is_empty() => *value = info_city.clone(),
+                "location_country" if value.is_empty() => *value = info_country.clone(),
+                _ => {}
             }
         }
         form.extend([

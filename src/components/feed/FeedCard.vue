@@ -95,7 +95,7 @@
         <i class="fas fa-pen"></i> 重新编辑
       </button>
       <template v-if="isMyFeed && !replyMode && secondHandInfo && !secondHandClosed">
-        <button type="button" class="more-menu-item" :disabled="!canEditFeed || secondHandClosing" @click="openSecondHandPrice"><i class="fas fa-pen" aria-hidden="true"></i> 修改价格</button>
+        <button type="button" class="more-menu-item" :disabled="!canEditFeed || secondHandClosing" :title="canEditFeed ? '修改交易价格' : '此交易当前不能修改价格'" @click="openSecondHandPrice"><i class="fas fa-pen" aria-hidden="true"></i> 修改价格</button>
         <button type="button" class="more-menu-item" :disabled="secondHandClosing" @click="closeSecondHandTrade"><i class="fas fa-lock" aria-hidden="true"></i> 结束交易</button>
       </template>
       <button v-if="isMyFeed && !replyMode" class="more-menu-item" @click="openFeedManagement('visibility')"><i class="far fa-eye"></i> 谁可以看</button>
@@ -132,14 +132,14 @@
     />
 
     <!-- 闲置价格不依赖外链；外部商品链接保留为显式按钮。 -->
-    <div v-if="secondHandPrice || secondHandLink || secondHandClosed" class="secondhand-link-card">
+    <div v-if="secondHandPrice || secondHandLink || secondHandClosed" class="secondhand-link-card" :class="{ 'is-closed': secondHandClosed }">
       <div class="secondhand-link-copy">
         <strong v-if="secondHandPrice" class="secondhand-price">{{ secondHandPrice }}</strong>
-        <span v-if="secondHandClosed" class="secondhand-link-source">交易已结束</span>
-        <span v-else-if="secondHandLink" class="secondhand-link-source"><i class="fas fa-link"></i>{{ secondHandLinkSource }}链接</span>
+        <span v-if="!secondHandClosed && secondHandLink" class="secondhand-link-source"><i class="fas fa-link"></i>{{ secondHandLinkSource }}链接</span>
         <span v-if="secondHandLink && !secondHandClosed" class="secondhand-link-description">查看闲置商品详情</span>
       </div>
-      <button v-if="secondHandLink && !secondHandClosed" type="button" class="secondhand-link-button" @click.stop="openSecondHandLink"><i class="fas fa-arrow-up-right-from-square"></i>打开</button>
+      <span v-if="secondHandClosed" class="secondhand-closed-badge"><i class="fas fa-lock" aria-hidden="true"></i> 交易已结束</span>
+      <button v-else-if="secondHandLink" type="button" class="secondhand-link-button" @click.stop="openSecondHandLink"><i class="fas fa-arrow-up-right-from-square"></i>打开</button>
     </div>
 
     <VoteCard v-if="feed.vote" :feed-id="feed.id" :vote="feed.vote" />
@@ -1878,6 +1878,7 @@ watch(
 onDeactivated(() => {
   moreMenuOpen.value = false;
   statisticsOpen.value = false;
+  secondHandPriceOpen.value = false;
   privateShareOpen.value = false;
   feedManagementMode.value = null;
   dyhShareOpen.value = false;
@@ -2674,6 +2675,11 @@ defineExpose({
   background: color-mix(in srgb, var(--brand-primary) 7%, var(--surface));
 }
 
+.secondhand-link-card.is-closed {
+  border-color: var(--border);
+  background: var(--background);
+}
+
 .secondhand-link-copy {
   display: flex;
   flex-direction: column;
@@ -2685,7 +2691,27 @@ defineExpose({
   color: var(--danger, #ff4848);
   font-size: var(--font-size-title-md);
   font-weight: var(--font-weight-semibold);
+  font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
+}
+
+.secondhand-link-card.is-closed .secondhand-price {
+  color: var(--text-tertiary);
+  text-decoration: line-through;
+}
+
+.secondhand-closed-badge {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-tertiary);
+  font-size: var(--font-size-caption);
+  font-weight: var(--font-weight-medium);
 }
 
 .secondhand-link-source {
