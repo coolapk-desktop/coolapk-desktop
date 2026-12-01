@@ -1100,6 +1100,10 @@ async fn get_user_tab_data(state,
         .await
 }
 
+async fn create_topic(state, title: String, logo: String, description: String) -> Value {
+    state.client.create_topic(&title, &logo, &description).await
+}
+
 async fn get_topic_detail(state, tag: String) -> Value {
     state.client.get_topic_detail(&tag).await
 }

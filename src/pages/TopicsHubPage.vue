@@ -1,5 +1,6 @@
 <template>
   <div v-pull-refresh="{ refresh: refreshMobilePage, disabled: loading }" class="topics-page" ref="pageRootRef">
+    <CreateTopicDialog v-if="createTopicOpen" @close="createTopicOpen = false" />
     <!-- FLIP 跨平台平滑过渡 Ghost 元素 -->
     <div
       v-if="ghostData"
@@ -30,6 +31,7 @@
             {{ cat.title }}
           </button>
         </div>
+        <AppButton v-if="!authStore.isWebDemo" variant="soft" size="sm" class="create-topic-action" @click="openCreateTopic"><i class="fas fa-plus" aria-hidden="true"></i> 创建话题</AppButton>
       </div>
 
       <div class="topics-scroll-container custom-scrollbar" data-resource-scroll-root @scroll.passive="handleScroll">
@@ -293,6 +295,9 @@ import { useRoute, useRouter } from 'vue-router';
 import { CoolapkTauriAPI } from '../api/coolapk';
 import { useSettingsStore } from '../stores/settings';
 import { useAppStore } from '../stores/app';
+import { useAuthStore } from '../stores/auth';
+import CreateTopicDialog from '../components/topic/CreateTopicDialog.vue';
+import AppButton from '../components/common/AppButton.vue';
 import { useTopicHubStore, type CategoryItem } from '../stores/topicHub';
 import { navigateBack } from '../utils/navigation';
 import TopicCard from '../components/topic/TopicCard.vue';
@@ -303,6 +308,13 @@ import EmptyState from '../components/common/EmptyState.vue';
 
 const route = useRoute();
 const router = useRouter();
+const authStore = useAuthStore();
+const createTopicOpen = ref(false);
+
+function openCreateTopic() {
+  if (!authStore.isLoggedIn) { authStore.openLoginModal(); return; }
+  createTopicOpen.value = true;
+}
 const settingsStore = useSettingsStore();
 const appStore = useAppStore();
 const topicHubStore = useTopicHubStore();
@@ -1052,7 +1064,11 @@ async function refreshMobilePage() { await fetchTopicData(activeCategoryUrl.valu
   background-color: var(--surface);
 }
 
+.create-topic-action { margin: 0 12px; flex: 0 0 auto; min-height: 36px; }
+.topics-toolbar-bar { flex-direction: row; align-items: center; }
 .topics-tabs-wrapper {
+  flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
   flex-wrap: nowrap;
@@ -1425,7 +1441,9 @@ async function refreshMobilePage() { await fetchTopicData(activeCategoryUrl.valu
 @media (max-width: 767px) {
   /* 官方话题目录：左侧分类独立滚动，右侧固定三列，不能沿用桌面卡片的最小宽度。 */
   .grid-mode-layout { display: grid; grid-template-columns: clamp(72px, 22.5%, 96px) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
-  .topics-toolbar-bar { min-height: 0; overflow: hidden; border: 0; }
+  .topics-toolbar-bar { flex-direction: column; align-items: stretch; min-height: 0; overflow: hidden; border: 0; }
+  .create-topic-action { order: -1; min-height: 44px; margin: 0; padding: 0 3px; border-radius: 0; font-size: 13px; }
+  .create-topic-action i { display: none; }
   .topics-scroll-container { padding: 8px 8px calc(16px + env(safe-area-inset-bottom, 0px)); background: var(--background-secondary); border-radius: 16px 0 0 0; }
   .topics-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px 8px; padding: 12px 8px; border-radius: 12px; background: var(--surface); }
   .topics-tabs-wrapper { flex-direction: column; align-items: stretch; min-height: 0; overflow-x: hidden; overflow-y: auto; padding: 0; scrollbar-width: none; }

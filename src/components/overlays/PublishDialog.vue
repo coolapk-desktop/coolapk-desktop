@@ -267,7 +267,7 @@ import PublishExtras from './PublishExtras.vue';
 import type { PublishMode, PublishTarget, PublishOptions, PublishVote } from '../../types/publish';
 import PublishProductOptions from './PublishProductOptions.vue';
 import { validateProductPublish } from '../../utils/publishProduct';
-import { preparePublishImage, originalLiveCompanions, movePublishImage, type PublishImage } from '../../utils/publishMedia';
+import { preparePublishImage, resolveUploadedUrl, originalLiveCompanions, movePublishImage, type PublishImage } from '../../utils/publishMedia';
 import PublishMentionPicker, { type MentionUser } from './PublishMentionPicker.vue';
 import PublishTopicRecommendations from './PublishTopicRecommendations.vue';
 import type { PublishTopic } from '../../utils/publishTopics';
@@ -1151,19 +1151,6 @@ function finishImageDrag() {
   document.removeEventListener('pointercancel', endImageDrag);
   window.removeEventListener('blur', finishImageDrag);
 }
-function resolveUploadedUrl(data: any): string {
-  let url = '';
-  if (typeof data === 'string') {
-    url = data;
-  } else if (data && typeof data === 'object') {
-    url = data.url || data.pic || data.path || data.filename || '';
-  }
-  if (!url) throw new Error('上传图片失败：服务端未返回图片地址');
-  if (url.startsWith('//')) url = `https:${url}`;
-  else if (url.startsWith('/')) url = `https://image.coolapk.com${url}`;
-  return url;
-}
-
 async function uploadArticleImage(image: PublishImage): Promise<string> {
   if (image.url) return image.url;
   if (!image.file) throw new Error('图文中有图片尚未准备好，请重新选择');

@@ -54,3 +54,16 @@ export function movePublishImage(images: PublishImage[], from: number, to: numbe
   result.splice(to, 0, result.splice(from, 1)[0]);
   return result;
 }
+
+export function resolveUploadedUrl(data: any): string {
+  let url = '';
+  if (typeof data === 'string') {
+    url = data;
+  } else if (data && typeof data === 'object') {
+    url = data.url || data.pic || data.path || data.filename || '';
+  }
+  if (!url) throw new Error('上传图片失败：服务端未返回图片地址');
+  if (url.startsWith('//')) url = `https:${url}`;
+  else if (url.startsWith('/')) url = `https://image.coolapk.com${url}`;
+  return url;
+}

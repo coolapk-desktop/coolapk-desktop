@@ -6801,6 +6801,25 @@ impl CoolapkClient {
         )
     }
 
+    /// 提交正式话题的名称、已上传的头像和简介。
+    pub async fn create_topic(&self, title: &str, logo: &str, description: &str) -> Result<Value, String> {
+        let title = title.trim();
+        let logo = logo.trim();
+        if title.is_empty() || logo.is_empty() {
+            return Err("话题名称和头像不能为空".to_string());
+        }
+        let url = reqwest::Url::parse(logo).map_err(|_| "话题头像地址无效")?;
+        if !["http", "https"].contains(&url.scheme()) || url.host_str().is_none() {
+            return Err("话题头像地址无效".to_string());
+        }
+        let form = [("title", title.to_string()), ("logo", logo.to_string()), ("description", description.trim().to_string())];
+        let response = wrap_api_data(self.api_post("/v6/topic/createTopic", &[], &form).await?)?;
+        if !response.get("data").and_then(Value::as_str).is_some_and(|value| !value.trim().is_empty()) {
+            return Err("酷安未确认话题提交结果，请稍后查看".to_string());
+        }
+        Ok(response)
+    }
+
     pub async fn get_topic_detail(&self, tag: &str) -> Result<Value, String> {
         wrap_api_data(
             self.api_get("/v6/topic/newTagDetail", &[("tag", tag.to_string())])
@@ -7546,7 +7565,7 @@ impl CoolapkClient {
         let (file_list, video_name) = build_publish_upload_files(image_bytes, file_name, live_video, hdr);
 
         // 发动态/评论配图用 image/feed，私信图片用 message/message
-        let upload_bucket = if matches!(dir, "feed" | "feed_report" | "feed_emoji_picture") { "image" } else { dir }.to_string();
+        let upload_bucket = if matches!(dir, "feed" | "feed_report" | "feed_emoji_picture" | "feed_tag") { "image" } else { dir }.to_string();
         let feed_type = if dir == "feed" { "feed" } else { "" }.to_string();
 
         let prepare_params = [

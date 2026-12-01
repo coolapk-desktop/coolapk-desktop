@@ -787,6 +787,10 @@ export class CoolapkTauriAPI {
     });
   }
 
+  static async createTopic(title: string, logo: string, description: string) {
+    return await invokeNative('create_topic', { title, logo, description }, { retry: false });
+  }
+
   static async getTopicDetail(tag: string) {
     return await invokeNative('get_topic_detail', { tag });
   }
