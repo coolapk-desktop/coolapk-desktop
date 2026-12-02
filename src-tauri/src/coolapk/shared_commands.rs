@@ -1748,6 +1748,10 @@ async fn get_editor_choice_feeds(state,
     state.client.get_editor_choice_feeds(page).await
 }
 
+async fn get_node_followers(state, kind: String, target: String, page: u32, first_item: String, last_item: String) -> Value {
+    state.client.get_node_followers(&kind, &target, page, &first_item, &last_item).await
+}
+
 async fn get_apk_discoverers(state,
     package_name: String,
     page: u32,

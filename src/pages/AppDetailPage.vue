@@ -137,6 +137,7 @@
             >
               二维码
             </AppButton>
+            <AppButton v-if="followersApkId" variant="secondary" size="sm" icon="fas fa-users" class="action-half-btn" @click="followersOpen = true">关注者</AppButton>
           </div>
         </div>
       </div>
@@ -148,6 +149,7 @@
           <p class="qr-hint">使用手机扫码即可下载安装该应用</p>
         </div>
       </AppDialog>
+      <NodeFollowersDialog v-if="followersOpen && followersApkId" kind="apk" :target="followersApkId" @close="followersOpen = false" />
 
       <!-- Tab 导航 -->
       <div class="detail-tabs">
@@ -517,6 +519,7 @@ import { useDownloadStore, type EnqueueResult } from '../stores/downloads';
 import AppButton from '../components/common/AppButton.vue';
 import AppImage from '../components/common/AppImage.vue';
 import AppDialog from '../components/common/AppDialog.vue';
+import NodeFollowersDialog from '../components/user/NodeFollowersDialog.vue';
 import FeedCard from '../components/feed/FeedCard.vue';
 import FeedCommentSection from '../components/feed/FeedCommentSection.vue';
 import LoadingState from '../components/common/LoadingState.vue';
@@ -541,6 +544,9 @@ const packageName = ref((route.params.packageName as string) || '');
 
 const loading = ref(false);
 const appInfo = ref<any>(null);
+const followersOpen = ref(false);
+const followersApkId = computed(() => String(appInfo.value?.apkId || appInfo.value?.apkid || appInfo.value?.aid || appInfo.value?.id || '').match(/^[1-9]\d*$/)?.[0] || '');
+watch(packageName, () => { followersOpen.value = false; });
 const isFollowed = ref(false);
 const followLoading = ref(false);
 const followAccount = computed(() => authStore.isLoggedIn ? String(authStore.user?.uid ?? '') : null);
@@ -1383,7 +1389,7 @@ function goAlbum(item: any) {
 }
 
 onMounted(() => {
-  void downloadStore.initialize();
+  if (!isWebBuild) void downloadStore.initialize();
   void fetchAppDetail();
 });
 

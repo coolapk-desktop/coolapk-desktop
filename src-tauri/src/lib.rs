@@ -1648,6 +1648,7 @@ pub fn run() {
             add_album_apk,
             delete_album_apk,
             get_apk_discoverers,
+            coolapk::commands::get_node_followers,
             get_apk_gift_list,
             get_apk_recommend_list,
             get_apk_related_apps,

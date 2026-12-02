@@ -31,7 +31,7 @@
             <span class="dot">·</span>
             <span>{{ formatNumber(commentCount) }}讨论</span>
             <span class="dot">·</span>
-            <span>{{ formatNumber(followerCount) }}关注</span>
+            <button type="button" class="topic-followers-button" aria-label="查看话题关注者" @click="followersOpen = true">{{ formatNumber(followerCount) }}关注</button>
           </div>
         </div>
 
@@ -56,6 +56,7 @@
       </div>
     </div>
     <TopicRatingSummary v-if="ratingAvailable" :detail="topicDetail" @detail="openRatings" />
+    <NodeFollowersDialog v-if="followersOpen" kind="topic" :target="tag" @close="followersOpen = false" />
     </div>
 
     <!-- 保留「正在加载话题概况...」大白框转圈 -->
@@ -161,6 +162,7 @@ import type { TopicPublishContext } from '../types/publish';
 import FeedCard from '../components/feed/FeedCard.vue';
 import DiscoveryEntityCard from '../components/discovery/DiscoveryEntityCard.vue';
 import AppImage from '../components/common/AppImage.vue';
+import NodeFollowersDialog from '../components/user/NodeFollowersDialog.vue';
 import LoadingState from '../components/common/LoadingState.vue';
 import EmptyState from '../components/common/EmptyState.vue';
 import EntityFilterBar from '../components/common/EntityFilterBar.vue';
@@ -232,6 +234,8 @@ function decodeTopicTag(raw: string): string {
 
 // 固定当前缓存页面的话题参数，返回时恢复原页面实例。
 const tag = ref(props.tagParam || decodeTopicTag((route?.params?.tag as string) || ''));
+const followersOpen = ref(false);
+watch(tag, () => { followersOpen.value = false; });
 
 const currentActiveFeedId = computed(() => props.activeFeedId);
 
@@ -1008,6 +1012,9 @@ async function refreshMobilePage() { page.value = 1; noMore.value = false; await
   align-items: center;
   gap: 6px;
 }
+.topic-followers-button { color: inherit; font: inherit; padding: 4px; margin-inline-start: -4px; cursor: pointer; }
+.topic-followers-button:hover { text-decoration: underline; text-underline-offset: 2px; }
+.topic-followers-button:focus-visible { outline: 2px solid currentColor; border-radius: 4px; }
 
 .dot {
   opacity: 0.5;
