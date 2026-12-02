@@ -1216,6 +1216,10 @@ async fn get_emoji_pictures(state) -> Value {
     state.client.get_emoji_pictures().await
 }
 
+async fn get_emoji_picture_groups(state) -> Value { state.client.get_emoji_picture_groups().await }
+
+async fn get_emoji_picture_group_items(state, group: u32) -> Value { state.client.get_emoji_picture_group_items(group).await }
+
 async fn add_emoji_picture(state, url: String) -> Value {
     state.client.add_emoji_picture(&url).await
 }

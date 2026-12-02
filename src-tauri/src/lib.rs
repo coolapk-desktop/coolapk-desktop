@@ -1534,6 +1534,8 @@ pub fn run() {
             get_apk_comments,
             get_notification_count,
             get_emoji_pictures,
+            coolapk::commands::get_emoji_picture_groups,
+            coolapk::commands::get_emoji_picture_group_items,
             coolapk::commands::add_emoji_picture,
             coolapk::commands::edit_emoji_pictures,
             clear_notification_count,

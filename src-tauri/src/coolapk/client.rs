@@ -7252,6 +7252,16 @@ impl CoolapkClient {
     }
 
     /// 官方个人收藏表情列表（APK 使用 group=default）。
+    /// 官方在线表情包与私人收藏分别来自不同列表。
+    pub async fn get_emoji_picture_groups(&self) -> Result<Value, String> {
+        wrap_api_data(self.api_get("/v6/emojiPicture/groupList", &[]).await?)
+    }
+
+    pub async fn get_emoji_picture_group_items(&self, group: u32) -> Result<Value, String> {
+        if group == 0 { return Err("表情包分组无效".into()); }
+        wrap_api_data(self.api_get("/v6/emojiPicture/groupEmojiList", &[("group", group.to_string())]).await?)
+    }
+
     pub async fn get_emoji_pictures(&self) -> Result<Value, String> {
         wrap_api_data(self.api_get("/v6/emojiPicture/list", &[("group", "default".to_string())]).await?)
     }

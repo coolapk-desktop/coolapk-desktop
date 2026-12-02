@@ -6,7 +6,7 @@ import EmojiPanel from '../EmojiPanel.vue';
 import { CoolapkTauriAPI } from '../../../api/coolapk';
 import { clearResourceMemoryCache, loadImageResource } from '../../../utils/resourceCache';
 vi.mock('../../../utils/toast', () => ({ showToast: vi.fn() }));
-vi.mock('../../../api/coolapk', () => ({ CoolapkTauriAPI: { getEmojiPictures: vi.fn(), getImageDataUrl: vi.fn(), uploadImage: vi.fn(), addEmojiPicture: vi.fn(), editEmojiPictures: vi.fn() } }));
+vi.mock('../../../api/coolapk', () => ({ CoolapkTauriAPI: { getEmojiPictures: vi.fn(), getEmojiPictureGroups: vi.fn(), getEmojiPictureGroupItems: vi.fn(), getImageDataUrl: vi.fn(), uploadImage: vi.fn(), addEmojiPicture: vi.fn(), editEmojiPictures: vi.fn() } }));
 beforeEach(() => { setActivePinia(createPinia()); vi.clearAllMocks(); clearResourceMemoryCache(); });
 function login(uid = '123') {
   const auth = useAuthStore(); auth.isLoggedIn = true; auth.user = { uid, username: '测试', userAvatar: '' }; return auth;
@@ -14,13 +14,29 @@ function login(uid = '123') {
 describe('categorized emoji panel', () => {
   it('exposes official groups and inserts unicode without bracket codes', async () => {
     const wrapper = mount(EmojiPanel);
-    expect(wrapper.findAll('[role="tab"]')).toHaveLength(6);
+    expect(wrapper.findAll('[role="tab"]').map(tab => tab.attributes('aria-label'))).toEqual(['最近使用', '收藏', '酷安表情', '系统 Emoji', '酷币', '牛牛', '在线表情包']);
     await wrapper.get('[aria-label="系统 Emoji"]').trigger('click');
     await wrapper.get('.emoji-item-btn').trigger('click');
     expect(wrapper.emitted('select')?.[0]).toEqual(['😀']);
     await wrapper.get('[aria-label="收藏"]').trigger('click');
     expect(wrapper.text()).toContain('登录后查看');
     expect(CoolapkTauriAPI.getEmojiPictures).not.toHaveBeenCalled();
+    wrapper.unmount();
+  });
+  it('在线表情按分组读取，动图使用原图且忽略站外资源', async () => {
+    login();
+    vi.mocked(CoolapkTauriAPI.getEmojiPictureGroups).mockResolvedValue({ code: 200, data: [{ id: 7, title: '日常' }, { id: 8, title: '动图' }] });
+    vi.mocked(CoolapkTauriAPI.getEmojiPictureGroupItems).mockResolvedValueOnce({ code: 200, data: [] }).mockResolvedValueOnce({ code: 200, data: [
+      { id: 'x', title: '站外表情', url: 'https://example.com/wave.gif' },
+      { id: 'y', title: '打招呼', url: 'https://image.coolapk.com/wave.png', is_gif: 1, gif_url: 'https://image.coolapk.com/wave.gif' },
+    ] });
+    const wrapper = mount(EmojiPanel);
+    await wrapper.get('[aria-label="在线表情包"]').trigger('click'); await flushPromises();
+    await wrapper.findAll('.online-emoji-groups button')[1].trigger('click'); await flushPromises();
+    expect(CoolapkTauriAPI.getEmojiPictureGroupItems).toHaveBeenLastCalledWith(8);
+    expect(wrapper.findAll('.online-emoji-picture')).toHaveLength(1);
+    await wrapper.get('.online-emoji-picture').trigger('click');
+    expect(wrapper.emitted('picture')?.[0]).toEqual([{ id: 'online-y', url: 'https://image.coolapk.com/wave.gif' }]);
     wrapper.unmount();
   });
   it('selects the existing favorite URL instead of downloading a file to upload again', async () => {

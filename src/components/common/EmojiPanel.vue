@@ -7,6 +7,7 @@
           <circle cx="12" cy="12" r="9.5" />
           <path d="M17 8.5 13.5 14c-1.3 2-2.5 2.5-4 2-1.4-.5-2.2-1.6-2.2-3s.8-2.5 2.2-3c1.5-.5 2.7 0 4 1.5l3.5 4" />
         </svg>
+        <i v-else-if="tab.id === 'online'" class="fas fa-globe" aria-hidden="true"></i>
         <i v-else :class="['fa-regular', tab.icon]" aria-hidden="true"></i>
       </button>
     </div>
@@ -27,6 +28,19 @@
           </div>
         </div>
         <p v-if="account && !loading && !error && !favorites.length" class="emoji-state">你还没有添加表情，点击＋添加</p>
+      </template>
+      <template v-else-if="active === 'online'">
+        <div v-if="onlineGroups.length" class="online-emoji-groups" aria-label="在线表情包分组">
+          <button v-for="group in onlineGroups" :key="group.id" type="button" :aria-pressed="activeGroup === group.id" @click="loadOnlineGroup(group.id)">{{ group.title }}</button>
+        </div>
+        <p v-if="onlineLoading" class="emoji-state" role="status">正在加载在线表情…</p>
+        <div v-else-if="onlineError" class="emoji-state" role="alert">{{ onlineError }} <button type="button" @click="retryOnline">重试</button></div>
+        <p v-else-if="!onlinePictures.length" class="emoji-state">暂无在线表情</p>
+        <div v-else class="emoji-grid emoji-favorite-grid">
+          <button v-for="picture in onlinePictures" :key="picture.id" type="button" class="emoji-item-btn online-emoji-picture" :title="picture.title" :aria-label="picture.title" :disabled="disabled || !account" @mousedown.prevent @click="selectPicture({ id: 'online-' + picture.id, url: picture.url })">
+            <AppImage :src="picture.preview" :alt="picture.title" fit="contain" />
+          </button>
+        </div>
       </template>
       <template v-else>
         <div class="emoji-grid" :class="{ 'emoji-grid-recent': active === 'recent' }">
@@ -54,7 +68,8 @@ import { showToast } from '../../utils/toast';
 import { useAuthStore } from '../../stores/auth';
 import { useRecentEmojis } from '../../utils/recentEmojis';
 import { getEmojiUrl } from '../../utils/coolapkEmoji';
-import { EMOJI_GROUPS, normalizeEmojiPictures, type EmojiPicture } from '../../utils/emojiPanel';
+import { EMOJI_GROUPS, normalizeEmojiPictures, normalizeOnlineEmojiGroups, normalizeOnlineEmojiPictures, type EmojiPicture, type OnlineEmojiGroup, type OnlineEmojiPicture } from '../../utils/emojiPanel';
+import { getErrorMessage } from '../../utils/errors';
 const props = withDefaults(defineProps<{ disabled?: boolean; selectedUrls?: string[]; initialTab?: string }>(), { disabled: false, selectedUrls: () => [], initialTab: 'coolapk' });
 const emit = defineEmits<{ select: [name: string]; picture: [picture: EmojiPicture] }>();
 const auth = useAuthStore();
@@ -62,7 +77,7 @@ const account = computed(() => auth.isLoggedIn ? String(auth.user?.uid || '') : 
 const { recentEmojis } = useRecentEmojis();
 // 评论输入每次打开时进入最近使用，其他调用方保留原分类。
 const active = ref(props.initialTab);
-const tabs = [{ id: 'recent', title: '最近使用', icon: 'fa-clock' }, { id: 'favorites', title: '收藏', icon: 'fa-heart' }, ...EMOJI_GROUPS];
+const tabs = [{ id: 'recent', title: '最近使用', icon: 'fa-clock' }, { id: 'favorites', title: '收藏', icon: 'fa-heart' }, ...EMOJI_GROUPS, { id: 'online', title: '在线表情包', icon: 'fa-globe' }];
 const activeTitle = computed(() => tabs.find(tab => tab.id === active.value)?.title || '酷安表情');
 const items = computed(() => active.value === 'recent'
   ? recentEmojis.value.map(name => ({ name, url: getEmojiUrl(name) }))
@@ -77,6 +92,52 @@ const panelRoot = ref<HTMLElement | null>(null), draggedId = ref('');
 let dragStart: { id: string; pointerId: number; x: number; y: number } | null = null;
 let suppressClick = false;
 let revision = 0, disposed = false;
+const onlineGroups = ref<OnlineEmojiGroup[]>([]);
+const onlinePictures = ref<OnlineEmojiPicture[]>([]);
+const activeGroup = ref<number | null>(null);
+const onlineLoading = ref(false);
+const onlineError = ref('');
+const groupCache = new Map<number, OnlineEmojiPicture[]>();
+let onlineRevision = 0;
+
+async function loadOnlineGroups() {
+  const request = ++onlineRevision;
+  onlineLoading.value = true; onlineError.value = '';
+  try {
+    const result = await CoolapkTauriAPI.getEmojiPictureGroups();
+    if (request !== onlineRevision) return;
+    if (result?.code !== 200) throw new Error(result?.message || '读取表情包失败');
+    onlineGroups.value = normalizeOnlineEmojiGroups(result.data);
+    if (onlineGroups.value.length) void loadOnlineGroup(onlineGroups.value[0].id);
+  } catch (failure) {
+    if (request === onlineRevision) onlineError.value = getErrorMessage(failure, '读取表情包失败');
+  } finally { if (request === onlineRevision) onlineLoading.value = false; }
+}
+
+async function loadOnlineGroup(id: number) {
+  const request = ++onlineRevision;
+  activeGroup.value = id;
+  const cached = groupCache.get(id);
+  onlinePictures.value = cached || [];
+  onlineLoading.value = !cached;
+  onlineError.value = '';
+  if (cached) return;
+  try {
+    const result = await CoolapkTauriAPI.getEmojiPictureGroupItems(id);
+    if (request !== onlineRevision) return;
+    if (result?.code !== 200) throw new Error(result?.message || '读取在线表情失败');
+    const pictures = normalizeOnlineEmojiPictures(result.data);
+    groupCache.set(id, pictures);
+    onlinePictures.value = pictures;
+  } catch (failure) {
+    if (request === onlineRevision) onlineError.value = getErrorMessage(failure, '读取在线表情失败');
+  } finally { if (request === onlineRevision) onlineLoading.value = false; }
+}
+
+function retryOnline() {
+  if (activeGroup.value) void loadOnlineGroup(activeGroup.value);
+  else void loadOnlineGroups();
+}
 async function loadFavorites() {
   const uid = account.value, request = ++revision;
   if (!uid) return;
@@ -227,12 +288,15 @@ watch(active, tab => {
   endDrag(); suppressClick = false;
   managerOpen.value = editing.value = orderChanged.value = false; selectedIds.value = []; selectionError.value = '';
   if (tab === 'favorites' && account.value) void loadFavorites();
+  if (tab === 'online' && !onlineLoading.value && !onlineGroups.value.length && !onlineError.value) void loadOnlineGroups();
 });
 onMounted(() => {
+  if (active.value === 'online') void loadOnlineGroups();
   window.addEventListener('focus', autoRefresh); document.addEventListener('visibilitychange', autoRefresh);
   window.addEventListener('pointermove', handleDragMove, { passive: false }); window.addEventListener('pointerup', endDrag); window.addEventListener('pointercancel', endDrag);
 });
 onUnmounted(() => {
+  ++onlineRevision;
   disposed = true; revision++; endDrag();
   window.removeEventListener('focus', autoRefresh); document.removeEventListener('visibilitychange', autoRefresh);
   window.removeEventListener('pointermove', handleDragMove); window.removeEventListener('pointerup', endDrag); window.removeEventListener('pointercancel', endDrag);
@@ -259,6 +323,9 @@ onUnmounted(() => {
 .emoji-selection-status { flex-shrink: 0; margin: 0; padding: 8px; color: var(--text-secondary); font-size: 12px; overflow-wrap: anywhere; max-height: 72px; overflow-y: auto; }
 .emoji-state { color: var(--text-secondary); font-size: 13px; padding: 8px; }
 .emoji-manager-heading { display: flex; align-items: center; gap: 8px; }
+.online-emoji-groups { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 8px; }
+.online-emoji-groups button { min-height: 36px; padding: 0 10px; border-radius: var(--radius-control); color: var(--text-secondary); cursor: pointer; }
+.online-emoji-groups button[aria-pressed="true"] { background: var(--brand-soft); color: var(--text-primary); font-weight: 600; }
 .emoji-manager-heading > button:last-child { margin-left: auto; }
 .emoji-manager-heading button, .emoji-manager-actions button { border: 0; background: transparent; color: var(--brand-primary); cursor: pointer; padding: 4px; }
 .emoji-add-button { height: 72px; border: 2px dashed var(--border); border-radius: 8px; background: transparent; color: var(--text-tertiary); font-size: 36px; cursor: pointer; }

@@ -877,6 +877,14 @@ export class CoolapkTauriAPI {
     return await invokeNative('get_emoji_pictures', {}, { retry: true });
   }
 
+  static async getEmojiPictureGroups() {
+    return await invokeNative('get_emoji_picture_groups');
+  }
+
+  static async getEmojiPictureGroupItems(group: number) {
+    return await invokeNative('get_emoji_picture_group_items', { group });
+  }
+
   static async addEmojiPicture(url: string) {
     return await invokeNative('add_emoji_picture', { url }, { retry: false });
   }
