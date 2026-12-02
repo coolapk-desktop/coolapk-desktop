@@ -5651,6 +5651,22 @@ impl CoolapkClient {
             "/v6/account/avatarCoverList", &[], None, None, Some(account_uid)).await?)
     }
 
+    pub async fn get_username_change_status(&self, account_uid: &str) -> Result<Value, String> {
+        wrap_api_data(self.request_api_from_with_validation("https://api.coolapk.com", Method::GET,
+            "/v6/account/checkChangeUsernameStatus", &[], None, None, Some(account_uid)).await?)
+    }
+
+    pub async fn change_username(&self, username: &str, account_uid: &str) -> Result<Value, String> {
+        let username = username.trim();
+        if !(6..=19).contains(&username.encode_utf16().count()) || username.as_bytes().first().is_some_and(u8::is_ascii_digit)
+            || username.chars().any(|ch| ch.is_whitespace() || ch.is_control()) {
+            return Err("用户名须为 6 至 19 个字符，且不能以数字开头或包含空白".into());
+        }
+        let form = [("username", username.to_string())];
+        wrap_api_data(self.request_api_from_with_validation("https://api.coolapk.com", Method::POST,
+            "/v6/account/changeUsername", &[], Some(&form), None, Some(account_uid)).await?)
+    }
+
     /// 保存选中的图库背景或刚上传的自定义图片。
     pub async fn update_user_cover(&self, url: &str, account_uid: Option<&str>) -> Result<Value, String> {
         let trimmed = url.trim();

@@ -1518,6 +1518,8 @@ pub fn run() {
             change_avatar,
             update_user_cover,
             coolapk::commands::get_user_cover_library,
+            coolapk::commands::get_username_change_status,
+            coolapk::commands::change_username,
             get_user_follow_nodes,
             get_user_forum_follow_list,
             get_user_feeds,

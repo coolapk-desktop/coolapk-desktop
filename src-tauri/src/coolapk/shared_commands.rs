@@ -1063,6 +1063,10 @@ async fn update_user_profile(state,
 
 async fn get_user_cover_library(state, account_uid: String) -> Value { state.client.get_user_cover_library(&account_uid).await }
 
+async fn get_username_change_status(state, account_uid: String) -> Value { state.client.get_username_change_status(&account_uid).await }
+
+async fn change_username(state, username: String, account_uid: String) -> Value { state.client.change_username(&username, &account_uid).await }
+
 async fn update_user_cover(state, url: String, account_uid: Option<String>) -> Value {
     state.client.update_user_cover(&url, account_uid.as_deref()).await
 }

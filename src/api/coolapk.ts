@@ -769,6 +769,14 @@ export class CoolapkTauriAPI {
     return await invokeNative('get_user_cover_library', { accountUid });
   }
 
+  static async getUsernameChangeStatus(accountUid: string) {
+    return await invokeNative('get_username_change_status', { accountUid });
+  }
+
+  static async changeUsername(username: string, accountUid: string) {
+    return await invokeNative('change_username', { username, accountUid }, { retry: false });
+  }
+
   static async updateUserCover(url: string, accountUid?: string) {
     return await invokeNative('update_user_cover', accountUid ? { url, accountUid } : { url }, { retry: false });
   }

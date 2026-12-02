@@ -66,11 +66,10 @@
           <div class="profile-row">
             <div class="row-info">
               <span class="row-label">用户名</span>
-              <span class="row-sub">用户名修改由酷安账号中心处理</span>
             </div>
             <div class="row-value-action">
               <span class="row-value">{{ profile.username || '未设置' }}</span>
-              <AppButton variant="secondary" size="sm" @click="openUsernameChange">去修改</AppButton>
+              <AppButton variant="secondary" size="sm" :disabled="!!savingField" @click="openUsernameChange">修改</AppButton>
             </div>
           </div>
 
@@ -146,6 +145,23 @@
       <template #footer>
         <AppButton variant="secondary" :disabled="savingField === 'cover'" @click="selectCover">上传图片</AppButton>
         <AppButton :disabled="!selectedCoverUrl || selectedCoverUrl === profile.cover" :loading="savingField === 'cover'" @click="saveCoverFromLibrary">使用此背景</AppButton>
+      </template>
+    </AppDialog>
+
+    <AppDialog :is-open="usernameDialogOpen" title="修改用户名" :width="440" :close-on-backdrop="savingField !== 'username'" @close="closeUsernameDialog">
+      <p v-if="usernameChecking" class="profile-loading" role="status">正在查询改名资格…</p>
+      <div v-else-if="usernameCheckError" class="dialog-form" role="alert">
+        <span>{{ usernameCheckError }}</span><AppButton variant="secondary" size="sm" @click="checkUsernameStatus">重新查询</AppButton>
+      </div>
+      <form v-else-if="usernameRemaining > 0" class="dialog-form" @submit.prevent="saveUsername">
+        <label class="dialog-field">新用户名<input v-model.trim="usernameDraft" class="signature-input" autocomplete="off" maxlength="19" :disabled="savingField === 'username'" /></label>
+        <span class="username-detail">剩余 {{ usernameRemaining }} 次。请使用 6 至 19 个字符，开头不能是数字，且不能包含空白。</span>
+      </form>
+      <p v-else class="username-detail">{{ usernameUsedMessage }}</p>
+      <p v-if="usernameSaveError" class="username-error" role="alert">{{ usernameSaveError }}</p>
+      <template #footer>
+        <AppButton variant="ghost" :disabled="savingField === 'username'" @click="openUsernameAccountCenter">打开账号中心</AppButton>
+        <AppButton :disabled="!canSaveUsername" :loading="savingField === 'username'" @click="saveUsername">修改用户名</AppButton>
       </template>
     </AppDialog>
 
@@ -230,8 +246,27 @@ const coverGroups = computed(() => [
 ].filter(group => group.items.length));
 const loadingProfile = ref(false);
 let profileLoadRevision = 0;
+const usernameDialogOpen = ref(false);
+const usernameDraft = ref('');
+const usernameChecking = ref(false);
+const usernameCheckError = ref('');
+const usernameSaveError = ref('');
+const usernameRemaining = ref(0);
+const usernameLastChanged = ref(0);
+let usernameRevision = 0;
 const savingField = ref('');
 const profile = ref<EditableProfile>(createEmptyProfile());
+const canSaveUsername = computed(() => {
+  const name = usernameDraft.value;
+  return usernameRemaining.value > 0 && !usernameChecking.value && !usernameCheckError.value && !savingField.value
+    && name !== profile.value.username && name.length >= 6 && name.length <= 19 && !/^\d/.test(name) && !/[\s\x00-\x1f\x7f]/.test(name);
+});
+const usernameUsedMessage = computed(() => {
+  const lastChanged = usernameLastChanged.value;
+  if (!lastChanged) return '此酷安账号暂无可用改名次数。';
+  const date = new Date(lastChanged * 1000);
+  return Number.isNaN(date.getTime()) ? '改名次数已用完。' : `你已于 ${date.toLocaleDateString('zh-CN')} 修改过用户名，次数已用完。`;
+});
 const committedGender = ref('-1');
 const committedBirthday = ref('');
 const locationDialogOpen = ref(false);
@@ -476,7 +511,7 @@ async function saveCoverFromLibrary() {
   finally { savingField.value = ''; }
 }
 
-onBeforeUnmount(() => { ++coverLibraryRevision; ++profileLoadRevision; });
+onBeforeUnmount(() => { ++coverLibraryRevision; ++profileLoadRevision; ++usernameRevision; });
 
 function validateImage(file: File): boolean {
   if (file.type && !file.type.startsWith('image/')) {
@@ -531,7 +566,60 @@ async function handleCoverSelected(event: Event) {
   }
 }
 
-async function openUsernameChange() {
+function openUsernameChange() {
+  usernameDraft.value = '';
+  usernameSaveError.value = '';
+  usernameDialogOpen.value = true;
+  void checkUsernameStatus();
+}
+
+function closeUsernameDialog() {
+  if (savingField.value === 'username') return;
+  ++usernameRevision;
+  usernameDialogOpen.value = false;
+}
+
+async function checkUsernameStatus() {
+  const uid = String(authStore.user?.uid || '');
+  if (!uid) return;
+  const request = ++usernameRevision;
+  usernameChecking.value = true;
+  usernameCheckError.value = '';
+  usernameRemaining.value = usernameLastChanged.value = 0;
+  try {
+    const result = await CoolapkTauriAPI.getUsernameChangeStatus(uid);
+    if (request !== usernameRevision) return;
+    const status = typeof result?.data === 'string' ? /^(-?\d+):(-?\d+)$/.exec(result.data.trim()) : null;
+    if (result?.code !== 200 || !status) throw new Error(result?.message || '未获得酷安改名资格');
+    usernameRemaining.value = Math.max(0, Number(status[1]));
+    usernameLastChanged.value = Math.max(0, Number(status[2]));
+  } catch (failure) {
+    if (request === usernameRevision) usernameCheckError.value = getErrorMessage(failure, '查询改名资格失败');
+  } finally { if (request === usernameRevision) usernameChecking.value = false; }
+}
+
+async function saveUsername() {
+  const uid = String(authStore.user?.uid || '');
+  const request = usernameRevision;
+  const name = usernameDraft.value;
+  if (!uid || !canSaveUsername.value) return;
+  savingField.value = 'username';
+  usernameSaveError.value = '';
+  const current = () => request === usernameRevision && String(authStore.user?.uid || '') === uid;
+  try {
+    const confirmed = await requestConfirmation({ title: '确认修改用户名', message: `将用户名修改为「${name}」，此操作会消耗一次改名机会。`, confirmText: '确认修改' });
+    if (!confirmed || !current()) return;
+    await CoolapkTauriAPI.changeUsername(name, uid);
+    if (!current()) return;
+    profile.value.username = name;
+    await authStore.updateCurrentUserProfile({ username: name });
+    if (current()) { usernameDialogOpen.value = false; showToast('用户名已修改'); }
+  } catch (failure) {
+    if (current()) usernameSaveError.value = getErrorMessage(failure, '修改用户名失败');
+  } finally { savingField.value = ''; }
+}
+
+async function openUsernameAccountCenter() {
   try {
     await CoolapkTauriAPI.openUrl('https://account.coolapk.com/account/changeUsername', 'system');
   } catch (error) {
@@ -695,8 +783,9 @@ async function saveSignature() {
 }
 
 watch(() => authStore.isLoggedIn ? String(authStore.user?.uid || '') : '', (uid) => {
-  ++coverLibraryRevision; ++profileLoadRevision;
+  ++coverLibraryRevision; ++profileLoadRevision; ++usernameRevision;
   coverLibraryOpen.value = false;
+  usernameDialogOpen.value = false;
   profile.value = createEmptyProfile();
   loadingProfile.value = false;
   if (uid) void loadProfile();
@@ -723,6 +812,8 @@ watch(() => authStore.isLoggedIn ? String(authStore.user?.uid || '') : '', (uid)
 .cover-library-grid button :deep(.app-image-container) { height: 100%; }
 .cover-library-grid button i { position: absolute; inset: 6px 6px auto auto; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; color: white; background: var(--brand-primary); }
 .cover-library-status { font-size: 13px; color: var(--text-secondary); }
+.username-detail, .username-error { font-size: 13px; color: var(--text-secondary); }
+.username-error { color: var(--danger); overflow-wrap: anywhere; }
 
 .section-heading {
   display: flex;
