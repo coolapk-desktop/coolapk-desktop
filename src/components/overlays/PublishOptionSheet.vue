@@ -2,7 +2,7 @@
   <Teleport to="body">
     <div v-if="isOpen" class="publish-sheet-backdrop" :class="[`sheet-${presentation || 'page'}`, { 'sheet-actions': hideHeader }]" @click.self="close" @keydown.esc.stop.prevent="close">
       <section ref="sheet" class="publish-sheet" role="dialog" aria-modal="true" :aria-label="title" tabindex="-1" @keydown.tab="keepFocus">
-        <header v-if="!hideHeader" :class="{ 'has-search': !!$slots.search }"><button type="button" class="sheet-back" aria-label="返回发帖" @click="close"><PublishIcon name="back" /></button><h3 v-if="!$slots.search">{{ title }}</h3><slot name="search" /><slot name="header-actions" /></header>
+        <header v-if="!hideHeader" :class="{ 'has-search': !!$slots.search }"><button type="button" class="sheet-back" :aria-label="backLabel || '返回发帖'" @click="close"><PublishIcon name="back" /></button><h3 v-if="!$slots.search">{{ title }}</h3><slot name="search" /><slot name="header-actions" /></header>
         <div class="sheet-content custom-scrollbar"><slot /></div>
         <footer v-if="$slots.footer"><slot name="footer" /></footer>
       </section>
@@ -13,7 +13,7 @@
 import { watch, nextTick, ref } from 'vue';
 import { useAndroidBackButton } from '../../utils/androidBackButton';
 import PublishIcon from './PublishIcon.vue';
-const props = defineProps<{ isOpen: boolean; title: string; presentation?: 'page' | 'bottom'; hideHeader?: boolean }>();
+const props = defineProps<{ isOpen: boolean; title: string; presentation?: 'page' | 'bottom'; hideHeader?: boolean; backLabel?: string }>();
 const emit = defineEmits<{ close: [] }>();
 const previousFocus = ref<HTMLElement | null>(null);
 const sheet = ref<HTMLElement | null>(null);

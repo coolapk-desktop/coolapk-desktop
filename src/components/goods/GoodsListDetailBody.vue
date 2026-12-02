@@ -60,6 +60,9 @@
             <AppButton v-if="isOwner" size="sm" variant="soft" icon="fas fa-plus" @click="pickerOpen = true">
               添加好物
             </AppButton>
+            <AppButton v-if="kind === 'ranking'" size="sm" variant="secondary" icon="fas fa-user-plus" @click="openInvite">
+              邀请推荐
+            </AppButton>
           </div>
         </div>
       </div>
@@ -132,6 +135,7 @@
       <FeedActionBar :feed-id="feedId" official-detail :likenum="Number(feed.likenum || 0)" :replynum="replyNum" :favnum="Number(feed.favnum || 0)" :sharenum="Number(feed.forwardnum || 0)" :user-action="feed.userAction" :favorited="favorite" @write-comment="commentSection?.openComposer()" @open-comment="openComments" @toggle-fav="toggleFavorite" @forward="forwardOpen = true" />
     </div>
     <ForwardDialog v-if="feed && forwardOpen" v-model:show="forwardOpen" :feed="feed" @success="loadFeed" />
+    <PublishMentionPicker v-if="inviteTarget" :uid="inviteTarget.uid" inviting :submitting="invitePending" :submit-error="inviteError" @close="inviteTarget = null" @select="sendInvite" />
     <GoodsSearchPickerDialog
       :is-open="pickerOpen"
       @close="pickerOpen = false"
@@ -179,6 +183,7 @@ import EmptyState from '../common/EmptyState.vue';
 import FeedHeader from '../feed/FeedHeader.vue';
 import FeedActionBar from '../feed/FeedActionBar.vue';
 import ForwardDialog from '../overlays/ForwardDialog.vue';
+import PublishMentionPicker, { type MentionUser } from '../overlays/PublishMentionPicker.vue';
 import FeedCommentSection from '../feed/FeedCommentSection.vue';
 import GoodsListItemCard from './GoodsListItemCard.vue';
 import GoodsSearchPickerDialog from './GoodsSearchPickerDialog.vue';
@@ -238,6 +243,10 @@ let commentsLastItem = '';
 let commentsRequestVersion = 0;
 
 const pickerOpen = ref(false);
+const inviteTarget = ref<{ feedId: string; uid: string } | null>(null);
+const invitePending = ref(false);
+const inviteError = ref('');
+const accountUid = computed(() => authStore.isLoggedIn ? String(authStore.user?.uid || '') : '');
 const itemEditOpen = ref(false);
 const itemEditNote = ref('');
 const itemEditTarget = ref<any>(null);
@@ -368,10 +377,38 @@ const openVote = computed(() => {
   return value === true || value === 1 || value === '1';
 });
 
-const isOwner = computed(() => {
-  const currentUid = authStore.isLoggedIn ? String(authStore.user?.uid || '') : '';
-  return Boolean(currentUid) && String(feedUid.value) === currentUid;
-});
+const isOwner = computed(() => Boolean(accountUid.value) && String(feedUid.value) === accountUid.value);
+
+function openInvite() {
+  if (!accountUid.value) {
+    authStore.openLoginModal();
+    return;
+  }
+  invitePending.value = false;
+  inviteError.value = '';
+  inviteTarget.value = { feedId: props.feedId, uid: accountUid.value };
+}
+
+async function sendInvite(users: MentionUser[]) {
+  const target = inviteTarget.value;
+  if (!target || invitePending.value || target.uid !== accountUid.value || target.feedId !== props.feedId) return;
+  invitePending.value = true;
+  inviteError.value = '';
+  try {
+    const result = await CoolapkTauriAPI.inviteGoodsRankingUsers(target.feedId, users.map(user => user.uid), target.uid);
+    if (result?.code !== 200) throw new Error(result?.message || '邀请发送失败');
+    // 切换账号或榜单时，旧请求返回后不关闭新页面的选择器。
+    if (inviteTarget.value !== target) return;
+    inviteTarget.value = null;
+    showToast(typeof result.data === 'string' && result.data.trim() ? result.data : '已发送邀请', 'success');
+  } catch (failure) {
+    if (inviteTarget.value === target) inviteError.value = getErrorMessage(failure, '邀请发送失败');
+  } finally {
+    if (inviteTarget.value === target) invitePending.value = false;
+  }
+}
+
+watch([accountUid, () => props.feedId, () => props.kind], () => { inviteTarget.value = null; });
 
 const formattedMessage = computed(() => {
   if (!infoMessage.value) return '';
@@ -732,6 +769,7 @@ async function refreshMobilePage() { await loadFeed(); await loadComments(true);
 
 .detail-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-2);
 }
 

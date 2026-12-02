@@ -29,4 +29,22 @@ describe('发帖提醒选择', () => {
     expect(wrapper.emitted('select')?.[0]?.[0]).toEqual(expect.arrayContaining([expect.objectContaining({ uid: '2' }), expect.objectContaining({ uid: '3' })]));
     wrapper.unmount();
   });
+
+  it('邀请最多选择十人，当前账号不可被选中', async () => {
+    vi.mocked(CoolapkTauriAPI.getFollowUserList).mockResolvedValueOnce({ code: 200,
+      data: Array.from({ length: 12 }, (_, index) => ({ uid: String(index + 9), username: `酷友 ${index}` })) });
+    const wrapper = mount(PublishMentionPicker, { global: { stubs: { teleport: true } }, props: { uid: '9', inviting: true } });
+    await flushPromises();
+    const checks = wrapper.findAll<HTMLInputElement>('input[type=checkbox]');
+    expect(checks).toHaveLength(11);
+    for (const check of checks.slice(0, 10)) await check.setValue(true);
+    expect(wrapper.text()).toContain('已选 10 / 10');
+    expect(wrapper.findAll('input[type=checkbox]:disabled')).toHaveLength(1);
+    await checks[0].setValue(false);
+    expect(checks[10].element.disabled).toBe(false);
+    await checks[10].setValue(true);
+    await wrapper.get('.publish-confirm').trigger('click');
+    expect(wrapper.emitted('select')?.[0]?.[0]).toHaveLength(10);
+    wrapper.unmount();
+  });
 });

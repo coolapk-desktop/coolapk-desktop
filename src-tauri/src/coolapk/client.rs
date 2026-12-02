@@ -10357,6 +10357,19 @@ impl CoolapkClient {
         )
     }
 
+    /// 官方按动态 ID 提交邀请，接收人的 UID 用逗号分隔。
+    pub async fn invite_goods_ranking_users(&self, feed_id: &str, recipient_uids: &[String], account_uid: &str) -> Result<Value, String> {
+        let mut unique_uids = std::collections::HashSet::new();
+        if !valid_notification_action_id(feed_id) || !valid_notification_action_id(account_uid)
+            || recipient_uids.is_empty() || recipient_uids.len() > 10
+            || !recipient_uids.iter().all(|uid| valid_notification_action_id(uid) && uid != account_uid && unique_uids.insert(uid)) {
+            return Err("请选择 1 至 10 位不同的酷友".into());
+        }
+        let form = [("uid", recipient_uids.join(",")), ("feedId", feed_id.to_string())];
+        wrap_api_data(self.request_api_from_with_validation("https://api.coolapk.com", Method::POST,
+            "/v6/goodsList/invite", &[], Some(&form), None, Some(account_uid)).await?)
+    }
+
     /// 将动态绑定到好物清单
     /// 数据来源: POST /v6/goodsList/bindFeedToGoodsList
     pub async fn bind_feed_to_goods_list(

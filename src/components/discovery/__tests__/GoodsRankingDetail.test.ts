@@ -1,6 +1,6 @@
 import { shallowMount, flushPromises } from '@vue/test-utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-const api = vi.hoisted(() => ({ getFeedDetail: vi.fn(), getFeedReplies: vi.fn(), setFeedCloudFavorite: vi.fn() }));
+const api = vi.hoisted(() => ({ getFeedDetail: vi.fn(), getFeedReplies: vi.fn(), setFeedCloudFavorite: vi.fn(), inviteGoodsRankingUsers: vi.fn() }));
 vi.mock('../../../api/coolapk', () => ({ CoolapkTauriAPI: api }));
 vi.mock('../../../stores/auth', () => ({ useAuthStore: () => ({ isLoggedIn: true, user: { uid: 9 } }) }));
 vi.mock('../../../stores/settings', () => ({ useSettingsStore: () => ({ settings: { commentDefaultSortMode: 'hot' } }) }));
@@ -9,6 +9,7 @@ import GoodsListDetailBody from '../../goods/GoodsListDetailBody.vue';
 import FeedActionBar from '../../feed/FeedActionBar.vue';
 import GoodsListItemCard from '../../goods/GoodsListItemCard.vue';
 import FeedCommentSection from '../../feed/FeedCommentSection.vue';
+import PublishMentionPicker from '../../overlays/PublishMentionPicker.vue';
 
 describe('好物榜详情', () => {
   beforeEach(() => {
@@ -81,6 +82,25 @@ describe('好物榜详情', () => {
     await flushPromises();
     expect(detail.favnum).toBe(7);
     expect(actions.props('favnum')).toBe(7);
+    w.unmount();
+  });
+
+  it('邀请使用榜单动态 ID，发送失败后保留选择器供重试', async () => {
+    api.getFeedDetail.mockResolvedValue({ data: { id: 123, uid: 8, goodsListInfo: { id: 456, title: '鼠标榜' } } });
+    api.inviteGoodsRankingUsers.mockReset().mockRejectedValueOnce(new Error('邀请服务暂不可用')).mockResolvedValueOnce({ code: 200 });
+    const w = shallowMount(GoodsListDetailBody, { props: { feedId: '123', kind: 'ranking' }, global: { renderStubDefaultSlot: true } });
+    await flushPromises();
+    await w.findAll('.detail-actions app-button-stub').find(button => button.text() === '邀请推荐')!.trigger('click');
+    const picker = w.getComponent(PublishMentionPicker);
+    const users = [{ uid: '21', username: '酷友甲' }, { uid: '22', username: '酷友乙' }];
+    picker.vm.$emit('select', users);
+    await flushPromises();
+    expect(api.inviteGoodsRankingUsers).toHaveBeenLastCalledWith('123', ['21', '22'], '9');
+    expect(picker.props('submitError')).toBe('邀请服务暂不可用');
+    picker.vm.$emit('select', users);
+    await flushPromises();
+    expect(api.inviteGoodsRankingUsers).toHaveBeenCalledTimes(2);
+    expect(w.findComponent(PublishMentionPicker).exists()).toBe(false);
     w.unmount();
   });
 });

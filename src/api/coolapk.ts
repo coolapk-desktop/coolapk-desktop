@@ -2187,6 +2187,10 @@ export class CoolapkTauriAPI {
     return await invokeNative('vote_goods_list_item', { id, itemId, value }, { retry: false });
   }
 
+  static async inviteGoodsRankingUsers(feedId: string, recipientUids: string[], accountUid: string) {
+    return await invokeNative('invite_goods_ranking_users', { feedId, recipientUids, accountUid }, { retry: false });
+  }
+
   static async bindFeedToGoodsList(feedId: string, goodsListId: string) {
     return await invokeNative('bind_feed_to_goods_list', { feedId, goodsListId }, { retry: false });
   }

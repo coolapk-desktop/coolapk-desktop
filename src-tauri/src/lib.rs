@@ -1759,6 +1759,7 @@ pub fn run() {
             delete_goods_list_items,
             edit_goods_list_item,
             vote_goods_list_item,
+            coolapk::commands::invite_goods_ranking_users,
             bind_feed_to_goods_list,
             agent_bridge::agent_bridge_status,
             agent_bridge::agent_bridge_start,
