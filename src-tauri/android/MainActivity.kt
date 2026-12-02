@@ -263,22 +263,24 @@ class MainActivity : TauriActivity() {
 
     @Keep
     @Synchronized
-    fun setHdrImageMode(payload: String): String = try {
-        val request = org.json.JSONObject(payload)
-        val requestId = request.getLong("requestId")
-        val enabled = request.optBoolean("enabled", false)
-        if (requestId <= hdrImageRequestId) return "superseded"
-        hdrImageRequestId = requestId
-        val supported = Build.VERSION.SDK_INT >= 34 && display?.hdrCapabilities?.supportedHdrTypes?.isNotEmpty() == true
-        val targetMode = if (enabled && supported) ActivityInfo.COLOR_MODE_HDR else ActivityInfo.COLOR_MODE_DEFAULT
-        // 直接在主窗口切换 HDR 色彩模式，不在应用内看图界面之上再叠加独立原生弹窗层。
-        runOnUiThread {
-            if (hdrImageRequestId == requestId && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !isFinishing && !isDestroyed) {
-                window.colorMode = targetMode
+    fun setHdrImageMode(payload: String): String {
+        return try {
+            val request = org.json.JSONObject(payload)
+            val requestId = request.getLong("requestId")
+            val enabled = request.optBoolean("enabled", false)
+            if (requestId <= hdrImageRequestId) return "superseded"
+            hdrImageRequestId = requestId
+            val supported = Build.VERSION.SDK_INT >= 34 && display?.hdrCapabilities?.supportedHdrTypes?.isNotEmpty() == true
+            val targetMode = if (enabled && supported) ActivityInfo.COLOR_MODE_HDR else ActivityInfo.COLOR_MODE_DEFAULT
+            // 直接在主窗口切换 HDR 色彩模式，不在应用内看图界面之上再叠加独立原生弹窗层。
+            runOnUiThread {
+                if (hdrImageRequestId == requestId && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !isFinishing && !isDestroyed) {
+                    window.colorMode = targetMode
+                }
             }
-        }
-        "ok"
-    } catch (error: Exception) { "error:${error.message ?: error.javaClass.simpleName}" }
+            "ok"
+        } catch (error: Exception) { "error:${error.message ?: error.javaClass.simpleName}" }
+    }
 
     @Keep
     fun getUploadFileName(location: String): String {
