@@ -61,6 +61,24 @@ pub struct PublishSecondHand {
     city_code: String,
     latitude: Option<f64>,
     longitude: Option<f64>,
+    product: Option<PublishSecondHandProduct>,
+}
+
+#[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct PublishSecondHandProduct {
+    id: String,
+    title: String,
+    config: Option<PublishSecondHandConfig>,
+}
+
+#[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct PublishSecondHandConfig {
+    id: String,
+    title: String,
+    ram: String,
+    rom: String,
 }
 
 fn parse_account_privacy_config(data: &Value) -> Result<Value, String> {
@@ -178,6 +196,24 @@ fn apply_publish_second_hand(form: &mut Vec<(&'static str, String)>, listing: &P
     if location.is_empty() {
         return Err("请先获取交易地区".to_string());
     }
+    let mut product_config = String::new();
+    if let Some(product) = &listing.product {
+        if !valid_notification_action_id(&product.id) || product.title.trim().is_empty() {
+            return Err("商品型号无效".to_string());
+        }
+        if let Some(config) = &product.config {
+            if !valid_second_hand_config_id(&config.id) || config.title.trim().is_empty() {
+                return Err("商品配置无效".to_string());
+            }
+            // 官方发布表单用 ershou_config 提交结构化配置，回收估价只用于展示。
+            product_config = json!({
+                "configId": config.id,
+                "configTitle": {"value": config.title, "other": 0},
+                "ram": {"value": config.ram, "other": 0},
+                "rom": {"value": config.rom, "other": 0}
+            }).to_string();
+        }
+    }
     for (key, value) in form.iter_mut() {
         match *key {
             "type" => *value = "ershou".to_string(),
@@ -187,6 +223,9 @@ fn apply_publish_second_hand(form: &mut Vec<(&'static str, String)>, listing: &P
             "location_country" => *value = listing.country.clone(),
             "latitude" if listing.latitude.is_some() => *value = listing.latitude.unwrap_or_default().to_string(),
             "longitude" if listing.longitude.is_some() => *value = listing.longitude.unwrap_or_default().to_string(),
+            "productId" => {
+                if let Some(product) = &listing.product { *value = product.id.clone(); }
+            }
             _ => {}
         }
     }
@@ -199,7 +238,7 @@ fn apply_publish_second_hand(form: &mut Vec<(&'static str, String)>, listing: &P
         ("face_deal", u8::from(listing.price_type == 3).to_string()),
         ("agree", "0".to_string()),
         ("exchange_type", listing.price_type.to_string()),
-        ("ershou_config", String::new()),
+        ("ershou_config", product_config),
         ("province", listing.province.clone()),
         ("city_code", listing.city_code.clone()),
     ]);
@@ -9115,6 +9154,17 @@ impl CoolapkClient {
         wrap_api_data(self.api_get("/v6/erShou/categoryList", &[]).await?)
     }
 
+    /// 二手型号配置与数码详情中的配置列表分别由服务端提供。
+    pub async fn get_second_hand_configs(&self, product_id: &str) -> Result<Value, String> {
+        if !valid_notification_action_id(product_id) { return Err("商品型号无效".into()); }
+        wrap_api_data(self.api_get("/v6/erShou/configList", &[("productId", product_id.to_string())]).await?)
+    }
+
+    pub async fn get_second_hand_recovery_price(&self, config_id: &str) -> Result<Value, String> {
+        if !valid_second_hand_config_id(config_id) { return Err("商品配置无效".into()); }
+        wrap_api_data(self.api_get("/v6/erShou/getRecoveryPrice", &[("configId", config_id.to_string())]).await?)
+    }
+
     /// 根据用户选定的位置方式获取交易地区。
     pub async fn get_second_hand_location(&self, latitude: Option<f64>, longitude: Option<f64>) -> Result<Value, String> {
         let valid = match (latitude, longitude) {
@@ -10664,6 +10714,10 @@ fn valid_notification_action_id(id: &str) -> bool {
 
 fn valid_message_action_key(key: &str) -> bool {
     !key.is_empty() && !key.contains(',') && !key.chars().any(|ch| ch.is_whitespace() || ch.is_control())
+}
+
+fn valid_second_hand_config_id(id: &str) -> bool {
+    !id.is_empty() && id != "0" && id.len() <= 128 && id.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.'))
 }
 
 fn wrap_api_data(response: Value) -> Result<Value, String> {

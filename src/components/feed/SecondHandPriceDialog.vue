@@ -42,6 +42,7 @@
         <span>保存后将显示为“价格面议”，不展示具体金额</span>
       </p>
 
+      <SecondHandRecoveryPrice v-if="recoveryConfigId" :config-id="recoveryConfigId" />
       <p v-if="error" class="listing-price-error" role="alert">
         <i class="fas fa-exclamation-circle" aria-hidden="true"></i>
         <span>{{ error }}</span>
@@ -64,8 +65,9 @@ import { isValidSecondHandPrice } from '../../utils/secondHandPublish';
 import { extractCaptchaParamsFromError, verifyWithCaptcha } from '../../utils/neteaseCaptcha';
 import AppButton from '../common/AppButton.vue';
 import AppDialog from '../common/AppDialog.vue';
+import SecondHandRecoveryPrice from './SecondHandRecoveryPrice.vue';
 
-const props = defineProps<{ feedId: string; initialPrice: string; initialPriceType: number; exchange: boolean }>();
+const props = defineProps<{ feedId: string; initialPrice: string; initialPriceType: number; exchange: boolean; recoveryConfigId?: string }>();
 const emit = defineEmits<{ close: []; saved: [data: unknown, price: string, priceType: number] }>();
 const price = ref(props.initialPrice);
 const priceType = ref(props.initialPriceType);

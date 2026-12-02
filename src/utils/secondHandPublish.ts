@@ -13,6 +13,23 @@ export function extractSecondHandUrl(value: string): string {
   return value.match(/https?:\/\/[^\s\u3000，。！？；、<>"]+/i)?.[0] || '';
 }
 
+export function normalizeSecondHandConfigId(value: unknown): string {
+  const id = typeof value === 'string' || typeof value === 'number' ? String(value).trim() : '';
+  return id !== '0' && /^[a-zA-Z\d_.-]{1,128}$/.test(id) ? id : '';
+}
+
+export function getSecondHandRecoveryConfigId(info: Record<string, unknown>): string {
+  // 优先使用发布时选定的配置，再兼容旧帖子中的配置与型号。
+  for (const raw of [info.product_config_source ?? info.productConfigSource, info.product_config_data ?? info.productConfigData]) {
+    try {
+      const data = typeof raw === 'string' && raw ? JSON.parse(raw) : raw;
+      const id = normalizeSecondHandConfigId(data?.configId);
+      if (id) return id;
+    } catch { /* 单个旧字段损坏时继续读取下一项。 */ }
+  }
+  return normalizeSecondHandConfigId(info.ershou_product_id ?? info.productId);
+}
+
 export async function getSecondHandCoordinates(): Promise<{ latitude: number; longitude: number }> {
   const options = { enableHighAccuracy: false, maximumAge: 60_000, timeout: 12_000 };
   if (isTauri() && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent)) {

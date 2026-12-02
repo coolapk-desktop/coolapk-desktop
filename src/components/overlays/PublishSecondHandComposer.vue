@@ -44,6 +44,20 @@
     </div>
 
     <div class="secondhand-panel">
+      <div class="listing-product">
+        <button type="button" class="listing-product-picker" @click="productPickerOpen = true">
+          <i class="fas fa-mobile-alt" aria-hidden="true"></i>
+          <span>
+            <strong>{{ model.product?.title || '选择商品型号' }}</strong>
+            <small v-if="model.product?.config">{{ model.product.config.title }}</small>
+          </span>
+          <i class="fas fa-chevron-right" aria-hidden="true"></i>
+        </button>
+        <button v-if="model.product" type="button" class="listing-product-clear" aria-label="移除商品型号" @click="model.product = undefined">
+          <i class="fas fa-times" aria-hidden="true"></i>
+        </button>
+      </div>
+      <SecondHandRecoveryPrice v-if="active && model.product?.config" :config-id="model.product.config.id" />
       <div class="secondhand-fields" :class="{ 'is-negotiable': model.priceType === 3 }">
         <label class="field-item">
           <span class="field-label">商品分类</span>
@@ -145,15 +159,18 @@
       </span>
       <span class="listing-add-plus" aria-hidden="true"><i class="fas fa-plus"></i></span>
     </button>
+    <SecondHandProductPicker v-if="active && productPickerOpen" @select="selectProduct" @close="productPickerOpen = false" />
   </div>
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from 'vue';
+import { onMounted, ref, watch } from 'vue';
 import { CoolapkTauriAPI } from '../../api/coolapk';
-import type { PublishSecondHand } from '../../types/publish';
+import type { PublishSecondHand, PublishSecondHandProduct } from '../../types/publish';
 import { getErrorMessage } from '../../utils/errors';
 import { getSecondHandCoordinates } from '../../utils/secondHandPublish';
+import SecondHandRecoveryPrice from '../feed/SecondHandRecoveryPrice.vue';
+import SecondHandProductPicker from './SecondHandProductPicker.vue';
 
 const dealTypeOptions = [
   { value: 0, label: '出售' },
@@ -166,7 +183,7 @@ const storeTypeOptions = [
   { value: 1, label: '商家' },
 ] as const;
 
-defineProps<{ hasImages: boolean }>();
+const { active = true } = defineProps<{ hasImages: boolean; active?: boolean }>();
 const emit = defineEmits<{ images: [] }>();
 const model = defineModel<PublishSecondHand>({ required: true });
 const titleInput = ref<HTMLInputElement | null>(null);
@@ -175,8 +192,15 @@ const loadingCategories = ref(false);
 const categoryError = ref('');
 const locating = ref(false);
 const locationError = ref('');
+const productPickerOpen = ref(false);
 
 onMounted(() => void loadCategories());
+watch(() => active, (visible) => { if (!visible) productPickerOpen.value = false; });
+
+function selectProduct(product: PublishSecondHandProduct) {
+  model.value = { ...model.value, product };
+  productPickerOpen.value = false;
+}
 
 function selectDealType(value: PublishSecondHand['dealType']) {
   model.value.dealType = value;
@@ -264,6 +288,30 @@ defineExpose({ focusTitle: () => titleInput.value?.focus() });
 </script>
 
 <style scoped>
+.listing-product { display: flex; align-items: center; gap: 4px; }
+.listing-product-picker, .listing-product-clear {
+  min-height: 44px;
+  border-radius: var(--radius-control);
+  cursor: pointer;
+}
+.listing-product-picker {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 6px 10px;
+  color: var(--text-primary);
+  text-align: left;
+}
+.listing-product-picker span { display: grid; flex: 1; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.listing-product-picker strong { font-size: 14px; font-weight: 600; }
+.listing-product-picker i, .listing-product-picker small { color: var(--text-secondary); }
+.listing-product-picker small { font-size: 13px; }
+.listing-product-clear { flex: 0 0 44px; color: var(--text-secondary); }
+.listing-product-picker:hover, .listing-product-clear:hover { background: var(--surface-hover); }
+.listing-product-picker:focus-visible, .listing-product-clear:focus-visible { outline: 2px solid var(--brand-primary); outline-offset: -2px; }
+
 .secondhand-composer {
   display: flex;
   flex-direction: column;

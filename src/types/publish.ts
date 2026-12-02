@@ -38,6 +38,20 @@ export interface PublishSecondHand {
   cityCode: string;
   latitude?: number;
   longitude?: number;
+  product?: PublishSecondHandProduct;
+}
+
+export interface PublishSecondHandProduct {
+  id: string;
+  title: string;
+  config?: PublishSecondHandConfig;
+}
+
+export interface PublishSecondHandConfig {
+  id: string;
+  title: string;
+  ram: string;
+  rom: string;
 }
 
 // 仅传递已明确设置的发布选项，重新编辑时由服务端读取原始值。

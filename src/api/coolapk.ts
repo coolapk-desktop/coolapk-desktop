@@ -315,6 +315,14 @@ export class CoolapkTauriAPI {
     return await invokeNative('get_second_hand_categories');
   }
 
+  static async getSecondHandConfigs(productId: string) {
+    return await invokeNative('get_second_hand_configs', { productId });
+  }
+
+  static async getSecondHandRecoveryPrice(configId: string) {
+    return await invokeNative('get_second_hand_recovery_price', { configId });
+  }
+
   static async getSecondHandLocation(coordinates?: { latitude: number; longitude: number }) {
     return await invokeNative('get_second_hand_location', coordinates || {});
   }

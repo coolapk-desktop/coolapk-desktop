@@ -960,6 +960,26 @@ fn test_second_hand_form_encodes_official_transaction_fields() {
     assert_eq!(form["store_type"], "2");
     assert_eq!(form["city_code"], "0571");
     assert_eq!(form["latitude"], "30.2");
+    assert_eq!(form["productId"], "");
+    assert_eq!(form["ershou_config"], "");
+}
+
+#[test]
+fn test_second_hand_form_publishes_model_and_config() {
+    let mut form = build_create_feed_form("商品状态良好", Some("https://example.com/device.jpg"), None);
+    let listing: PublishSecondHand = serde_json::from_value(json!({
+        "title": "旧手机", "categoryId": "100", "price": "1299", "priceType": 0,
+        "dealType": 0, "storeType": 2, "link": "https://example.com/item",
+        "city": "北京市", "country": "中国", "province": "北京市", "cityCode": "010",
+        "product": {"id": "901", "title": "手机型号", "config": {"id": "901_12_256", "title": "12GB + 256GB", "ram": "12GB", "rom": "256GB"}}
+    })).unwrap();
+    apply_publish_second_hand(&mut form, &listing).unwrap();
+    let form: std::collections::HashMap<_, _> = form.into_iter().collect();
+    assert_eq!(form["productId"], "901");
+    assert_eq!(serde_json::from_str::<Value>(&form["ershou_config"]).unwrap(), json!({
+        "configId": "901_12_256", "configTitle": {"value": "12GB + 256GB", "other": 0},
+        "ram": {"value": "12GB", "other": 0}, "rom": {"value": "256GB", "other": 0}
+    }));
 }
 
 #[test]

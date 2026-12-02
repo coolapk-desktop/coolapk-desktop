@@ -141,6 +141,7 @@
       <span v-if="secondHandClosed" class="secondhand-closed-badge"><i class="fas fa-lock" aria-hidden="true"></i> 交易已结束</span>
       <button v-else-if="secondHandLink" type="button" class="secondhand-link-button" @click.stop="openSecondHandLink"><i class="fas fa-arrow-up-right-from-square"></i>打开</button>
     </div>
+    <SecondHandRecoveryPrice v-if="detailMode && isMyFeed && !replyMode && secondHandRecoveryConfigId" :config-id="secondHandRecoveryConfigId" class="feed-recovery-price" />
 
     <VoteCard v-if="feed.vote" :feed-id="feed.id" :vote="feed.vote" />
 
@@ -313,6 +314,7 @@
       :initial-price="String(secondHandInfo.product_price ?? '')"
       :initial-price-type="Number(secondHandInfo.is_face_deal) === 1 ? 3 : Number(secondHandInfo.exchange_price_type || 0)"
       :exchange="Number(secondHandInfo.deal_type) === 2"
+      :recovery-config-id="detailMode ? undefined : secondHandRecoveryConfigId"
       @close="secondHandPriceOpen = false"
       @saved="applySecondHandPrice"
     />
@@ -402,6 +404,8 @@ import FeedCollectionPickerDialog from './FeedCollectionPickerDialog.vue';
 import FeedCommentSection from './FeedCommentSection.vue';
 import FeedManagementDialog from './FeedManagementDialog.vue';
 import SecondHandPriceDialog from './SecondHandPriceDialog.vue';
+import SecondHandRecoveryPrice from './SecondHandRecoveryPrice.vue';
+import { getSecondHandRecoveryConfigId } from '../../utils/secondHandPublish';
 import PrivateShareDialog from './PrivateShareDialog.vue';
 import FeedInteractionListDialog from './FeedInteractionListDialog.vue';
 import FeedStatisticsDialog from './FeedStatisticsDialog.vue';
@@ -666,6 +670,8 @@ const secondHandLink = computed(() => {
   const url = String(rawUrl || '').trim();
   return /^https?:\/\//i.test(url) ? url : '';
 });
+
+const secondHandRecoveryConfigId = computed(() => secondHandInfo.value ? getSecondHandRecoveryConfigId(secondHandInfo.value) : '');
 
 const secondHandPrice = computed(() => {
   const info = secondHandInfo.value;
@@ -2679,6 +2685,8 @@ defineExpose({
   border-color: var(--border);
   background: var(--background);
 }
+
+.feed-recovery-price { margin: 8px 0 4px; }
 
 .secondhand-link-copy {
   display: flex;

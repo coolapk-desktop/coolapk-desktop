@@ -197,6 +197,14 @@ async fn get_second_hand_categories(state) -> Value {
     state.client.get_second_hand_categories().await
 }
 
+async fn get_second_hand_configs(state, product_id: String) -> Value {
+    state.client.get_second_hand_configs(&product_id).await
+}
+
+async fn get_second_hand_recovery_price(state, config_id: String) -> Value {
+    state.client.get_second_hand_recovery_price(&config_id).await
+}
+
 async fn get_second_hand_location(state, latitude: Option<f64>, longitude: Option<f64>) -> Value {
     state.client.get_second_hand_location(latitude, longitude).await
 }

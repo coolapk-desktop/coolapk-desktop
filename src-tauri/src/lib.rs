@@ -1454,6 +1454,8 @@ pub fn run() {
             get_product_list,
             get_product_brand_products,
             get_second_hand_categories,
+            coolapk::commands::get_second_hand_configs,
+            coolapk::commands::get_second_hand_recovery_price,
             get_second_hand_location,
             second_hand_agreement,
             change_second_hand_price,

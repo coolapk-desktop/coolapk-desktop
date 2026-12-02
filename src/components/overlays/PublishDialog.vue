@@ -83,7 +83,7 @@
         </div>
       </div>
       <PublishVoteComposer v-if="isVote" ref="voteComposer" v-model="voteDraft" />
-      <PublishSecondHandComposer v-if="isSecondHand" ref="secondHandComposer" :key="draftId" v-model="secondHandDraft" :has-images="images.length > 0" @images="triggerImageUpload" />
+      <PublishSecondHandComposer v-if="isSecondHand" ref="secondHandComposer" :key="draftId" v-model="secondHandDraft" :has-images="images.length > 0" :active="appStore.isPublishOpen" @images="triggerImageUpload" />
       <div v-if="!isEditMode && !isQuestion && !isVote && !isSecondHand" class="publish-target-area">
         <div class="publish-target-header">
           <PublishTargetPicker ref="targetPicker" v-model="publishTarget" />
@@ -498,10 +498,10 @@ function hasVoteDraftContent() {
 }
 
 function secondHandDraftSnapshot() {
-  const { title, categoryId, price, priceType, dealType, storeType, link } = secondHandDraft.value;
-  if (!title.trim() && !categoryId && !price.trim() && !link.trim()) return undefined;
+  const { title, categoryId, price, priceType, dealType, storeType, link, product } = secondHandDraft.value;
+  if (!title.trim() && !categoryId && !price.trim() && !link.trim() && !product) return undefined;
   // 草稿保存交易表单，当前位置只用于本次发布。
-  return { ...emptySecondHand(), title, categoryId, price, priceType, dealType, storeType, link };
+  return { ...emptySecondHand(), title, categoryId, price, priceType, dealType, storeType, link, product };
 }
 
 function draftSnapshot(): PublishDraftState {
