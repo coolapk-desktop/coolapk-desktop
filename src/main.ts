@@ -35,7 +35,7 @@ app.use(pinia);
 const settingsStore = useSettingsStore(pinia);
 let unregisterDeepLink: (() => void) | null = null;
 
-// 富文本表情由 HTML 渲染，在捕获阶段统一接收不冒泡的图片错误。
+// 在捕获阶段统一处理富文本、编辑器和表情面板中不冒泡的图片错误。
 document.addEventListener('error', createEmojiImageFallback(url => CoolapkTauriAPI.getImageDataUrl(url, {
   cacheDir: settingsStore.settings.cachePath,
   cacheTtlDays: settingsStore.settings.cacheTtlDays,

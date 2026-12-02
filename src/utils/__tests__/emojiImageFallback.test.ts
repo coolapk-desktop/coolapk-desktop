@@ -24,7 +24,9 @@ describe('表情直连失败后取图', () => {
   it('合并相同表情的请求并保留右键使用的原始地址', async () => {
     const fetchImage = vi.fn(async () => png);
     const handler = createEmojiImageFallback(fetchImage);
-    const images = [addImage(source), addImage(source)];
+    const thumbnail = addImage(source, false);
+    thumbnail.dataset.coolapkEmoji = '';
+    const images = [addImage(source), thumbnail];
 
     await Promise.all(images.map(image => failImage(handler, image)));
     await failImage(handler, images[0]);

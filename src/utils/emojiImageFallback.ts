@@ -9,7 +9,7 @@ export function createEmojiImageFallback(fetchImage: (url: string) => Promise<st
 
   return async (event: Event) => {
     const image = event.target;
-    if (!(image instanceof HTMLImageElement) || !image.classList.contains('coolapk-emoji')) return;
+    if (!(image instanceof HTMLImageElement) || !image.matches('.coolapk-emoji, [data-coolapk-emoji]')) return;
     const source = image.src;
     if (!officialEmojiUrls.has(source)) return;
 
