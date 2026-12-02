@@ -525,10 +525,10 @@ const showOriginalControl = computed(() => {
   return !isCurrentOriginalLoaded.value && (!currentItem.value || !usesSdrPreview(currentItem.value));
 });
 
-function setNativeHdrImage(url: string | null) {
+function setNativeHdrMode(enabled: boolean) {
   // 同一毫秒内的切图也保持请求顺序，页面重载后从当前时间继续编号。
   nativeHdrRequestId = Math.max(Date.now() * 1000, nativeHdrRequestId + 1);
-  void CoolapkTauriAPI.setHdrImageViewer(nativeHdrRequestId, url).catch(error => console.warn('原生 HDR 图片加载失败:', error));
+  void CoolapkTauriAPI.setHdrImageViewer(nativeHdrRequestId, enabled).catch(error => console.warn('切换原生 HDR 色彩模式失败:', error));
 }
 
 async function resolveImageData(url: string): Promise<boolean> {
@@ -1029,17 +1029,13 @@ watch(currentItem, () => {
   loadCurrentMedia();
 }, { immediate: true });
 
-const nativeHdrUrl = computed(() => {
+const nativeHdrEnabled = computed(() => {
   const item = currentItem.value;
-  if (!viewerData.value || noImageMode.value || !item || !currentHdrEnabled.value || !isTauri() || !/android/i.test(navigator.userAgent)) return '';
-  // WebView 能直接显示 HDR 时，复用应用内查看器的缩放和切图操作。
-  if (window.matchMedia('(dynamic-range: high)').matches) return '';
-  // 等原图进入缓存后交给原生解码，切图时无需再并发下载一次原图。
-  if (!displaySrc.value || showingHdrFallback.value) return '';
-  return normalizeResourceUrl(itemHdrUrl(item));
+  if (!viewerData.value || noImageMode.value || !item || !currentHdrEnabled.value || !isTauri() || !/android/i.test(navigator.userAgent)) return false;
+  return Boolean(displaySrc.value) && !showingHdrFallback.value;
 });
-watch(nativeHdrUrl, (url, previousUrl) => {
-  if (url || previousUrl) setNativeHdrImage(url || null);
+watch(nativeHdrEnabled, (enabled, previousEnabled) => {
+  if (enabled || previousEnabled) setNativeHdrMode(enabled);
 }, { immediate: true });
 
 watch(() => settingsStore.settings.hdrImageDisplay, () => {
@@ -1588,7 +1584,7 @@ onMounted(() => {
   window.addEventListener('resize', updateViewportSize);
 });
 onUnmounted(() => {
-  if (nativeHdrUrl.value) setNativeHdrImage(null);
+  if (nativeHdrEnabled.value) setNativeHdrMode(false);
   settingsStore.setAndroidImageViewerBackground(false);
   clearSingleTapClose();
   window.removeEventListener('keydown', handleKeydown);

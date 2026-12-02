@@ -17,7 +17,7 @@ vi.mock('../../../utils/resourceCache', async importOriginal => ({
 }));
 afterEach(() => vi.restoreAllMocks());
 
-it('Android WebView 无法显示 HDR 时自动加载原生 HDR，关闭设置时取消', async () => {
+it('Android 查看 HDR 图片直接在应用内切换主窗口 HDR 模式，关闭设置或切回普通图时恢复', async () => {
   vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Linux; Android 14)');
   const setHdr = vi.spyOn(CoolapkTauriAPI, 'setHdrImageViewer').mockResolvedValue(undefined);
   const store = useAppStore();
@@ -29,28 +29,33 @@ it('Android WebView 无法显示 HDR 时自动加载原生 HDR，关闭设置时
     store.openImageViewer([{ sourceUrl: 'https://image.coolapk.com/feed/scene.jpg', compressedUrl: `${original}.m.jpg` }], 0);
     await flushPromises();
     expect(wrapper.get('.viewer-topbar').text()).not.toContain('HDR');
-    expect(setHdr).toHaveBeenCalledExactlyOnceWith(expect.any(Number), original);
+    expect(wrapper.find('.viewer-img.is-hdr').exists()).toBe(true);
+    expect(setHdr).toHaveBeenCalledExactlyOnceWith(expect.any(Number), true);
     const openRequestId = setHdr.mock.calls[0]![0];
 
     settings.settings.hdrImageDisplay = false;
     await flushPromises();
-    expect(setHdr).toHaveBeenLastCalledWith(expect.any(Number), null);
+    expect(setHdr).toHaveBeenLastCalledWith(expect.any(Number), false);
     expect(setHdr.mock.calls[1]![0]).toBeGreaterThan(openRequestId);
   } finally { wrapper.unmount(); }
 });
 
-it('Android WebView 能显示 HDR 时保留应用内查看器', async () => {
+it('Android 关闭 HDR 查看器时恢复主窗口默认色彩模式，不残留独立弹窗层', async () => {
   vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Linux; Android 14)');
-  const mediaQueryList = window.matchMedia('');
-  vi.spyOn(window, 'matchMedia').mockImplementation(query => ({ ...mediaQueryList, media: query, matches: query === '(dynamic-range: high)' }));
   const setHdr = vi.spyOn(CoolapkTauriAPI, 'setHdrImageViewer').mockResolvedValue(undefined);
+  const store = useAppStore();
   const wrapper = mount(ImageViewer, { global: { stubs: { Teleport: true } } });
   vi.spyOn(tauriCore, 'isTauri').mockReturnValue(true);
   try {
-    useAppStore().openImageViewer(['https://image.coolapk.com/feed/scene-xhdr@1920x1080.jpg'], 0);
+    store.openImageViewer(['https://image.coolapk.com/feed/scene-xhdr@1920x1080.jpg'], 0);
     await flushPromises();
     expect(wrapper.find('.viewer-img.is-hdr').exists()).toBe(true);
-    expect(setHdr).not.toHaveBeenCalled();
+    expect(setHdr).toHaveBeenCalledExactlyOnceWith(expect.any(Number), true);
+
+    store.closeImageViewer();
+    await flushPromises();
+    expect(setHdr).toHaveBeenLastCalledWith(expect.any(Number), false);
+    expect(setHdr).toHaveBeenCalledTimes(2);
   } finally { wrapper.unmount(); }
 });
 

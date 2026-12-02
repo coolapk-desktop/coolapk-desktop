@@ -1039,27 +1039,20 @@ pub async fn open_image_in_system_viewer(
 }
 
 #[tauri::command]
-pub async fn set_hdr_image_viewer(state: State<'_, AppState>, app: tauri::AppHandle, request_id: u64, url: Option<String>) -> Result<(), String> {
+pub async fn set_hdr_image_viewer(app: tauri::AppHandle, request_id: u64, enabled: bool) -> Result<(), String> {
     #[cfg(target_os = "android")]
     {
-        // 先登记并关闭旧图，下载完成后由原生侧再次核对请求是否仍有效。
-        let status = call_android_update_method(&app, "prepareHdrImage", request_id.to_string()).await?;
-        let Some(url) = url.filter(|_| status == "supported") else { return Ok(()); };
-        let data_url = get_image_data_url(state, app.clone(), url, None, None).await?;
-        let (_, bytes) = decode_image_data_url(&data_url)?;
-        let dir = image_cache_root(&app, None)?;
-        tokio::fs::create_dir_all(&dir).await.map_err(|error| format!("创建图片缓存目录失败：{error}"))?;
-        let name = format!("hdr-{}-{}.tmp", std::process::id(), IMAGE_TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed));
-        let path = save_image_bytes(&dir, &name, &bytes).await?;
-        let payload = json!({ "requestId": request_id, "path": path.to_string_lossy() });
-        let result = call_android_update_method(&app, "showHdrImage", payload.to_string()).await.and_then(|status| {
-            if matches!(status.as_str(), "queued" | "superseded") { Ok(()) } else { Err(status.strip_prefix("error:").unwrap_or(&status).to_string()) }
-        });
-        if result.is_err() { let _ = tokio::fs::remove_file(path).await; }
-        result
+        // 直接切换主窗口 HDR 色彩模式，不在应用内看图界面之上再叠加原生弹窗层。
+        let payload = json!({ "requestId": request_id, "enabled": enabled });
+        let status = call_android_update_method(&app, "setHdrImageMode", payload.to_string()).await?;
+        if matches!(status.as_str(), "ok" | "superseded") {
+            Ok(())
+        } else {
+            Err(status.strip_prefix("error:").unwrap_or(&status).to_string())
+        }
     }
     #[cfg(not(target_os = "android"))]
-    { let _ = (state, app, request_id, url); Ok(()) }
+    { let _ = (app, request_id, enabled); Ok(()) }
 }
 
 async fn save_image_bytes(

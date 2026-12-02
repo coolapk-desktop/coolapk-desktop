@@ -1732,8 +1732,8 @@ export class CoolapkTauriAPI {
     return await invoke<string>('open_image_in_system_viewer', { url, cacheDir: cacheDir || '' });
   }
 
-  static async setHdrImageViewer(requestId: number, url: string | null) {
-    await invoke<void>('set_hdr_image_viewer', { requestId, url });
+  static async setHdrImageViewer(requestId: number, enabled: boolean) {
+    await invoke<void>('set_hdr_image_viewer', { requestId, enabled });
   }
 
   static async openUrl(url: string, mode: 'internal' | 'system' = 'internal'): Promise<boolean> {
