@@ -1964,6 +1964,10 @@ async fn invite_goods_ranking_users(state, feed_id: String, recipient_uids: Vec<
     state.client.invite_goods_ranking_users(&feed_id, &recipient_uids, &account_uid).await
 }
 
+async fn set_goods_list_order(state, feed_id: String, item_ids: Vec<String>, account_uid: String) -> Value {
+    state.client.set_goods_list_order(&feed_id, &item_ids, &account_uid).await
+}
+
 async fn bind_feed_to_goods_list(state,
     feed_id: String,
     goods_list_id: String,

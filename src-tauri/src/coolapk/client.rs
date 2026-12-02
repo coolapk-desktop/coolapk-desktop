@@ -10471,6 +10471,18 @@ impl CoolapkClient {
             "/v6/goodsList/invite", &[], Some(&form), None, Some(account_uid)).await?)
     }
 
+    /// 清单排序使用条目 ID 与从 0 开始的顺序，沿用官方编辑页的字段格式。
+    pub async fn set_goods_list_order(&self, feed_id: &str, item_ids: &[String], account_uid: &str) -> Result<Value, String> {
+        let mut seen = std::collections::HashSet::new();
+        if !valid_notification_action_id(feed_id) || item_ids.is_empty() || item_ids.iter().any(|id| !valid_notification_action_id(id) || !seen.insert(id)) {
+            return Err("无效的好物清单或条目标识".into());
+        }
+        let order: Vec<Value> = item_ids.iter().enumerate().map(|(index, id)| json!({"id": id, "order": index.to_string()})).collect();
+        let form = [("feedId", feed_id.to_string()), ("displayOrder", Value::Array(order).to_string())];
+        wrap_api_data(self.request_api_from_with_validation("https://api.coolapk.com", Method::POST,
+            "/v6/goodsList/editGoodsListDisplayOrder", &[], Some(&form), None, Some(account_uid)).await?)
+    }
+
     /// 将动态绑定到好物清单
     /// 数据来源: POST /v6/goodsList/bindFeedToGoodsList
     pub async fn bind_feed_to_goods_list(

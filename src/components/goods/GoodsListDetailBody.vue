@@ -61,6 +61,7 @@
               <AppButton v-if="isOwner" size="sm" variant="soft" icon="fas fa-plus" @click="pickerOpen = true">
                 添加好物
               </AppButton>
+            <AppButton v-if="canOrder" size="sm" variant="ghost" :disabled="loading" @click="openOrder">调整顺序</AppButton>
               <AppButton v-if="kind === 'ranking'" size="sm" variant="secondary" icon="fas fa-user-plus" @click="openInvite">
                 邀请推荐
               </AppButton>
@@ -167,6 +168,11 @@
       @close="editListOpen = false"
       @created="handleListEdited"
     />
+    <AppDialog :is-open="orderOpen" title="调整好物顺序" :width="480" @close="!orderSaving && (orderOpen = false)">
+      <ManualOrderList :items="orderDraft" :disabled="orderSaving" @move="moveGoods" />
+      <p v-if="orderError" role="alert" class="goods-order-error">{{ orderError }}</p>
+      <template #footer><AppButton variant="ghost" :disabled="orderSaving" @click="orderOpen = false">取消</AppButton><AppButton :loading="orderSaving" :disabled="!orderChanged" @click="saveOrder">保存顺序</AppButton></template>
+    </AppDialog>
   </div>
 </template>
 
@@ -179,6 +185,8 @@ import { CoolapkTauriAPI } from '../../api/coolapk';
 import AppButton from '../common/AppButton.vue';
 import AppImage from '../common/AppImage.vue';
 import AppDialog from '../common/AppDialog.vue';
+import ManualOrderList from '../common/ManualOrderList.vue';
+import { getRankingProduct } from '../../utils/goodsRanking';
 import LoadingState from '../common/LoadingState.vue';
 import ErrorState from '../common/ErrorState.vue';
 import EmptyState from '../common/EmptyState.vue';
@@ -380,6 +388,51 @@ const openVote = computed(() => {
 });
 
 const isOwner = computed(() => Boolean(accountUid.value) && String(feedUid.value) === accountUid.value);
+const orderableItems = computed(() => items.value.map(item => ({ id: String(item?.id ?? ''), title: getRankingProduct(item).title || item?.goods_title || '未知商品' })));
+const canOrder = computed(() => {
+  const ids = orderableItems.value.map(item => item.id);
+  return isOwner.value && props.kind === 'lists' && ids.length > 1 && ids.every(id => /^[1-9]\d*$/.test(id)) && new Set(ids).size === ids.length;
+});
+const orderOpen = ref(false);
+const orderDraft = ref<{ id: string; title: string }[]>([]);
+const originalOrder = ref<string[]>([]);
+const orderSaving = ref(false);
+const orderError = ref('');
+let orderRevision = 0;
+const orderChanged = computed(() => orderDraft.value.some((item, index) => item.id !== originalOrder.value[index]));
+
+function openOrder() {
+  if (!canOrder.value) return;
+  orderDraft.value = [...orderableItems.value];
+  originalOrder.value = orderDraft.value.map(item => item.id);
+  orderError.value = '';
+  orderOpen.value = true;
+}
+
+function moveGoods(from: number, to: number) {
+  const [item] = orderDraft.value.splice(from, 1);
+  if (item) orderDraft.value.splice(to, 0, item);
+}
+
+async function saveOrder() {
+  if (!canOrder.value || !orderChanged.value || orderSaving.value) return;
+  const revision = ++orderRevision;
+  const ids = orderDraft.value.map(item => item.id);
+  orderSaving.value = true;
+  orderError.value = '';
+  try {
+    await CoolapkTauriAPI.setGoodsListOrder(props.feedId, ids, accountUid.value);
+    if (revision !== orderRevision) return;
+    orderOpen.value = false;
+    // 保存后读取服务端顺序，兼容清单在其他客户端同时更新。
+    await loadFeed();
+    if (revision === orderRevision) showToast('已保存好物顺序', 'success');
+  } catch (failure) {
+    if (revision === orderRevision) orderError.value = getErrorMessage(failure, '保存好物顺序失败');
+  } finally {
+    if (revision === orderRevision) orderSaving.value = false;
+  }
+}
 
 function openInvite() {
   if (!accountUid.value) {
@@ -410,7 +463,11 @@ async function sendInvite(users: MentionUser[]) {
   }
 }
 
-watch([accountUid, () => props.feedId, () => props.kind], () => { inviteTarget.value = null; });
+watch([accountUid, () => props.feedId, () => props.kind], () => {
+  inviteTarget.value = null;
+  ++orderRevision;
+  orderOpen.value = orderSaving.value = false;
+});
 
 const formattedMessage = computed(() => {
   if (!infoMessage.value) return '';
@@ -426,11 +483,15 @@ function sortedItems(list: any[]): any[] {
   return list;
 }
 
+let feedRequest = 0;
+
 async function loadFeed() {
+  const request = ++feedRequest;
   loading.value = true;
   error.value = '';
   try {
     const res = await CoolapkTauriAPI.getFeedDetail(props.feedId);
+    if (request !== feedRequest) return;
     const detail = res?.data || res || null;
     feed.value = detail;
     favorite.value = Number(detail?.userAction?.collect ?? detail?.userAction?.favorite ?? 0) === 1;
@@ -440,9 +501,9 @@ async function loadFeed() {
     const embedded = Array.isArray((detail as any)?.goodsListItem) ? (detail as any).goodsListItem : [];
     items.value = sortedItems(embedded);
   } catch (err: any) {
-    error.value = err?.message || '好物详情加载失败';
+    if (request === feedRequest) error.value = err?.message || '好物详情加载失败';
   } finally {
-    loading.value = false;
+    if (request === feedRequest) loading.value = false;
   }
 }
 
@@ -536,6 +597,8 @@ function handleCommentSortChange(selection: CommentSortSelection) {
 // 同一组件复用于 /goods/lists/:feedId：路由参数变化时 Vue 会复用实例，
 // 不监听 feedId 会让页面继续显示上一个清单的内容而地址栏已变成新清单。
 watch(() => props.feedId, () => {
+  feed.value = null;
+  items.value = [];
   loadAll(true);
 });
 
@@ -782,6 +845,7 @@ async function refreshMobilePage() { await loadFeed(); await loadComments(true);
   flex-wrap: wrap;
   gap: var(--space-2);
 }
+.goods-order-error { color: var(--danger); font-size: 13px; }
 
 .items-section,
 .replies-section {
@@ -860,7 +924,7 @@ async function refreshMobilePage() { await loadFeed(); await loadComments(true);
 }
 .is-ranking .detail-info :deep(.feed-header) { --text-primary:#ccc; --text-secondary:#ccc; --text-tertiary:#aaa; }
 .is-ranking .items-section { border-radius:18px; }
-.is-ranking > .detail-card, .is-ranking > .items-section, .is-ranking > .replies-section { flex-shrink:0; }
+.page-container > .detail-card, .page-container > .items-section, .page-container > .replies-section { flex-shrink: 0; }
 @media(max-width:720px) {
   .page-container.is-ranking { padding:0 0 24px; gap:0; max-width:none; }
   .is-ranking .detail-card { border-radius:0; }
