@@ -12,7 +12,9 @@ const stores = vi.hoisted(() => ({ app: null as any, settings: null as any, auth
 vi.mock('../../../stores/app', () => ({ useAppStore: () => stores.app }));
 vi.mock('../../../stores/settings', () => ({ useSettingsStore: () => stores.settings }));
 vi.mock('../../../stores/auth', () => ({ useAuthStore: () => stores.auth }));
-vi.mock('../../../api/coolapk', () => ({ CoolapkTauriAPI: { getDeviceInfo: vi.fn(), createFeed: vi.fn(), getEditableFeed: vi.fn(), updateFeed: vi.fn(), uploadPublishVideo: vi.fn(), uploadImage: vi.fn() } }));
+vi.mock('../../../api/coolapk', () => ({ CoolapkTauriAPI: { getDeviceInfo: vi.fn(), createFeed: vi.fn(), getEditableFeed: vi.fn(), updateFeed: vi.fn(), uploadPublishVideo: vi.fn(), uploadImage: vi.fn(), searchPublishTopics: vi.fn(async () => ({ code: 200, data: [] })) } }));
+// 话题联想在选中后才写「最近参与」，这里用内存实现避免依赖 Tauri store。
+vi.mock('../../../utils/tauriStore', () => ({ readTauriStoreValue: vi.fn(async () => []), writeTauriStoreValue: vi.fn(async () => {}) }));
 vi.mock('../../../utils/publishDrafts', async (original) => ({ ...await original<any>(), listFullPublishDrafts: vi.fn(async () => []), saveFullPublishDraft: vi.fn(), deleteFullPublishDraft: vi.fn() }));
 // 保留真实的 reactive 指引状态，便于断言指引开关对发布页的影响。
 vi.mock('../../../utils/shuzilmDeviceGuide', async (original) => ({ ...await original<any>(), openShuzilmGuide: vi.fn(), hasActiveShuzilmDeviceId: vi.fn(async () => false) }));
@@ -151,16 +153,89 @@ describe('完整发帖流程', () => {
     expect(saveFullPublishDraft).toHaveBeenLastCalledWith('123', expect.any(String), expect.objectContaining({ extraOptions: expect.objectContaining({ includeDeviceModel: false }) }));
     wrapper.unmount();
   });
-  it('输入井号触发话题选择并替换正在输入的片段', async () => {
+  it('输入井号就地展开话题联想，选中即替换正在输入的片段', async () => {
     const wrapper = await openDialog();
     await typeText(wrapper, '内容 #摄');
-    const picker = wrapper.findComponent({ name: 'PublishTopicPicker' });
-    expect(picker.exists()).toBe(true);
-    expect(picker.props('initialQuery')).toBe('摄');
-    picker.vm.$emit('select', { id: '1', title: '摄影' });
+    // 联想面板挂在正文底部，不再跳转独立话题搜索页。
+    const suggestions = wrapper.findComponent({ name: 'PublishTopicSuggestions' });
+    expect(suggestions.exists()).toBe(true);
+    expect(wrapper.findComponent({ name: 'PublishTopicPicker' }).exists()).toBe(false);
+    expect(suggestions.props('query')).toBe('摄');
+    suggestions.vm.$emit('select', { id: '1', title: '摄影' });
     await flushPromises();
     expect(wrapper.get('[role=textbox]').text()).toBe('内容 #摄影#');
-    expect(wrapper.findComponent({ name: 'PublishTopicPicker' }).exists()).toBe(false);
+    expect(wrapper.findComponent({ name: 'PublishTopicSuggestions' }).exists()).toBe(false);
+    wrapper.unmount();
+  });
+
+  it('话题联想候选项数量跟随可用高度变化', async () => {
+    const wrapper = await openDialog();
+    await typeText(wrapper, '#手机');
+    const suggestions = wrapper.findComponent({ name: 'PublishTopicSuggestions' });
+    expect(suggestions.props('maxItems')).toBeGreaterThanOrEqual(3);
+    expect(suggestions.props('maxItems')).toBeLessThanOrEqual(8);
+    expect(suggestions.props('maxHeight')).toBeGreaterThan(0);
+    // 删除井号片段后联想面板收起，不残留候选。
+    wrapper.get('[role=textbox]').element.textContent = '#';
+    await wrapper.get('[role=textbox]').trigger('input', { inputType: 'deleteContentBackward' });
+    expect(wrapper.findComponent({ name: 'PublishTopicSuggestions' }).exists()).toBe(true);
+    wrapper.get('[role=textbox]').element.textContent = '没有井号';
+    await wrapper.get('[role=textbox]').trigger('input', { inputType: 'deleteContentBackward' });
+    expect(wrapper.findComponent({ name: 'PublishTopicSuggestions' }).exists()).toBe(false);
+    wrapper.unmount();
+  });
+
+  it('联想候选支持键盘上下选择与回车确认', async () => {
+    vi.mocked(CoolapkTauriAPI.searchPublishTopics).mockResolvedValue({ code: 200, data: [{ id: '1', title: '摄影', entityType: 'topic' }, { id: '2', title: '摄影器材', entityType: 'topic' }] } as any);
+    const wrapper = await openDialog();
+    document.body.appendChild(wrapper.element);
+    await typeText(wrapper, '#摄');
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    await flushPromises();
+    expect(wrapper.findAll('.topic-suggest-item').map((item) => item.text())).toEqual(['#摄影', '#摄影器材', '#摄新建话题']);
+    await wrapper.get('[role=textbox]').trigger('keydown', { key: 'ArrowDown' });
+    await wrapper.get('[role=textbox]').trigger('keydown', { key: 'Enter' });
+    await flushPromises();
+    expect(wrapper.get('[role=textbox]').text()).toBe('#摄影器材#');
+    expect(wrapper.findComponent({ name: 'PublishTopicSuggestions' }).exists()).toBe(false);
+    wrapper.unmount();
+  });
+
+  it('话题是不可分割的整体：结尾井号只在文本里，退格整块移除', async () => {
+    const wrapper = await openDialog();
+    // 光标定位依赖真实 DOM 选区，jsdom 只对挂载到 document 的节点生效。
+    document.body.appendChild(wrapper.element);
+    await typeText(wrapper, '#摄影# 后续');
+    const chip = wrapper.get('.publish-topic');
+    expect(chip.attributes('contenteditable')).toBe('false');
+    expect(chip.find('.publish-topic-tail').text()).toBe('#');
+    expect(wrapper.get('[role=textbox]').text()).toBe('#摄影# 后续');
+    const editor = wrapper.get('[role=textbox]').element;
+    const selection = window.getSelection()!;
+    const caret = document.createRange();
+    caret.setStart(editor.childNodes[1], 0);
+    caret.collapse(true);
+    selection.removeAllRanges(); selection.addRange(caret);
+    await wrapper.get('[role=textbox]').trigger('keydown', { key: 'Backspace' });
+    expect(wrapper.find('.publish-topic').exists()).toBe(false);
+    expect(editor.textContent).toBe(' 后续');
+    wrapper.unmount();
+  });
+
+  it('选区只盖住话题一部分时也整块删除，不留纯文本残片', async () => {
+    const wrapper = await openDialog();
+    document.body.appendChild(wrapper.element);
+    await typeText(wrapper, '#摄影# 后续');
+    const editor = wrapper.get('[role=textbox]').element;
+    const chip = wrapper.get('.publish-topic').element;
+    const selection = window.getSelection()!;
+    const range = document.createRange();
+    range.setStartBefore(chip);
+    range.setEnd(editor.childNodes[1], 1);
+    selection.removeAllRanges(); selection.addRange(range);
+    await wrapper.get('[role=textbox]').trigger('keydown', { key: 'Delete' });
+    expect(wrapper.find('.publish-topic').exists()).toBe(false);
+    expect(editor.textContent).toBe('后续');
     wrapper.unmount();
   });
   it('发布请求包含板块、子板块、可见范围和附加内容', async () => {
@@ -314,10 +389,24 @@ describe('完整发帖流程', () => {
     Object.defineProperty(input.element, 'files', { value: [file], configurable: true });
     await input.trigger('change'); await flushPromises();
     expect(wrapper.find('.publish-video-preview').exists()).toBe(true);
-    expect(wrapper.get('button[title="添加图片"]').attributes('disabled')).toBeDefined();
+    expect(wrapper.get('button[title="添加图片或视频"]').attributes('disabled')).toBeDefined();
     await wrapper.findAll('button').find(button => button.text() === '立即发布')!.trigger('click'); await flushPromises();
     expect(CoolapkTauriAPI.uploadPublishVideo).toHaveBeenCalledWith(expect.any(Uint8Array), 'clip.mp4', expect.any(Uint8Array), 1000);
     expect(CoolapkTauriAPI.createFeed).toHaveBeenCalledWith('', undefined, undefined, expect.objectContaining({ mediaUrl: 'https://video.example/clip.mp4', mediaInfo: '{"mediaType":"video"}' }));
+    wrapper.unmount();
+  });
+
+  it('图片入口选到视频时按视频动态处理，不再拒绝', async () => {
+    const file = new File(['video'], 'clip.mp4', { type: 'video/mp4' }), cover = new File(['cover'], 'cover.jpg', { type: 'image/jpeg' });
+    vi.mocked(preparePublishVideo).mockResolvedValue({ file, cover, duration: 1000, preview: 'blob:preview', coverPreview: '封面' });
+    const wrapper = await openDialog();
+    const input = wrapper.get('input[accept*="image/*"]');
+    expect(input.attributes('accept')).toContain('.mp4');
+    Object.defineProperty(input.element, 'files', { value: [file], configurable: true });
+    await input.trigger('change'); await flushPromises();
+    expect(preparePublishVideo).toHaveBeenCalledWith(file);
+    expect(wrapper.find('.publish-video-preview').exists()).toBe(true);
+    expect(wrapper.text()).not.toContain('只能发动态图片');
     wrapper.unmount();
   });
 
