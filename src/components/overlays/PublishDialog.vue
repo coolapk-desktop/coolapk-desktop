@@ -112,8 +112,8 @@
         class="publish-textarea custom-scrollbar"
         @input="handleEditorInput"
         @keydown="handleEditorKeydown"
-        @keyup="topicInsertOffset = editorOffset()"
-        @mouseup="topicInsertOffset = editorOffset()"
+        @keyup="syncTopicTriggerOnCaret"
+        @mouseup="syncTopicTriggerOnCaret"
         @paste="handleEditorPaste"
         @copy="handleEditorCopy"
         @cut="handleEditorCut"
@@ -166,6 +166,19 @@
       </div>
       <!-- APK submit_feed_v8 的推荐区与工具区固定在编辑区底部。 -->
       <div class="publish-bottom-area">
+      <!-- 输入「#」后就地展开话题联想：不跳页、选中即插入，候选条数随可用高度变化。 -->
+      <div ref="topicSuggestAnchor" class="topic-suggest-anchor">
+        <PublishTopicSuggestions
+          v-if="showTopicSuggest && publishMode === 'feed' && !previewMode"
+          ref="topicSuggestRef"
+          :uid="currentDraftAccount()"
+          :query="topicQuery"
+          :max-items="topicSuggestLimit"
+          :max-height="topicSuggestMaxHeight"
+          @select="selectPublishTopic"
+          @more="openFullTopicPicker"
+        />
+      </div>
       <PublishTopicRecommendations :node-type="publishTarget?.type === 'tag' || publishTarget?.type === 'phone' ? '3' : publishTarget?.type === 'apk' ? '1' : publishTarget?.type === 'product_phone' ? '7' : '0'" :node-name="publishTarget?.title || ''" :uid="currentDraftAccount()" :text="topicSourceText" :cursor="topicInsertOffset" :refresh="topicRefresh" @select="insertRecommendedTopic" />
 
       <!-- 分类表情面板 -->
@@ -173,7 +186,6 @@
 
       <!-- 话题选择器保留正文光标，选择后替换正在输入的井号片段。 -->
       <PublishTopicPicker v-if="showTopicPanel" :uid="currentDraftAccount()" :initial-query="topicQuery" @select="selectPublishTopic" @close="showTopicPanel = false" />
-
       <PublishMentionPicker v-if="showMentionPanel" :uid="currentDraftAccount()" :initial-query="mentionQuery" @select="selectMentionUsers" @close="showMentionPanel = false" />
 
       <div class="publish-toolbar">
@@ -187,7 +199,7 @@
           >
             <PublishIcon name="emotion" /> <span>表情</span>
           </button>
-          <button class="tool-btn" :disabled="publishMode !== 'article' && !!videoAttachment" title="添加图片" @click="triggerImageUpload"><PublishIcon name="photo" /> <span>图片</span></button>
+          <button class="tool-btn" :disabled="publishMode !== 'article' && !!videoAttachment" title="添加图片或视频" @click="triggerImageUpload"><PublishIcon name="photo" /> <span>图片</span></button>
           <button class="tool-btn" title="@酷友" @mousedown.prevent @click="insertAtMention"><PublishIcon name="mention" /> <span>提醒</span></button>
           <button
             class="tool-btn"
@@ -271,6 +283,7 @@ import PublishIcon from './PublishIcon.vue';
 import PublishOptionSheet from './PublishOptionSheet.vue';
 import '../../styles/publish.css';
 import PublishTopicPicker from './PublishTopicPicker.vue';
+import PublishTopicSuggestions from './PublishTopicSuggestions.vue';
 import PublishTargetPicker from './PublishTargetPicker.vue';
 import PublishExtras from './PublishExtras.vue';
 import type { PublishMode, PublishTarget, PublishOptions, PublishVote } from '../../types/publish';
@@ -438,6 +451,14 @@ const restoredDraftNotice = ref(false);
 const showEmojiPanel = ref(false);
 const { addRecent } = useRecentEmojis();
 const showTopicPanel = ref(false);
+// 正文里输入「#」后就地展开联想候选，与独立的话题搜索页分开维护。
+const showTopicSuggest = ref(false);
+const topicSuggestAnchor = ref<HTMLElement | null>(null);
+const topicSuggestRef = ref<{ move: (delta: number) => void; selectActive: () => boolean } | null>(null);
+const topicSuggestMaxHeight = ref(300);
+// 每条候选 52px（含条目内外边距），可见条数完全由可用高度决定。
+const TOPIC_SUGGEST_ITEM_HEIGHT = 52;
+const topicSuggestLimit = computed(() => Math.max(3, Math.min(8, Math.floor(topicSuggestMaxHeight.value / TOPIC_SUGGEST_ITEM_HEIGHT))));
 const showMentionPanel = ref(false);
 const mentionQuery = ref('');
 const mentionTriggerStart = ref<number | null>(null);
@@ -468,6 +489,8 @@ let saveRevision = 0;
 let pendingDraftSave: Promise<void> | null = null;
 onBeforeUnmount(() => {
   finishImageDrag();
+  document.removeEventListener('pointerdown', handleTopicSuggestOutside, true);
+  window.removeEventListener('resize', measureTopicSuggest);
   // 兜底：防抖计时器还在等待时组件被卸载，也要把当前内容落盘一次。
   const hadPendingDraftTimer = draftTimer !== undefined;
   clearTimeout(draftTimer);
@@ -556,6 +579,7 @@ async function applyDraftState(state: PublishDraftState, id: string) {
   extraOptions.value = state.extraOptions;
   attachmentTitle.value = state.attachmentTitle;
   showTopicPanel.value = false;
+  showTopicSuggest.value = false;
   showMentionPanel.value = false;
   previewMode.value = false;
   await nextTick();
@@ -603,6 +627,7 @@ async function setPublishMode(mode: PublishMode) {
   previewMode.value = false;
   showEmojiPanel.value = false;
   showTopicPanel.value = false;
+  showTopicSuggest.value = false;
   showMentionPanel.value = false;
   showMore.value = false;
   errorMessage.value = '';
@@ -668,6 +693,7 @@ watch(() => appStore.isPublishOpen, async (open) => {
     previewMode.value = false;
     showEmojiPanel.value = false;
     showTopicPanel.value = false;
+    showTopicSuggest.value = false;
     showMentionPanel.value = false;
     mentionTriggerStart.value = null;
     topicQuery.value = '';
@@ -765,6 +791,18 @@ watch([publishMode, questionTitle, voteDraft, secondHandDraft, articleState, mes
   }, 600);
 }, { deep: true });
 
+// 联想面板展开时随窗口尺寸重算可用高度，点面板外部则收起。
+watch(showTopicSuggest, (open) => {
+  if (open) {
+    document.addEventListener('pointerdown', handleTopicSuggestOutside, true);
+    window.addEventListener('resize', measureTopicSuggest);
+    void nextTick(() => measureTopicSuggest());
+  } else {
+    document.removeEventListener('pointerdown', handleTopicSuggestOutside, true);
+    window.removeEventListener('resize', measureTopicSuggest);
+  }
+});
+
 watch(previewMode, async (preview) => {
   if (!preview) { await nextTick(); renderEditor(); }
 });
@@ -799,6 +837,10 @@ function editorOffset(): number {
   return editorText(range.cloneContents()).length;
 }
 
+function isTopicChip(node: Node | null): boolean {
+  return node instanceof HTMLElement && node.classList.contains('publish-topic');
+}
+
 function setEditorOffset(offset: number) {
   const editor = messageInput.value;
   if (!editor) return;
@@ -806,20 +848,27 @@ function setEditorOffset(offset: number) {
   const range = document.createRange();
   let remaining = offset;
   let found = false;
-  const nodes = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
-  while (nodes.nextNode()) {
-    const node = nodes.currentNode;
-    if (node instanceof HTMLImageElement) {
-      const length = node.alt.length;
-      if (remaining === 0) { range.setStartBefore(node); found = true; break; }
-      if (remaining <= length) { range.setStartAfter(node); found = true; break; }
-      remaining -= length;
-    } else if (node.nodeType === Node.TEXT_NODE) {
-      const length = node.textContent?.length || 0;
-      if (remaining <= length) { range.setStart(node, remaining); found = true; break; }
-      remaining -= length;
+  // 话题块和表情图片都是原子节点，光标只能落在它们前后。
+  const walk = (parent: Node): boolean => {
+    for (const node of Array.from(parent.childNodes)) {
+      const atomLength = isTopicChip(node)
+        ? (node as HTMLElement).textContent?.length || 0
+        : node instanceof HTMLImageElement ? node.alt.length : -1;
+      if (atomLength >= 0) {
+        if (remaining === 0) { range.setStartBefore(node); found = true; return true; }
+        if (remaining <= atomLength) { range.setStartAfter(node); found = true; return true; }
+        remaining -= atomLength;
+      } else if (node.nodeType === Node.TEXT_NODE) {
+        const length = node.textContent?.length || 0;
+        if (remaining <= length) { range.setStart(node, remaining); found = true; return true; }
+        remaining -= length;
+      } else if (node.nodeType === Node.ELEMENT_NODE && walk(node)) {
+        return true;
+      }
     }
-  }
+    return false;
+  };
+  walk(editor);
   if (!found) range.selectNodeContents(editor);
   range.collapse(!found ? false : true);
   selection?.removeAllRanges();
@@ -833,7 +882,9 @@ function renderEditor(caret?: number) {
   let html = '', end = 0;
   for (const topic of editorTopics(message.value)) {
     html += renderCoolapkEmoji(escapeEditorText(message.value.slice(end, topic.index)));
-    html += `<span class="publish-topic">${renderCoolapkEmoji(escapeEditorText(topic.text))}</span>`;
+    // 话题渲染成不可编辑的整体块：起始井号可见，结尾井号只留在文本里、视觉上隐藏；
+    // 删除时浏览器按原子节点处理，不会留下半截纯文本。
+    html += `<span class="publish-topic" contenteditable="false">${escapeEditorText(topic.text.slice(0, -1))}<span class="publish-topic-tail" aria-hidden="true">#</span></span>`;
     end = topic.index + topic.text.length;
   }
   const nextHtml = html + renderCoolapkEmoji(escapeEditorText(message.value.slice(end)));
@@ -844,6 +895,47 @@ function renderEditor(caret?: number) {
 
 function editorTopics(value: string) {
   return Array.from(value.matchAll(/#[^#\r\n]+#/g)).filter((match) => match[0].slice(1, -1).trim()).map((match) => ({ text: match[0], index: match.index! }));
+}
+
+// 把 DOM 位置换算成纯文本偏移，供话题整块删除使用。
+function offsetAtPoint(node: Node, offset: number): number {
+  const editor = messageInput.value;
+  if (!editor) return 0;
+  const range = document.createRange();
+  range.selectNodeContents(editor);
+  try { range.setEnd(node, offset); } catch { range.collapse(true); }
+  return editorText(range.cloneContents()).length;
+}
+
+function topicChipRanges(): Array<{ chip: HTMLElement; start: number; end: number }> {
+  const editor = messageInput.value;
+  if (!editor) return [];
+  return Array.from(editor.querySelectorAll<HTMLElement>('.publish-topic')).map((chip) => {
+    const before = document.createRange();
+    before.selectNodeContents(editor);
+    before.setEndBefore(chip);
+    const start = editorText(before.cloneContents()).length;
+    return { chip, start, end: start + (chip.textContent?.length || 0) };
+  });
+}
+
+// 话题是不可分割的整体：光标紧邻、或选区部分盖住话题时，都按整块删除。
+function deleteTopicOccurrence(direction: 'backward' | 'forward'): boolean {
+  const editor = messageInput.value;
+  const selection = window.getSelection();
+  if (!editor || !selection?.rangeCount) return false;
+  const range = selection.getRangeAt(0);
+  if (!editor.contains(range.startContainer)) return false;
+  let start = offsetAtPoint(range.startContainer, range.startOffset);
+  let end = range.collapsed ? start : offsetAtPoint(range.endContainer, range.endOffset);
+  const hits = topicChipRanges().filter(item => range.collapsed
+    ? (direction === 'backward' ? item.end === start : item.start === end)
+    : range.intersectsNode(item.chip));
+  if (!hits.length) return false;
+  for (const item of hits) { start = Math.min(start, item.start); end = Math.max(end, item.end); }
+  message.value = message.value.slice(0, start) + message.value.slice(end);
+  renderEditor(start);
+  return true;
 }
 
 // 只在话题结构变化时重绘，普通输入保留原 DOM；删除井号或在话题末尾输入时清除颜色继承。
@@ -882,28 +974,76 @@ function handleEditorInput(event: InputEvent) {
   if (!editor || event.currentTarget !== editor) return;
   if (event.isComposing) { message.value = editorText(editor); return; }
   syncEditor();
-  // 输入未闭合的话题时自动打开选择器；粘贴整段文字不触发选择。
+  // 输入或删除未闭合的话题时都刷新联想候选；粘贴整段文字不触发联想。
+  if (event.inputType !== 'insertFromPaste' && event.inputType !== 'insertFromDrop') updateTopicTrigger();
   if (event.inputType === 'insertText') {
     const offset = editorOffset();
-    const fragment = message.value.slice(0, offset).match(/(?:^|[\s])#([^#\n]{0,80})$/);
-    if (fragment) {
-      topicTriggerStart.value = offset - fragment[1].length - 1;
-      topicInsertOffset.value = offset;
-      topicQuery.value = fragment[1];
-      showTopicPanel.value = true;
-      showEmojiPanel.value = false;
-      showMentionPanel.value = false;
-    } else if (topicTriggerStart.value !== null) { showTopicPanel.value = false; topicTriggerStart.value = null; }
     const mention = message.value.slice(0, offset).match(/(?:^|[\s])@([^@\s]{0,40})$/);
     if (mention) {
       mentionTriggerStart.value = offset - mention[1].length - 1;
       mentionInsertOffset.value = offset;
       mentionQuery.value = mention[1];
       showMentionPanel.value = true;
+      showTopicSuggest.value = false;
       showTopicPanel.value = false;
       showEmojiPanel.value = false;
     } else if (mentionTriggerStart.value !== null) { showMentionPanel.value = false; mentionTriggerStart.value = null; }
   }
+}
+
+// 光标所在的未闭合话题（如「#摄」）就地展开联想候选，不再跳转到单独的话题搜索页。
+function updateTopicTrigger() {
+  if (previewMode.value || publishMode.value !== 'feed') return;
+  const offset = editorOffset();
+  const fragment = message.value.slice(0, offset).match(/(?:^|[\s])#([^#\n]{0,80})$/);
+  if (fragment) {
+    topicTriggerStart.value = offset - fragment[1].length - 1;
+    topicInsertOffset.value = offset;
+    topicQuery.value = fragment[1];
+    openTopicSuggest();
+    return;
+  }
+  if (showTopicSuggest.value || topicTriggerStart.value !== null) closeTopicSuggest();
+}
+
+function openTopicSuggest() {
+  if (showTopicSuggest.value) return;
+  showTopicSuggest.value = true;
+  showTopicPanel.value = false;
+  showEmojiPanel.value = false;
+  showMentionPanel.value = false;
+  showMore.value = false;
+  void nextTick(() => measureTopicSuggest());
+}
+
+function closeTopicSuggest() {
+  showTopicSuggest.value = false;
+  topicTriggerStart.value = null;
+}
+
+// 候选条目数根据可用高度决定：都不需要滚动，屏幕上看到几条就是几条。
+function measureTopicSuggest() {
+  const anchor = topicSuggestAnchor.value;
+  if (!anchor) return;
+  const dialog = anchor.closest<HTMLElement>('.publish-dialog') || anchor.parentElement;
+  const bottom = anchor.getBoundingClientRect().top;
+  const top = (dialog?.getBoundingClientRect().top ?? 0) + 48;
+  topicSuggestMaxHeight.value = Math.max(150, Math.min(bottom - top - 8, Math.round(window.innerHeight * 0.45)));
+}
+function handleTopicSuggestOutside(event: PointerEvent) {
+  const target = event.target as Node | null;
+  if (!target) return;
+  if (topicSuggestAnchor.value?.contains(target) || messageInput.value?.contains(target)) return;
+  closeTopicSuggest();
+}
+function openFullTopicPicker(query: string) {
+  closeTopicSuggest();
+  topicQuery.value = query;
+  showTopicPanel.value = true;
+}
+function syncTopicTriggerOnCaret() {
+  topicInsertOffset.value = editorOffset();
+  if (showTopicSuggest.value) updateTopicTrigger();
 }
 
 function insertAtCursor(text: string, offset?: number) {
@@ -925,6 +1065,16 @@ function insertAtCursor(text: string, offset?: number) {
 }
 
 function handleEditorKeydown(event: KeyboardEvent) {
+  if (event.isComposing) return;
+  // 联想列表展开时，方向键选择、回车确认、Esc 关闭都由编辑器接管，保证焦点不离开正文。
+  if (showTopicSuggest.value) {
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); topicSuggestRef.value?.move(event.key === 'ArrowDown' ? 1 : -1); return; }
+    if (event.key === 'Escape') { event.preventDefault(); closeTopicSuggest(); return; }
+    if (event.key === 'Enter' && topicSuggestRef.value?.selectActive()) { event.preventDefault(); return; }
+  }
+  if (event.key === 'Backspace' || event.key === 'Delete') {
+    if (deleteTopicOccurrence(event.key === 'Backspace' ? 'backward' : 'forward')) { event.preventDefault(); return; }
+  }
   if (event.key === 'Enter' && !event.isComposing) { event.preventDefault(); insertAtCursor('\n'); }
 }
 
@@ -966,6 +1116,7 @@ function selectFavoritePicture(picture: EmojiPicture) {
 }
 
 function insertRecommendedTopic(title: string) {
+  closeTopicSuggest();
   insertPublishText(`#${title}# `);
   if (publishMode.value !== 'article') topicInsertOffset.value = editorOffset();
 }
@@ -975,7 +1126,7 @@ function selectPublishTopic(topic: PublishTopic) {
   if (publishMode.value === 'article') {
     articleComposer.value?.insertTextAtCaret(`#${topic.title}# `);
     showTopicPanel.value = false;
-    topicTriggerStart.value = null;
+    closeTopicSuggest();
     topicQuery.value = '';
     return;
   }
@@ -987,7 +1138,7 @@ function selectPublishTopic(topic: PublishTopic) {
   }
   insertAtCursor(`#${topic.title}# `, start ?? topicInsertOffset.value);
   showTopicPanel.value = false;
-  topicTriggerStart.value = null;
+  closeTopicSuggest();
   topicQuery.value = '';
 }
 
@@ -996,7 +1147,7 @@ async function insertAtMention() {
     mentionTriggerStart.value = null;
     mentionQuery.value = '';
     showMentionPanel.value = !showMentionPanel.value;
-    if (showMentionPanel.value) { showTopicPanel.value = false; showEmojiPanel.value = false; showMore.value = false; }
+    if (showMentionPanel.value) { showTopicPanel.value = false; showTopicSuggest.value = false; showEmojiPanel.value = false; showMore.value = false; }
     return;
   }
   if (previewMode.value) { previewMode.value = false; await nextTick(); renderEditor(); }
@@ -1030,7 +1181,7 @@ function insertPublishText(text: string) {
 
 function toggleEmojiPanel() {
   showEmojiPanel.value = !showEmojiPanel.value;
-  if (showEmojiPanel.value) { showTopicPanel.value = false; showMentionPanel.value = false; showMore.value = false; }
+  if (showEmojiPanel.value) { showTopicPanel.value = false; showTopicSuggest.value = false; showMentionPanel.value = false; showMore.value = false; }
 }
 
 async function toggleTopicPanel() {
@@ -1038,7 +1189,7 @@ async function toggleTopicPanel() {
     topicTriggerStart.value = null;
     topicQuery.value = '';
     showTopicPanel.value = !showTopicPanel.value;
-    if (showTopicPanel.value) { showEmojiPanel.value = false; showMentionPanel.value = false; showMore.value = false; }
+    if (showTopicPanel.value) { showTopicSuggest.value = false; showEmojiPanel.value = false; showMentionPanel.value = false; showMore.value = false; }
     return;
   }
   if (previewMode.value) { previewMode.value = false; await nextTick(); renderEditor(); }
@@ -1046,12 +1197,12 @@ async function toggleTopicPanel() {
   topicTriggerStart.value = null;
   topicQuery.value = '';
   showTopicPanel.value = !showTopicPanel.value;
-  if (showTopicPanel.value) { showEmojiPanel.value = false; showMentionPanel.value = false; showMore.value = false; }
+  if (showTopicPanel.value) { showTopicSuggest.value = false; showEmojiPanel.value = false; showMentionPanel.value = false; showMore.value = false; }
 }
 
 function toggleMorePanel() {
   showMore.value = !showMore.value;
-  if (showMore.value) { showEmojiPanel.value = false; showTopicPanel.value = false; showMentionPanel.value = false; }
+  if (showMore.value) { showEmojiPanel.value = false; showTopicPanel.value = false; showTopicSuggest.value = false; showMentionPanel.value = false; }
 }
 
 function triggerImageUpload() {
@@ -1066,12 +1217,25 @@ function triggerImageUpload() {
   imageInputRef.value?.click();
 }
 
+// 图片入口也接受视频：选中视频时按视频动态处理，避免系统相册「图片与视频」入口选到视频后被拒绝。
+function isVideoLikeFile(file: File) {
+  return /^video\//i.test(file.type) || /\.(mov|mp4|m4v)$/i.test(file.name);
+}
+
+async function attachVideoFile(file: File, revision: number) {
+  const video = await preparePublishVideo(file);
+  if (revision !== openRevision || !appStore.isPublishOpen) { URL.revokeObjectURL(video.preview); return; }
+  clearVideo();
+  videoAttachment.value = video;
+  showMore.value = false;
+}
+
 async function handleVideoSelected(event: Event) {
   const input = event.target as HTMLInputElement, file = input.files?.[0]; input.value = '';
   if (!file || submitting.value || processingMedia.value || images.value.length) return;
   videoPickerHint.value = '';
   const revision = openRevision; processingMedia.value = true; errorMessage.value = '';
-  try { const video = await preparePublishVideo(file); if (revision !== openRevision || !appStore.isPublishOpen) { URL.revokeObjectURL(video.preview); return; } clearVideo(); videoAttachment.value = video; showMore.value = false; }
+  try { await attachVideoFile(file, revision); }
   catch (error) { errorMessage.value = error instanceof Error ? error.message : String(error); }
   finally { processingMedia.value = false; }
 }
@@ -1089,7 +1253,10 @@ async function handleImageSelected(e: Event) {
   const companions = await originalLiveCompanions(files);
   if (revision !== openRevision) { showToast('已切换草稿，本次选择的图片已丢弃', 'info'); return; }
   for (const image of images.value) { if (image.liveIdentifier && !image.liveVideo && companions.has(image.liveIdentifier)) { image.liveVideo = companions.get(image.liveIdentifier); image.url = undefined; } }
-  const photoFiles = files.filter(file => !/\.(mov|mp4)$/i.test(file.name));
+  // 实况原片的动态文件只作为照片的伴生文件；其余视频按普通视频动态处理。
+  const companionFiles = new Set(companions.values());
+  const videoFiles = files.filter(file => isVideoLikeFile(file) && !companionFiles.has(file));
+  const photoFiles = files.filter(file => !/\.(mov|mp4)$/i.test(file.name) && !isVideoLikeFile(file));
   const remain = MAX_IMAGES - images.value.length;
   let dropped = 0;
   if (photoFiles.length > remain) errorMessage.value = `最多只能添加 ${MAX_IMAGES} 张图片`;
@@ -1099,7 +1266,13 @@ async function handleImageSelected(e: Event) {
     catch (failure) { errorMessage.value = `${file.name}：${failure instanceof Error ? failure.message : String(failure)}`; }
   }
   if (dropped) showToast(`已切换草稿，${dropped} 张解析完成的图片未添加`, 'info');
-  if (!photoFiles.length && !companions.size) errorMessage.value = '所选文件不是实况原片中的动态文件；普通视频请从更多 → 视频上传';
+  if (videoFiles.length) {
+    // 二手商品和图文不支持视频动态，这里只提示而不静默丢弃。
+    if (publishMode.value === 'article' || publishMode.value === 'secondHand') errorMessage.value = '当前发布类型不支持视频，请选择图片';
+    else if (photoFiles.length) errorMessage.value = '视频和图片不能同时发布，请分开选择';
+    else if (images.value.length) errorMessage.value = '视频和图片不能同时发布，请先移除已选图片';
+    else await attachVideoFile(videoFiles[0], revision);
+  } else if (!photoFiles.length && !companions.size) errorMessage.value = '所选文件既不是图片也不是可上传的视频，请重新选择';
   } catch (failure) { errorMessage.value = failure instanceof Error ? failure.message : String(failure); } finally { processingMedia.value = false; }
 }
 
@@ -1492,7 +1665,11 @@ async function handlePublish() {
   vertical-align: middle;
 }
 
-.publish-textarea :deep(.publish-topic) { color: var(--brand-primary); }
+.publish-textarea :deep(.publish-topic) { color: var(--brand-primary); cursor: default; }
+/* 话题结尾井号只存在于文本里：视觉上隐藏，删除时随整块一起移除。 */
+.publish-textarea :deep(.publish-topic-tail) { display: none; }
+
+.topic-suggest-anchor { position: relative; height: 0; z-index: 20; }
 
 .preview-box {
   min-height: 140px;
