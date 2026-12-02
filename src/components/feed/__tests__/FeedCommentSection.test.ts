@@ -879,9 +879,11 @@ describe('评论完整信息展示', () => {
     expect(wrapper.text()).not.toContain('加载楼中楼...');
   });
 
-  it('点击评论时间可在相对时间和完整时间之间切换', async () => {
-    const wrapper = mountSection();
-    const timeButton = wrapper.get('.comment-time-button');
+  it.each([false, true])('officialDetail=%s 时评论时间在对应行且可切换完整时间', async officialDetail => {
+    const wrapper = mountSection({}, { officialDetail });
+    const selector = officialDetail ? '.comment-detail-row' : '.comment-meta';
+    const timeButton = wrapper.get(`${selector} > .comment-time-button`);
+    expect(wrapper.findAll('.comment-time-button')).toHaveLength(1);
     expect(timeButton.text()).not.toContain('2026-08-09 10:20:30');
     await timeButton.trigger('click');
     expect(timeButton.text()).toContain('2026-08-09 10:20:30');

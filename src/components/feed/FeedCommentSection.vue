@@ -268,7 +268,7 @@
 
         <!-- 一级评论主体 -->
         <div class="comment-main">
-          <!-- 名字、楼主标签、时间设备 -->
+          <!-- 用户名、身份标签与时间 -->
           <div class="comment-meta">
             <UserHoverCard
               :uid="c.uid || c.userId || c.userInfo?.uid"
@@ -293,23 +293,23 @@
             <span v-if="isPinnedComment(c)" class="badge-pinned">置顶</span>
 
             <span v-if="getCommentUserLevel(c)" class="level-tag">LV{{ getCommentUserLevel(c) }}</span>
+            <button
+              v-if="!officialDetail && displayCommentTime(c)"
+              type="button"
+              class="comment-time-button"
+              :title="isAbsoluteTimeVisible(c) ? '点击恢复相对时间' : '点击查看完整时间'"
+              @click.stop="toggleCommentTime(c)"
+            >
+              <i class="fa-regular fa-clock" aria-hidden="true"></i>
+              {{ displayCommentTime(c) }}
+            </button>
             <span v-if="getCommentVerifyTitle(c)" class="verify-tag" :title="getCommentVerifyTitle(c)">
               <i class="fa-solid fa-circle-check"></i>
               {{ getCommentVerifyTitle(c) }}
             </span>
           </div>
 
-          <div v-if="hasCommentDetails(c)" class="comment-detail-row">
-            <button
-              v-if="displayCommentTime(c)"
-              type="button"
-              class="comment-time-button"
-              :title="isAbsoluteTimeVisible(c) ? '点击恢复相对时间' : '点击查看完整时间'"
-              @click.stop="toggleCommentTime(c)"
-            >
-              <i class="fa-regular fa-clock"></i>
-              {{ displayCommentTime(c) }}
-            </button>
+          <div v-if="!officialDetail && (getCommentDeviceTitle(c) || getCommentFloor(c) || getCommentLocation(c))" class="comment-detail-row">
             <span v-if="getCommentDeviceTitle(c)" class="comment-device" :title="getCommentDeviceTooltip(c)">
               <i class="fa-solid fa-mobile-screen-button"></i>
               {{ displayDeviceName(getCommentDeviceTitle(c)) }}
@@ -336,6 +336,18 @@
             content-type="reply"
             variant="comment"
           />
+
+          <div v-if="officialDetail && displayCommentTime(c)" class="comment-detail-row">
+            <button
+              type="button"
+              class="comment-time-button"
+              :title="isAbsoluteTimeVisible(c) ? '点击恢复相对时间' : '点击查看完整时间'"
+              @click.stop="toggleCommentTime(c)"
+            >
+              <i class="fa-regular fa-clock" aria-hidden="true"></i>
+              {{ displayCommentTime(c) }}
+            </button>
+          </div>
 
           <div class="comment-actions">
             <button
@@ -423,6 +435,16 @@
                   <span v-if="isAuthor(sub)" class="badge-author sub-badge">楼主</span>
                   <span v-if="!isAuthor(sub) && isOwn(sub)" class="badge-identity sub-badge">我</span>
                   <span v-if="getCommentUserLevel(sub)" class="level-tag">LV{{ getCommentUserLevel(sub) }}</span>
+                  <button
+                    v-if="!officialDetail && displayCommentTime(sub)"
+                    type="button"
+                    class="comment-time-button"
+                    :title="isAbsoluteTimeVisible(sub) ? '点击恢复相对时间' : '点击查看完整时间'"
+                    @click.stop="toggleCommentTime(sub)"
+                  >
+                    <i class="fa-regular fa-clock" aria-hidden="true"></i>
+                    {{ displayCommentTime(sub) }}
+                  </button>
                   <span v-if="getCommentVerifyTitle(sub)" class="verify-tag" :title="getCommentVerifyTitle(sub)">
                     <i class="fa-solid fa-circle-check"></i>
                     {{ getCommentVerifyTitle(sub) }}
@@ -435,17 +457,7 @@
                   </template>
 
                 </div>
-                <div v-if="hasCommentDetails(sub)" class="comment-detail-row sub-detail-row">
-                  <button
-                    v-if="displayCommentTime(sub)"
-                    type="button"
-                    class="comment-time-button"
-                    :title="isAbsoluteTimeVisible(sub) ? '点击恢复相对时间' : '点击查看完整时间'"
-                    @click.stop="toggleCommentTime(sub)"
-                  >
-                    <i class="fa-regular fa-clock"></i>
-                    {{ displayCommentTime(sub) }}
-                  </button>
+                <div v-if="!officialDetail && (getCommentDeviceTitle(sub) || getCommentLocation(sub))" class="comment-detail-row sub-detail-row">
                   <span v-if="getCommentDeviceTitle(sub)" class="comment-device" :title="getCommentDeviceTooltip(sub)">
                     <i class="fa-solid fa-mobile-screen-button"></i>
                     {{ displayDeviceName(getCommentDeviceTitle(sub)) }}
@@ -1111,15 +1123,6 @@ function getCommentDeviceTooltip(item: any): string {
     getCommentDeviceRom(item),
     String(item?.deviceBuild ?? item?.device_build ?? '').trim(),
   ].filter(Boolean).join(' · ');
-}
-
-function hasCommentDetails(item: any): boolean {
-  return Boolean(
-    displayCommentTime(item)
-    || getCommentDeviceTitle(item)
-    || getCommentFloor(item)
-    || getCommentLocation(item),
-  );
 }
 
 const myUid = computed(() => (authStore.isLoggedIn ? String(authStore.user?.uid ?? '').trim() : ''));
@@ -2602,7 +2605,6 @@ async function handleSend() {
 .official-detail-comments .comment-username { color: var(--brand-primary); font-size: 14px; font-weight: 400; }
 .official-detail-comments .level-tag, .official-detail-comments .verify-tag { display: none; }
 .official-detail-comments .comment-text { grid-row: 2; grid-column: 1 / -1; font-size: 15px; line-height: 1.65; margin: 4px 0 10px; }
-.official-detail-comments .comment-detail-row > .comment-device, .official-detail-comments .comment-detail-row > .comment-secondary-meta { display: none; }
 .official-detail-comments .comment-image-grid { grid-row: 3; grid-column: 1 / -1; }
 .official-detail-comments .comment-detail-row { grid-row: 4; grid-column: 1; color: var(--text-tertiary); font-size: 11px; align-self: center; }
 .official-detail-comments .comment-actions { grid-row: 4; grid-column: 2; justify-content: flex-end; margin: 0; gap: 14px; }
@@ -2613,7 +2615,7 @@ async function handleSend() {
 .official-detail-comments .sub-reply-thread { grid-row: 5; grid-column: 1 / -1; margin: 12px 0 0; }
 .official-detail-comments .sub-reply-thread { border: 0; padding: 8px; border-radius: 8px; background: var(--surface-hover); }
 .official-detail-comments .sub-reply-row { display: block; padding: 2px 0; }
-.official-detail-comments .sub-reply-avatar, .official-detail-comments .sub-reply-row .user-hover-trigger:has(.sub-reply-avatar), .official-detail-comments .sub-detail-row, .official-detail-comments .sub-reply-actions { display: none; }
+.official-detail-comments .sub-reply-avatar, .official-detail-comments .sub-reply-row .user-hover-trigger:has(.sub-reply-avatar), .official-detail-comments .sub-reply-actions { display: none; }
 .official-detail-comments .sub-reply-main { display: block; }
 .official-detail-comments .sub-reply-meta { display: inline; font-size: 14px; line-height: 1.65; }
 .official-detail-comments .sub-reply-meta :deep(.user-hover-trigger) { display: inline; }
@@ -3252,6 +3254,11 @@ async function handleSend() {
   background: transparent;
   cursor: pointer;
   transition: color var(--duration-fast);
+}
+
+.comment-meta > .comment-time-button,
+.sub-reply-meta > .comment-time-button {
+  white-space: nowrap;
 }
 
 .comment-time-button:hover {
