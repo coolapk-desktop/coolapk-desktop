@@ -44,16 +44,19 @@
     </div>
 
     <div class="secondhand-panel">
-      <div class="listing-product">
+      <div class="listing-product" :class="{ 'is-selected': Boolean(model.product) }">
         <button type="button" class="listing-product-picker" @click="productPickerOpen = true">
-          <i class="fas fa-mobile-alt" aria-hidden="true"></i>
-          <span>
-            <strong>{{ model.product?.title || '选择商品型号' }}</strong>
-            <small v-if="model.product?.config">{{ model.product.config.title }}</small>
+          <span class="listing-product-icon" aria-hidden="true">
+            <i class="fas fa-mobile-alt"></i>
           </span>
-          <i class="fas fa-chevron-right" aria-hidden="true"></i>
+          <span class="listing-product-copy">
+            <strong>{{ model.product?.title || '关联商品型号' }}</strong>
+            <small v-if="model.product?.config" class="listing-product-config">{{ model.product.config.title }}</small>
+            <small v-else-if="!model.product" class="listing-product-placeholder">选择型号与配置，可查看酷回收参考价</small>
+          </span>
+          <i class="fas fa-chevron-right listing-product-arrow" aria-hidden="true"></i>
         </button>
-        <button v-if="model.product" type="button" class="listing-product-clear" aria-label="移除商品型号" @click="model.product = undefined">
+        <button v-if="model.product" type="button" class="listing-product-clear" title="移除商品型号" aria-label="移除商品型号" @click="model.product = undefined">
           <i class="fas fa-times" aria-hidden="true"></i>
         </button>
       </div>
@@ -288,11 +291,10 @@ defineExpose({ focusTitle: () => titleInput.value?.focus() });
 </script>
 
 <style scoped>
-.listing-product { display: flex; align-items: center; gap: 4px; }
-.listing-product-picker, .listing-product-clear {
-  min-height: 44px;
-  border-radius: var(--radius-control);
-  cursor: pointer;
+.listing-product {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
 }
 .listing-product-picker {
   display: flex;
@@ -300,17 +302,94 @@ defineExpose({ focusTitle: () => titleInput.value?.focus() });
   align-items: center;
   gap: 10px;
   min-width: 0;
-  padding: 6px 10px;
+  min-height: 44px;
+  padding: 6px 12px 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface);
   color: var(--text-primary);
   text-align: left;
+  cursor: pointer;
+  transition: border-color var(--duration-fast) var(--ease-default), background-color var(--duration-fast) var(--ease-default);
 }
-.listing-product-picker span { display: grid; flex: 1; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
-.listing-product-picker strong { font-size: 14px; font-weight: 600; }
-.listing-product-picker i, .listing-product-picker small { color: var(--text-secondary); }
-.listing-product-picker small { font-size: 13px; }
-.listing-product-clear { flex: 0 0 44px; color: var(--text-secondary); }
-.listing-product-picker:hover, .listing-product-clear:hover { background: var(--surface-hover); }
-.listing-product-picker:focus-visible, .listing-product-clear:focus-visible { outline: 2px solid var(--brand-primary); outline-offset: -2px; }
+.listing-product-picker:hover {
+  border-color: var(--brand-primary);
+  background: var(--surface-hover);
+}
+.listing-product-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 30px;
+  width: 30px;
+  height: 30px;
+  border-radius: var(--radius-sm);
+  background: var(--background);
+  color: var(--text-secondary);
+  font-size: 13px;
+  transition: background-color var(--duration-fast) var(--ease-default), color var(--duration-fast) var(--ease-default);
+}
+.listing-product.is-selected .listing-product-icon {
+  background: var(--brand-soft);
+  color: var(--brand-primary);
+}
+.listing-product-copy {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.listing-product-copy strong {
+  color: var(--text-primary);
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.listing-product-config {
+  display: inline-flex;
+  align-self: flex-start;
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  background: var(--brand-soft);
+  color: var(--brand-primary);
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+.listing-product-placeholder {
+  color: var(--text-tertiary);
+  font-size: 12px;
+  line-height: 1.3;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.listing-product-arrow {
+  flex-shrink: 0;
+  color: var(--text-tertiary);
+  font-size: 11px;
+}
+.listing-product-clear {
+  display: grid;
+  place-items: center;
+  flex: 0 0 38px;
+  min-height: 44px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--text-tertiary);
+  font-size: 13px;
+  cursor: pointer;
+  transition: border-color var(--duration-fast) var(--ease-default), color var(--duration-fast) var(--ease-default), background-color var(--duration-fast) var(--ease-default);
+}
+.listing-product-clear:hover {
+  border-color: rgba(240, 68, 68, 0.35);
+  background: rgba(240, 68, 68, 0.08);
+  color: var(--danger);
+}
+.listing-product-picker:focus-visible,
+.listing-product-clear:focus-visible { outline: 2px solid var(--brand-primary); outline-offset: -2px; }
 
 .secondhand-composer {
   display: flex;
@@ -423,6 +502,8 @@ defineExpose({ focusTitle: () => titleInput.value?.focus() });
   border: 1px solid var(--border-light);
   border-radius: var(--radius-card);
   background: var(--background);
+  --recovery-bg: var(--surface);
+  --recovery-border: var(--border);
 }
 
 .secondhand-fields {

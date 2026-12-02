@@ -10,10 +10,18 @@
     </div>
 
     <div v-else class="history-two-columns">
-      <nav class="history-view-switch" aria-label="历史记录类型">
-        <button type="button" :aria-pressed="!isRecentView" @click="selectHistoryView(false)">浏览历史</button>
-        <button type="button" :aria-pressed="isRecentView" @click="selectHistoryView(true)">最近访问</button>
-      </nav>
+      <div class="history-switch-bar">
+        <nav class="history-view-switch" aria-label="历史记录类型">
+          <button type="button" :aria-pressed="!isRecentView" @click="selectHistoryView(false)">
+            <i class="far fa-clock" aria-hidden="true"></i>
+            <span>浏览历史</span>
+          </button>
+          <button type="button" :aria-pressed="isRecentView" @click="selectHistoryView(true)">
+            <i class="fas fa-compass" aria-hidden="true"></i>
+            <span>最近访问</span>
+          </button>
+        </nav>
+      </div>
       <RecentVisitList v-if="isRecentView" ref="recentList" :account-uid="String(authStore.user?.uid || '')" />
       <main v-else class="history-main-timeline">
         <div class="section-title-row">
@@ -685,10 +693,47 @@ async function refreshMobilePage() {
   box-sizing: border-box;
 }
 
-.history-view-switch { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 12px; }
-.history-view-switch button { min-height: 40px; padding: 0 14px; border-radius: var(--radius-control); color: var(--text-secondary); font-size: 14px; cursor: pointer; }
-.history-view-switch button:hover { background: var(--surface-hover); }
-.history-view-switch button[aria-pressed="true"] { background: var(--brand-soft); color: var(--text-primary); font-weight: 600; }
+.history-switch-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.history-view-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+}
+
+.history-view-switch button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 13.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color var(--duration-fast) var(--ease-default), color var(--duration-fast) var(--ease-default);
+}
+
+.history-view-switch button i { font-size: 12px; }
+.history-view-switch button:hover { color: var(--text-primary); }
+.history-view-switch button[aria-pressed="true"] {
+  background: var(--brand-soft);
+  color: var(--brand-primary);
+  font-weight: 600;
+}
 .history-view-switch button:focus-visible { outline: 2px solid var(--brand-primary); outline-offset: -2px; }
 
 .history-main-timeline {

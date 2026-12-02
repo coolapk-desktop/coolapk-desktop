@@ -1,11 +1,24 @@
 <template>
   <button v-if="quote" type="button" class="recovery-price" @click.stop="openQuote">
-    <span>酷回收预估价格</span>
-    <strong>{{ formattedPrice }}</strong>
-    <i class="fas fa-arrow-up-right-from-square" aria-hidden="true"></i>
+    <span class="recovery-icon" aria-hidden="true"><i class="fas fa-recycle"></i></span>
+    <span class="recovery-copy">
+      <span class="recovery-title">酷回收预估价格</span>
+      <small class="recovery-sub">点击前往官方回收查看详细估价</small>
+    </span>
+    <span class="recovery-value">
+      <strong>{{ formattedPrice }}</strong>
+      <i class="fas fa-arrow-up-right-from-square recovery-arrow" aria-hidden="true"></i>
+    </span>
   </button>
-  <div v-else-if="loading" class="recovery-state" role="status">正在读取回收参考价…</div>
-  <div v-else-if="failed" class="recovery-state" role="status">回收参考价加载失败 <button type="button" @click.stop="retry += 1">重试</button></div>
+  <div v-else-if="loading" class="recovery-state" role="status">
+    <i class="fas fa-circle-notch fa-spin" aria-hidden="true"></i>
+    <span>正在读取回收参考价…</span>
+  </div>
+  <div v-else-if="failed" class="recovery-state is-error" role="status">
+    <i class="fas fa-exclamation-circle" aria-hidden="true"></i>
+    <span>回收参考价加载失败</span>
+    <button type="button" class="recovery-retry" @click.stop="retry += 1">重试</button>
+  </div>
 </template>
 
 <script setup lang="ts">
@@ -59,22 +72,93 @@ function openQuote() {
 </script>
 
 <style scoped>
-.recovery-price, .recovery-state {
+.recovery-price,
+.recovery-state {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   width: 100%;
-  min-height: 42px;
+  min-height: 44px;
   padding: 8px 12px;
+  border: 1px solid var(--recovery-border, var(--border-light));
   border-radius: var(--radius-control);
-  background: var(--background);
+  background: var(--recovery-bg, var(--background));
   color: var(--text-secondary);
   text-align: left;
   font-size: 13px;
+  transition: border-color var(--duration-fast) var(--ease-default), background-color var(--duration-fast) var(--ease-default);
 }
 .recovery-price { cursor: pointer; }
-.recovery-price:hover { background: var(--surface-hover); }
+.recovery-price:hover { border-color: var(--brand-primary); background: var(--surface-hover); }
 .recovery-price:focus-visible { outline: 2px solid var(--brand-primary); outline-offset: -2px; }
-.recovery-price strong { margin-inline-start: auto; color: var(--text-primary); font-size: 16px; font-variant-numeric: tabular-nums; }
-.recovery-state button { color: var(--brand-primary); cursor: pointer; }
+.recovery-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 30px;
+  width: 30px;
+  height: 30px;
+  border-radius: var(--radius-sm);
+  background: var(--brand-soft);
+  color: var(--brand-primary);
+  font-size: 13px;
+}
+.recovery-copy {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.recovery-title {
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.recovery-sub {
+  color: var(--text-tertiary);
+  font-size: 11.5px;
+  line-height: 1.3;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.recovery-value {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  margin-inline-start: auto;
+}
+.recovery-price strong {
+  color: var(--brand-primary);
+  font-size: 16px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.recovery-arrow {
+  color: var(--text-tertiary);
+  font-size: 11px;
+  transition: color var(--duration-fast) var(--ease-default), transform var(--duration-fast) var(--ease-default);
+}
+.recovery-price:hover .recovery-arrow {
+  color: var(--brand-primary);
+  transform: translate(1px, -1px);
+}
+.recovery-state.is-error {
+  border-color: rgba(240, 68, 68, 0.25);
+  color: var(--text-secondary);
+}
+.recovery-state.is-error > i { color: var(--danger); }
+.recovery-retry {
+  margin-inline-start: auto;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--brand-soft);
+  color: var(--brand-primary);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.recovery-retry:hover { opacity: 0.88; }
 </style>

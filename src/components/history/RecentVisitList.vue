@@ -1,19 +1,44 @@
 <template>
   <section class="recent-visit-list" aria-label="最近访问记录">
     <div v-if="rows.length" class="recent-visit-toolbar">
-      <AppButton size="sm" variant="ghost" :disabled="busy" @click="manage('clear')">清空最近访问</AppButton>
+      <div class="recent-visit-heading">
+        <h2>最近访问</h2>
+        <span class="recent-visit-count">{{ rows.length }} 条</span>
+        <span v-if="pinnedCount" class="recent-visit-pinned-count"><i class="fas fa-thumbtack" aria-hidden="true"></i> {{ pinnedCount }} 条置顶</span>
+      </div>
+      <AppButton size="sm" variant="ghost" icon="fas fa-trash-can" :disabled="busy" @click="manage('clear')">清空最近访问</AppButton>
     </div>
     <LoadingState v-if="loading && !rows.length" text="正在读取最近访问…" />
     <ErrorState v-else-if="error && !rows.length" title="最近访问加载失败" :message="error" @retry="load(true)" />
-    <EmptyState v-else-if="!rows.length" title="暂无最近访问记录" />
+    <EmptyState v-else-if="!rows.length" title="暂无最近访问记录" description="在酷安访问过的用户、话题、数码与应用会同步显示在这里" />
     <ul v-else class="recent-visit-rows">
       <li v-for="row in rows" :key="row.id" class="recent-visit-row" :class="{ 'is-pinned': row.pinned }">
         <button type="button" class="recent-visit-open" :disabled="!row.url" @click="openRow(row)">
-          <AppImage v-if="row.logo" :src="row.logo" alt="" class="recent-visit-logo" fit="cover" />
-          <span v-else class="recent-visit-logo recent-visit-placeholder"><i :class="typeMeta(row.targetType).icon" aria-hidden="true"></i></span>
+          <AppImage
+            v-if="row.logo"
+            :src="row.logo"
+            alt=""
+            class="recent-visit-logo"
+            :class="{ 'is-round': row.targetType.toLowerCase() === 'user' }"
+            fit="cover"
+          />
+          <span
+            v-else
+            class="recent-visit-logo recent-visit-placeholder"
+            :class="{ 'is-round': row.targetType.toLowerCase() === 'user' }"
+          ><i :class="typeMeta(row.targetType).icon" aria-hidden="true"></i></span>
           <span class="recent-visit-copy">
-            <strong>{{ row.title }}</strong>
-            <span>{{ typeMeta(row.targetType).label }}<template v-if="row.subtitle"> · {{ row.subtitle }}</template></span>
+            <span class="recent-visit-title-row">
+              <strong>{{ row.title }}</strong>
+              <span v-if="row.pinned" class="recent-visit-pin-badge">置顶</span>
+            </span>
+            <span class="recent-visit-meta-row">
+              <span class="recent-visit-type-tag" :class="`type-${typeKey(row.targetType)}`">
+                <i :class="typeMeta(row.targetType).icon" aria-hidden="true"></i>
+                {{ typeMeta(row.targetType).label }}
+              </span>
+              <span v-if="row.subtitle" class="recent-visit-subtitle">{{ row.subtitle }}</span>
+            </span>
           </span>
         </button>
         <div class="recent-visit-actions">
@@ -75,6 +100,7 @@ const hasMore = ref(true);
 const page = ref(1);
 const mutation = ref<symbol | null>(null);
 const busy = computed(() => loading.value || !!mutation.value);
+const pinnedCount = computed(() => rows.value.filter(row => row.pinned).length);
 let requestSequence = 0;
 let lastItem = '';
 
@@ -83,6 +109,10 @@ const types: Record<string, { label: string; icon: string }> = {
   dyh: { label: '看看号', icon: 'fas fa-newspaper' }, feed: { label: '动态', icon: 'fas fa-align-left' },
   user: { label: '用户', icon: 'fas fa-user' }, topic: { label: '话题', icon: 'fas fa-hashtag' },
 };
+function typeKey(type: string) {
+  const key = type.toLowerCase();
+  return key in types ? key : 'other';
+}
 function typeMeta(type: string) {
   return types[type.toLowerCase()] || { label: '其他', icon: 'far fa-clock' };
 }
@@ -202,30 +232,169 @@ defineExpose({ busy, refresh: () => load(true) });
 
 <style scoped>
 .recent-visit-list { min-width: 0; width: 100%; }
-.recent-visit-toolbar { display: flex; justify-content: flex-end; margin-bottom: 8px; }
-.recent-visit-rows { list-style: none; margin: 0; padding: 0; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface); }
-.recent-visit-row { display: flex; min-height: 62px; align-items: center; gap: 8px; padding-inline: 12px; }
+.recent-visit-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 4px 0 12px;
+}
+.recent-visit-heading {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.recent-visit-heading h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.recent-visit-count {
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  border: 1px solid var(--border-light);
+  color: var(--text-tertiary);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+.recent-visit-pinned-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--brand-soft);
+  color: var(--brand-primary);
+  font-size: 11.5px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.recent-visit-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+}
+.recent-visit-row {
+  display: flex;
+  min-height: 64px;
+  align-items: center;
+  gap: 8px;
+  padding-inline: 14px 10px;
+  transition: background-color var(--duration-fast) var(--ease-default);
+}
 .recent-visit-row + .recent-visit-row { border-top: 1px solid var(--border-light); }
-.recent-visit-row.is-pinned { background: color-mix(in srgb, var(--brand-primary) 6%, var(--surface)); }
-.recent-visit-open { display: flex; flex: 1; align-items: center; gap: 12px; align-self: stretch; min-width: 0; padding: 8px 2px; text-align: left; cursor: pointer; }
+.recent-visit-row:hover { background: var(--surface-hover); }
+.recent-visit-row.is-pinned {
+  background: rgba(16, 183, 104, 0.06);
+  background: color-mix(in srgb, var(--brand-primary) 7%, var(--surface));
+}
+.recent-visit-row.is-pinned:hover {
+  background: rgba(16, 183, 104, 0.1);
+  background: color-mix(in srgb, var(--brand-primary) 11%, var(--surface));
+}
+.recent-visit-open {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 12px;
+  align-self: stretch;
+  min-width: 0;
+  padding: 10px 2px;
+  text-align: left;
+  cursor: pointer;
+}
 .recent-visit-open:disabled { cursor: default; }
-.recent-visit-logo { width: 38px; height: 38px; flex: 0 0 38px; border-radius: var(--radius-control); overflow: hidden; }
-.recent-visit-placeholder { display: grid; place-items: center; background: var(--background-secondary); color: var(--text-secondary); }
-.recent-visit-copy { display: grid; gap: 3px; min-width: 0; }
-.recent-visit-copy strong, .recent-visit-copy span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.recent-visit-copy strong { font-size: 14px; color: var(--text-primary); }
-.recent-visit-copy span { font-size: 12px; color: var(--text-secondary); }
-.recent-visit-actions { display: flex; flex-shrink: 0; }
-.recent-visit-actions button { display: grid; place-items: center; width: 38px; height: 38px; border-radius: var(--radius-control); color: var(--text-secondary); cursor: pointer; }
-.recent-visit-actions button:disabled { opacity: 0.55; cursor: default; }
-.recent-visit-actions button:hover:not(:disabled) { background: var(--surface-hover); }
-.recent-visit-actions .is-active { color: var(--brand-primary); }
-.recent-visit-actions .recent-visit-delete:hover:not(:disabled) { color: var(--danger); }
+.recent-visit-logo {
+  width: 40px;
+  height: 40px;
+  flex: 0 0 40px;
+  border-radius: var(--radius-control);
+  overflow: hidden;
+  border: 1px solid var(--border-light);
+}
+.recent-visit-logo.is-round { border-radius: 50%; }
+.recent-visit-placeholder {
+  display: grid;
+  place-items: center;
+  background: var(--background-secondary);
+  color: var(--text-secondary);
+  border-color: transparent;
+}
+.recent-visit-copy { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1; }
+.recent-visit-title-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.recent-visit-title-row strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.recent-visit-pin-badge {
+  flex-shrink: 0;
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+  background: var(--brand-soft);
+  color: var(--brand-primary);
+  font-size: 11px;
+  font-weight: 600;
+}
+.recent-visit-meta-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.recent-visit-type-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  background: var(--background);
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 500;
+}
+.recent-visit-type-tag i { font-size: 10px; }
+.recent-visit-type-tag.type-user { background: rgba(47, 128, 237, 0.1); color: #2f80ed; }
+.recent-visit-type-tag.type-topic { background: rgba(245, 159, 0, 0.12); color: #d98200; }
+.recent-visit-type-tag.type-product { background: var(--brand-soft); color: var(--brand-primary); }
+.recent-visit-type-tag.type-apk { background: rgba(139, 92, 246, 0.12); color: #8b5cf6; }
+.recent-visit-subtitle {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--text-tertiary);
+}
+.recent-visit-actions { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+.recent-visit-actions button {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius-control);
+  color: var(--text-tertiary);
+  font-size: 13.5px;
+  cursor: pointer;
+  transition: background-color var(--duration-fast) var(--ease-default), color var(--duration-fast) var(--ease-default);
+}
+.recent-visit-actions button:disabled { opacity: 0.5; cursor: default; }
+.recent-visit-actions button:hover:not(:disabled) { background: var(--background); color: var(--text-primary); }
+.recent-visit-actions .is-active { background: var(--brand-soft); color: var(--brand-primary); }
+.recent-visit-actions .is-active:hover:not(:disabled) { background: var(--brand-soft); color: var(--brand-primary); opacity: 0.88; }
+.recent-visit-actions .recent-visit-delete:hover:not(:disabled) { background: rgba(240, 68, 68, 0.1); color: var(--danger); }
 .recent-visit-open:focus-visible, .recent-visit-actions button:focus-visible { outline: 2px solid var(--brand-primary); outline-offset: -2px; }
 .recent-visit-pagination { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 8px; padding-block: 16px; color: var(--text-secondary); font-size: 13px; }
 @media (max-width: 600px) {
-  .recent-visit-row { padding-inline: 8px; gap: 2px; }
-  .recent-visit-open { gap: 8px; }
-  .recent-visit-actions button { width: 44px; height: 44px; }
+  .recent-visit-row { padding-inline: 10px 6px; gap: 4px; }
+  .recent-visit-open { gap: 10px; }
+  .recent-visit-actions { gap: 2px; }
+  .recent-visit-actions button { width: 40px; height: 40px; }
 }
 </style>

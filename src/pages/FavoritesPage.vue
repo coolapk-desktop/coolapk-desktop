@@ -376,7 +376,11 @@
         </div>
 
         <div v-else class="feed-list">
-          <div v-for="(item, index) in filteredCollectionItems" :key="collectionItemId(item) || favoriteFeedCursorId(item) || index" class="collection-feed-item">
+          <div
+            v-for="(item, index) in filteredCollectionItems"
+            :key="collectionItemId(item) || favoriteFeedCursorId(item) || index"
+            :class="['collection-feed-item', { 'has-quick-action': Boolean(collectionItemId(item)) && !collectionMultiSelectMode, 'is-pinned-item': isCollectionItemTop(item) }]"
+          >
             <!-- 多选模式：遮罩整张卡片，点击即勾选/取消，且不会触发卡片自身跳转 -->
             <div
               v-if="collectionMultiSelectMode && collectionItemId(item)"
@@ -409,7 +413,8 @@
               <button
                 v-if="canPinCollectionItem(item)"
                 type="button"
-                class="btn-pin-collection-item"
+                :class="['btn-pin-collection-item', { 'is-active': isCollectionItemTop(item) }]"
+                :aria-pressed="isCollectionItemTop(item)"
                 :disabled="!!collectionPinRequest || !!collectionItemActionId || collectionItemsLoading"
                 @click.stop="toggleCollectionItemTop(item)"
               >
@@ -2794,10 +2799,22 @@ async function refreshMobilePage() { if (activeCollectionId.value) { await fetch
   transform: translateY(-6px) scale(0.95);
 }
 
-/* 收藏操作放在卡片下方，窄屏上给头像、昵称和动态菜单留出空间。 */
+/* 收藏操作与卡片底部无缝衔接，清晰归属每条收藏并避免窄屏遮挡头部信息。 */
 .collection-feed-item {
   position: relative;
   width: 100%;
+}
+
+.collection-feed-item :deep(.feed-card),
+.collection-feed-item :deep(.rating-card) {
+  margin-bottom: 0;
+}
+
+.collection-feed-item.has-quick-action :deep(.feed-card),
+.collection-feed-item.has-quick-action :deep(.rating-card) {
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+  border-bottom-color: var(--border-light);
 }
 
 .collection-item-quick-action {
@@ -2805,34 +2822,66 @@ async function refreshMobilePage() { if (activeCollectionId.value) { await fetch
   align-items: center;
   justify-content: flex-end;
   flex-wrap: wrap;
-  gap: 4px;
-  padding: 0 8px;
+  gap: 6px;
+  padding: 6px 14px;
+  border: 1px solid var(--border);
+  border-top: 0;
+  border-radius: 0 0 var(--radius-card, 10px) var(--radius-card, 10px);
+  background: var(--surface-hover);
 }
 
 .collection-item-top-label {
-  margin-inline-end: auto;
-  padding-inline: 4px;
-  color: var(--text-secondary);
-  font-size: 12px;
-}
-
-.btn-remove-collection-item, .btn-pin-collection-item {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  min-height: 32px;
-  padding: 0 10px;
-  border-radius: var(--radius-control);
-  color: var(--text-secondary);
+  gap: 5px;
+  margin-inline-end: auto;
+  padding: 3px 9px;
+  border-radius: var(--radius-pill);
+  background: var(--brand-soft);
+  color: var(--brand-primary);
   font-size: 12px;
-  cursor: pointer;
+  font-weight: 600;
 }
 
-.btn-pin-collection-item:hover:not(:disabled) { color: var(--text-primary); background: var(--surface-hover); }
-.btn-remove-collection-item:hover:not(:disabled) { color: var(--danger); background: var(--surface-hover); }
+.btn-remove-collection-item,
+.btn-pin-collection-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 30px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color var(--duration-fast) var(--ease-default), color var(--duration-fast) var(--ease-default), border-color var(--duration-fast) var(--ease-default);
+}
+
+.btn-pin-collection-item.is-active {
+  background: var(--brand-soft);
+  color: var(--brand-primary);
+  font-weight: 600;
+}
+
+.btn-pin-collection-item:hover:not(:disabled) {
+  background: var(--brand-soft);
+  color: var(--brand-primary);
+}
+
+.btn-remove-collection-item:hover:not(:disabled) {
+  background: rgba(240, 68, 68, 0.1);
+  color: var(--danger);
+}
+
 .collection-item-quick-action button:disabled { opacity: 0.55; cursor: default; }
 .collection-item-quick-action button:focus-visible { outline: 2px solid var(--brand-primary); outline-offset: -2px; }
-@media (hover: none) { .collection-item-quick-action button { min-height: 44px; } }
+@media (hover: none), (max-width: 600px) {
+  .collection-item-quick-action { padding: 6px 10px; }
+  .collection-item-quick-action button { min-height: 38px; padding: 0 12px; }
+}
 
 /* 弹窗样式 */
 .collection-form {

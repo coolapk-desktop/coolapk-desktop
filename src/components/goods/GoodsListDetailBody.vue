@@ -45,24 +45,26 @@
             :show-device-info="false"
           />
 
-          <div class="detail-stats">
-            <span v-if="itemNum > 0"><i class="fas fa-box-open"></i> {{ itemNum }} 件好物</span>
-            <span v-if="voteNum > 0"><i class="fas fa-thumbs-up"></i> {{ voteNum }} 票</span>
-            <span v-if="votePersonNum > 0"><i class="far fa-user"></i> {{ votePersonNum }} 人投过</span>
-            <span v-if="followNum > 0"><i class="far fa-heart"></i> {{ followNum }} 关注</span>
-            <span v-if="replyNum > 0"><i class="far fa-comment"></i> {{ replyNum }} 回复</span>
-          </div>
+          <div class="detail-meta-bar">
+            <div class="detail-stats">
+              <span v-if="itemNum > 0"><i class="fas fa-box-open"></i> {{ itemNum }} 件好物</span>
+              <span v-if="voteNum > 0"><i class="fas fa-thumbs-up"></i> {{ voteNum }} 票</span>
+              <span v-if="votePersonNum > 0"><i class="far fa-user"></i> {{ votePersonNum }} 人投过</span>
+              <span v-if="followNum > 0"><i class="far fa-heart"></i> {{ followNum }} 关注</span>
+              <span v-if="replyNum > 0"><i class="far fa-comment"></i> {{ replyNum }} 回复</span>
+            </div>
 
-          <div class="detail-actions">
-            <AppButton v-if="isOwner" size="sm" variant="secondary" icon="fas fa-pen" @click="openEdit">
-              编辑
-            </AppButton>
-            <AppButton v-if="isOwner" size="sm" variant="soft" icon="fas fa-plus" @click="pickerOpen = true">
-              添加好物
-            </AppButton>
-            <AppButton v-if="kind === 'ranking'" size="sm" variant="secondary" icon="fas fa-user-plus" @click="openInvite">
-              邀请推荐
-            </AppButton>
+            <div v-if="isOwner || kind === 'ranking'" class="detail-actions">
+              <AppButton v-if="isOwner" size="sm" variant="secondary" icon="fas fa-pen" @click="openEdit">
+                编辑
+              </AppButton>
+              <AppButton v-if="isOwner" size="sm" variant="soft" icon="fas fa-plus" @click="pickerOpen = true">
+                添加好物
+              </AppButton>
+              <AppButton v-if="kind === 'ranking'" size="sm" variant="secondary" icon="fas fa-user-plus" @click="openInvite">
+                邀请推荐
+              </AppButton>
+            </div>
           </div>
         </div>
       </div>
@@ -757,14 +759,22 @@ async function refreshMobilePage() { await loadFeed(); await loadComments(true);
   line-height: var(--line-height-body);
 }
 
+.detail-meta-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--border-light);
+}
+
 .detail-stats {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-3);
   color: var(--text-tertiary);
   font-size: var(--font-size-caption);
-  padding-top: var(--space-2);
-  border-top: 1px solid var(--border-light);
 }
 
 .detail-actions {
@@ -835,7 +845,19 @@ async function refreshMobilePage() { await loadFeed(); await loadComments(true);
 .is-ranking .detail-title { text-align:center; font-size:26px; font-weight:500; color:white; }
 .is-ranking .detail-message { text-align:center; color:#ccc; line-height:1.8; padding:8px 0 20px; }
 .is-ranking .detail-badges { display:none; }
-.is-ranking .detail-stats { color:#ccc; }
+.is-ranking .detail-meta-bar { border-top-color: rgba(255, 255, 255, 0.14); }
+.is-ranking .detail-stats { color: rgba(255, 255, 255, 0.78); }
+.is-ranking .detail-actions :deep(.app-button) {
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  color: #f4f6f8;
+  border-radius: var(--radius-pill);
+}
+.is-ranking .detail-actions :deep(.app-button:hover:not(:disabled)) {
+  background: rgba(255, 255, 255, 0.22);
+  border-color: rgba(255, 255, 255, 0.36);
+  color: #ffffff;
+}
 .is-ranking .detail-info :deep(.feed-header) { --text-primary:#ccc; --text-secondary:#ccc; --text-tertiary:#aaa; }
 .is-ranking .items-section { border-radius:18px; }
 .is-ranking > .detail-card, .is-ranking > .items-section, .is-ranking > .replies-section { flex-shrink:0; }

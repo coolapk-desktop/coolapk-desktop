@@ -4,15 +4,30 @@
       <div class="header-main">
         <div class="header-titles">
           <h2 class="page-title"><i class="far fa-comment-dots icon"></i> 我的评论</h2>
-          <span class="page-subtitle">同步酷安账号发布过的评论</span>
+          <span class="page-subtitle">{{ received ? '同步酷安账号收到的回复，点击可定位原楼层' : '同步酷安账号发布过的评论' }}</span>
         </div>
         <AppButton v-if="authStore.isLoggedIn" variant="secondary" size="sm" icon="fas fa-sync-alt" :loading="loading" @click="load(true)">刷新</AppButton>
       </div>
     </div>
 
-    <div v-if="authStore.isLoggedIn" class="comment-list-switch" role="group" aria-label="评论记录">
-      <button type="button" :aria-pressed="activeList === 'sent'" @click="selectList('sent')">发出的评论</button>
-      <button type="button" :aria-pressed="activeList === 'received'" @click="selectList('received')">收到的回复</button>
+    <div v-if="authStore.isLoggedIn" class="comment-list-bar">
+      <div class="comment-list-switch" role="group" aria-label="评论记录">
+        <button type="button" :aria-pressed="activeList === 'sent'" @click="selectList('sent')">
+          <i class="far fa-paper-plane" aria-hidden="true"></i>
+          <span>发出的评论</span>
+        </button>
+        <button type="button" :aria-pressed="activeList === 'received'" @click="selectList('received')">
+          <i class="fas fa-reply" aria-hidden="true"></i>
+          <span>收到的回复</span>
+        </button>
+      </div>
+      <div class="comment-list-bar-meta">
+        <span v-if="received" class="comment-list-hint">点击回复卡片可定位原楼层</span>
+        <button v-if="embedded" type="button" class="comment-refresh-btn" :disabled="loading" title="刷新当前列表" aria-label="刷新当前列表" @click="load(true)">
+          <i :class="['fas', loading ? 'fa-spinner fa-spin' : 'fa-sync-alt']" aria-hidden="true"></i>
+          <span>刷新</span>
+        </button>
+      </div>
     </div>
 
     <DemoLoginState v-if="authStore.isWebDemo && !authStore.isLoggedIn" />
@@ -177,39 +192,121 @@ async function refreshMobilePage() { await load(true); }
 
 <style scoped>
 .page-container { width: 100%; height: 100%; overflow-y: auto; padding: var(--space-5); box-sizing: border-box; }
-.page-container.is-embedded { height: auto; overflow: visible; padding: 0; }
-.page-header { margin-bottom: var(--space-5); }
+.page-container.is-embedded { height: auto; overflow: visible; padding: var(--space-3) var(--space-4) var(--space-5); }
+.page-header { max-width: var(--feed-max-width); margin: 0 auto var(--space-4); }
 .header-main { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); }
 .header-titles { display: flex; flex-direction: column; gap: 4px; }
 .page-title { margin: 0; display: flex; align-items: center; gap: var(--space-3); color: var(--text-primary); font-size: var(--font-size-title-lg); }
 .page-title .icon { color: var(--brand-primary); }
 .page-subtitle { color: var(--text-tertiary); font-size: var(--font-size-sub); }
-.comment-list-switch {
+.comment-list-bar {
   display: flex;
-  gap: 6px;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
   max-width: var(--feed-max-width);
   margin: 0 auto var(--space-3);
-  padding: 6px var(--space-3);
 }
-.is-embedded .comment-list-switch { max-width: none; padding-inline: 16px; }
+.page-container.is-embedded .comment-list-bar {
+  max-width: none;
+  margin: 0;
+  padding: 12px 16px 0;
+}
+.comment-list-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+}
 .comment-list-switch button {
-  min-height: 42px;
-  padding-inline: 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 14px;
   border: 0;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-pill);
   background: transparent;
   color: var(--text-secondary);
   font: inherit;
-  font-size: var(--font-size-sub);
+  font-size: 13.5px;
+  font-weight: 500;
   cursor: pointer;
+  transition: background-color var(--duration-fast) var(--ease-default), color var(--duration-fast) var(--ease-default);
 }
-.comment-list-switch button:hover { background: var(--surface-hover); color: var(--text-primary); }
-.comment-list-switch button[aria-pressed="true"] { background: var(--brand-soft); color: var(--text-primary); font-weight: var(--font-weight-semibold); }
+.comment-list-switch button i { font-size: 12px; }
+.comment-list-switch button:hover { color: var(--text-primary); }
+.comment-list-switch button[aria-pressed="true"] {
+  background: var(--brand-soft);
+  color: var(--brand-primary);
+  font-weight: var(--font-weight-semibold);
+}
 .comment-list-switch button:focus-visible { outline: 2px solid var(--brand-primary); outline-offset: -2px; }
+.comment-list-bar-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+.comment-list-hint {
+  color: var(--text-tertiary);
+  font-size: 12.5px;
+}
+.comment-refresh-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color var(--duration-fast) var(--ease-default), color var(--duration-fast) var(--ease-default), background-color var(--duration-fast) var(--ease-default);
+}
+.comment-refresh-btn:hover:not(:disabled) { border-color: var(--brand-primary); color: var(--brand-primary); background: var(--brand-soft); }
+.comment-refresh-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+.comment-refresh-btn:focus-visible { outline: 2px solid var(--brand-primary); outline-offset: 2px; }
 .entity-list { width: 100%; max-width: var(--feed-max-width); margin: 0 auto; }
 .empty-wrapper { display: flex; flex-direction: column; align-items: center; gap: var(--space-4); padding: var(--space-10) 0; }
 .pagination-footer { padding: var(--space-5) 0; text-align: center; }
 .no-more { color: var(--text-tertiary); font-size: var(--font-size-caption); }
 .retry-inline,
-.load-more-inline { min-height: 40px; padding-inline: 12px; border: 0; background: transparent; color: var(--brand-primary); cursor: pointer; font-size: var(--font-size-caption); }
+.load-more-inline {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  padding: 0 18px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--brand-primary);
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 500;
+  transition: background-color var(--duration-fast) var(--ease-default), border-color var(--duration-fast) var(--ease-default);
+}
+.retry-inline:hover,
+.load-more-inline:hover { background: var(--brand-soft); border-color: var(--brand-primary); }
+.retry-inline:focus-visible,
+.load-more-inline:focus-visible { outline: 2px solid var(--brand-primary); outline-offset: 2px; }
+
+@media (max-width: 720px) {
+  .page-container { padding: var(--space-3); }
+  .page-container.is-embedded { padding: 0; }
+  .page-container.is-embedded .comment-list-bar { padding: 10px 16px 0; }
+  .comment-list-hint { display: none; }
+  .comment-list-switch button { min-height: 38px; padding: 0 14px; font-size: 13.5px; }
+  .comment-refresh-btn { min-height: 38px; padding: 0 12px; }
+  .retry-inline,
+  .load-more-inline { min-height: 40px; }
+}
 </style>
