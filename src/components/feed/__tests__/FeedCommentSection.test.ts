@@ -1327,7 +1327,7 @@ describe('评论完整信息展示', () => {
     } finally { wrapper.unmount(); }
   });
 
-  it('楼中楼回复只带出 replyId 交给宿主更新计数，不插入主评论列表', async () => {
+  it('通过楼中楼回复按钮发送时使用子回复 ID，并交给宿主更新计数', async () => {
     const auth = useAuthStore(); auth.isLoggedIn = true; auth.user = { uid: 12345, username: '发布者' } as any;
     useSettingsStore().settings.deviceFingerprint.deviceId = 'DU-MOCK-SAMPLE-DEVICE-ID-12345';
     mocks.loadCommentDraft.mockResolvedValue('');
@@ -1335,15 +1335,17 @@ describe('评论完整信息展示', () => {
     mocks.replyFeed.mockResolvedValue({ code: 200, data: created });
     const wrapper = mountSection({ replyRows: [{ id: 'old-sub', username: '原回复者', message: '原楼中楼' }] });
     try {
-      await wrapper.get('.sub-reply-row').trigger('click');
+      await wrapper.get('.sub-reply-actions .comment-reply-btn').trigger('click');
       await flushPromises();
       const composer = new DOMWrapper(document.body.querySelector('.desktop-reply-composer')!);
+      expect(composer.get('.reply-target-name').text()).toBe('@原回复者');
       const floatingEditor = composer.get('.comment-rich-editor');
       floatingEditor.element.textContent = '新回复';
       await floatingEditor.trigger('input');
       await composer.get('.stub-button').trigger('click');
       await flushPromises();
 
+      expect(mocks.replyFeed).toHaveBeenCalledWith('feed-1', '新回复', 'old-sub', undefined);
       expect(wrapper.emitted('retry-comments')).toBeUndefined();
       // replyId 是被回复的那条楼中楼，宿主据此只更新计数、不插入主评论列表。
       expect(wrapper.emitted('comment-created')?.[0]).toEqual([{ comment: created, replyId: 'old-sub' }]);

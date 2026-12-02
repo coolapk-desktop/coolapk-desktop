@@ -489,6 +489,10 @@
                     <i :class="[isLiked(sub) ? 'fa-solid fa-heart' : 'fa-regular fa-heart']"></i>
                     <span>{{ getLikeCount(sub) > 0 ? formatLikeCount(getLikeCount(sub)) : '赞' }}</span>
                   </button>
+                  <button type="button" class="comment-reply-btn" @click.stop="setReplyTarget(sub.username || sub.fromUserName || sub.userInfo?.username || '酷友', sub.id || c.id)">
+                    <i class="fa-regular fa-comment" aria-hidden="true"></i>
+                    回复
+                  </button>
                   <button
                     v-if="isOwn(sub) && sub.id"
                     type="button"
@@ -3381,7 +3385,8 @@ async function handleSend() {
   margin-top: 3px;
 }
 
-.sub-like-btn {
+.sub-like-btn,
+.sub-reply-actions .comment-reply-btn {
   font-size: 0.7rem;
 }
 
