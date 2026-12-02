@@ -99,8 +99,7 @@ describe('MyAlbumsPage 写操作失败可见性', () => {
     await flushPromises();
 
     mocks.addAlbumApk.mockRejectedValue(new Error('添加失败'));
-    // AppButton 是 stub（非原生 button），点详情面板里最后一个子元素（「添加应用」按钮）。
-    await wrapper.find('.detail-header > *:last-child').trigger('click');
+    await wrapper.find('.album-detail-actions > *:last-child').trigger('click');
     await flushPromises();
     expect(wrapper.findAll('.dialog-stub').length).toBe(1);
 

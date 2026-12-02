@@ -1669,6 +1669,14 @@ async fn get_album_detail(state,
     state.client.get_album_detail(&album_id).await
 }
 
+async fn get_album_apps_for_order(state, album_id: String, account_uid: String) -> Value {
+    state.client.get_album_apps_for_order(&album_id, &account_uid).await
+}
+
+async fn set_album_app_order(state, album_id: String, packages: Vec<String>, account_uid: String) -> Value {
+    state.client.set_album_app_order(&album_id, &packages, &account_uid).await
+}
+
 async fn get_user_album_list(state,
     uid: String,
     page: u32,

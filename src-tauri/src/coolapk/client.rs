@@ -9886,6 +9886,26 @@ impl CoolapkClient {
         )
     }
 
+    /// 排序使用应用集完整列表，避免只提交详情页的预览条目。
+    pub async fn get_album_apps_for_order(&self, album_id: &str, account_uid: &str) -> Result<Value, String> {
+        let query = [("id", album_id.to_string())];
+        wrap_api_data(self.request_api_from_with_validation("https://api.coolapk.com", Method::GET,
+            "/v6/album/allApkList", &query, None, None, Some(account_uid)).await?)
+    }
+
+    pub async fn set_album_app_order(&self, album_id: &str, packages: &[String], account_uid: &str) -> Result<Value, String> {
+        let mut seen = std::collections::HashSet::new();
+        if packages.is_empty() || packages.iter().any(|name| name.is_empty() || name.len() > 255
+            || !name.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-')) || !seen.insert(name)) {
+            return Err("无效的应用列表".into());
+        }
+        let order: Vec<Value> = packages.iter().enumerate().map(|(index, name)| json!({"packageName": name, "displayOrder": index + 1})).collect();
+        let form = [("displayOrder", Value::Array(order).to_string())];
+        let query = [("id", album_id.to_string())];
+        wrap_api_data(self.request_api_from_with_validation("https://api.coolapk.com", Method::POST,
+            "/v6/album/editApkDisplayOrder", &query, Some(&form), None, Some(account_uid)).await?)
+    }
+
     /// 我的专辑列表
     /// 数据来源: GET /v6/user/albumList
     pub async fn get_user_album_list(&self, uid: &str, page: u32) -> Result<Value, String> {

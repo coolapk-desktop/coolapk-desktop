@@ -1636,6 +1636,8 @@ pub fn run() {
             get_diagnostic_verbose,
             set_diagnostic_verbose,
             get_album_detail,
+            coolapk::commands::get_album_apps_for_order,
+            coolapk::commands::set_album_app_order,
             get_album_list,
             get_album_replies,
             get_user_album_list,

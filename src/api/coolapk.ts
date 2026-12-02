@@ -1980,6 +1980,14 @@ export class CoolapkTauriAPI {
     return await invokeNative('get_album_detail', { albumId })
   }
 
+  static async getAlbumAppsForOrder(albumId: string, accountUid: string) {
+    return await invokeNative('get_album_apps_for_order', { albumId, accountUid });
+  }
+
+  static async setAlbumAppOrder(albumId: string, packages: string[], accountUid: string) {
+    return await invokeNative('set_album_app_order', { albumId, packages, accountUid }, { retry: false });
+  }
+
   static async getUserAlbumList(uid: string, page: number = 1) {
     return await invokeNative('get_user_album_list', { uid, page });
   }
