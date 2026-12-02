@@ -1219,6 +1219,10 @@ export class CoolapkTauriAPI {
     return await invokeNative('get_feed_change_history', { feedId });
   }
 
+  static async getFeedHistoryVersion(historyId: string) {
+    return await invokeNative('get_feed_history_version', { historyId });
+  }
+
   static async searchTags(query: string, page: number = 1) {
     return await invokeNative('search_tags', { query, page });
   }

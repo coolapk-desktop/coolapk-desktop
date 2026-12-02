@@ -698,6 +698,8 @@ async fn get_feed_change_history(state,
     state.client.get_feed_change_history(&feed_id).await
 }
 
+async fn get_feed_history_version(state, history_id: String) -> Value { state.client.get_feed_history_version(&history_id).await }
+
 async fn search_tags(state,
     query: String,
     page: u32,

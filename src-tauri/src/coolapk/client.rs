@@ -6400,6 +6400,12 @@ impl CoolapkClient {
         )
     }
 
+    /// 历史快照使用版本 ID，独立于当前动态 ID。
+    pub async fn get_feed_history_version(&self, history_id: &str) -> Result<Value, String> {
+        if !valid_notification_action_id(history_id) { return Err("无效的动态历史版本 ID".into()); }
+        wrap_api_data(self.api_get("/v6/feed/changeHistoryDetail", &[("id", history_id.to_string())]).await?)
+    }
+
     /// 话题搜索
     /// 数据来源: GET /v6/feed/searchTag?q={query}&page={page}
     pub async fn search_tags(&self, query: &str, page: u32) -> Result<Value, String> {

@@ -1679,6 +1679,7 @@ pub fn run() {
             get_feed_forward_list,
             get_feed_like_list,
             get_feed_change_history,
+            coolapk::commands::get_feed_history_version,
             search_tags,
             follow_tag,
             unfollow_tag,

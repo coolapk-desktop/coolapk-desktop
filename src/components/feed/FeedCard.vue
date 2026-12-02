@@ -356,6 +356,7 @@
                 </span>
               </div>
               <time class="history-time">{{ formatHistoryDate(item) }}</time>
+              <AppButton v-if="!isCurrentHistory(item, index) && historyVersionId(item)" size="sm" variant="ghost" class="history-version-open" @click.stop="openHistoryVersion(item, index)">查看此版本</AppButton>
             </div>
             <h4 v-if="getHistoryTitle(item)" class="history-title">{{ getHistoryTitle(item) }}</h4>
             <div class="history-text diff-content-container" v-html="getHistoryDiffHtml(item, index)"></div>
@@ -363,6 +364,16 @@
           </article>
         </div>
       </div>
+    </AppDialog>
+    <AppDialog :is-open="!!historyVersionTarget" :title="historyVersionTarget?.title || '历史版本'" :width="680" @close="closeHistoryVersion">
+      <LoadingState v-if="historyVersionLoading" text="正在加载历史版本…" />
+      <ErrorState v-else-if="historyVersionError" title="历史版本加载失败" :message="historyVersionError" @retry="loadHistoryVersion" />
+      <article v-else-if="historyVersion" class="history-version-detail">
+        <time v-if="historyVersionTarget?.date" class="history-time">{{ historyVersionTarget.date }}</time>
+        <h3 v-if="getHistoryTitle(historyVersion)" class="history-title">{{ getHistoryTitle(historyVersion) }}</h3>
+        <div class="history-text" v-html="formatHistoryHtml(historyVersion)" @click="handleAnchorClick(router, $event)"></div>
+        <FeedImageGrid :images="extractFeedImageInputs(historyVersion)" />
+      </article>
     </AppDialog>
 
     <FeedCollectionPickerDialog
@@ -382,6 +393,9 @@
 <script setup lang="ts">
 import { htmlToPlainText } from '../../utils/htmlText';
 import { isFeedEdited } from '../../utils/feedEditStatus';
+import { handleAnchorClick } from '../../utils/anchorClick';
+import AppButton from '../common/AppButton.vue';
+import ErrorState from '../common/ErrorState.vue';
 import { computed, ref, watch, onMounted, nextTick, onUnmounted, onActivated, onDeactivated, inject } from 'vue';
 import { useViewportContent } from '../../composables/useViewportContent';
 import { feedPageVisibleKey, feedPageRenderKey } from '../../utils/feedPageVisibility';
@@ -1054,6 +1068,56 @@ const historyLoading = ref(false);
 const historyError = ref('');
 const historyList = ref<any[]>([]);
 const historyLoaded = ref(false);
+const historyVersionTarget = ref<{ id: string; title: string; date: string } | null>(null);
+const historyVersion = ref<Record<string, unknown> | null>(null);
+const historyVersionLoading = ref(false);
+const historyVersionError = ref('');
+let historyVersionRevision = 0;
+let historyListRevision = 0;
+
+watch([() => props.feed.id, () => authStore.user?.uid], () => {
+  ++historyListRevision;
+  historyDialogOpen.value = historyLoaded.value = historyLoading.value = false;
+  historyList.value = [];
+  historyError.value = '';
+  closeHistoryVersion();
+});
+onUnmounted(() => { ++historyListRevision; ++historyVersionRevision; });
+
+function historyVersionId(item: any) {
+  return [item?.historyId, item?.history_id, item?.id, item?.entityId].map(value => String(value ?? '')).find(id => /^[1-9]\d*$/.test(id)) || '';
+}
+
+function openHistoryVersion(item: any, index: number) {
+  const id = historyVersionId(item);
+  if (!id) return;
+  historyVersionTarget.value = { id, title: formatHistoryVersion(item, index), date: formatHistoryDate(item) };
+  void loadHistoryVersion();
+}
+
+function closeHistoryVersion() {
+  ++historyVersionRevision;
+  historyVersionTarget.value = null;
+  historyVersion.value = null;
+}
+
+async function loadHistoryVersion() {
+  const target = historyVersionTarget.value;
+  if (!target) return;
+  const request = ++historyVersionRevision;
+  historyVersionLoading.value = true;
+  historyVersionError.value = '';
+  historyVersion.value = null;
+  try {
+    const result = await CoolapkTauriAPI.getFeedHistoryVersion(target.id);
+    if (request !== historyVersionRevision) return;
+    const body = result?.data;
+    if (result?.code !== 200 || !body || typeof body !== 'object' || Array.isArray(body)) throw new Error(result?.message || '未找到历史版本');
+    historyVersion.value = body;
+  } catch (failure) {
+    if (request === historyVersionRevision) historyVersionError.value = getErrorMessage(failure, '读取历史版本失败');
+  } finally { if (request === historyVersionRevision) historyVersionLoading.value = false; }
+}
 
 const interactionFeedType = computed(() => getFeedInteractionType(props.feed));
 
@@ -1139,17 +1203,20 @@ async function openHistoryDialog() {
 }
 
 async function loadHistory() {
+  const request = ++historyListRevision;
   historyLoading.value = true;
   historyError.value = '';
   try {
     const response: any = await CoolapkTauriAPI.getFeedChangeHistory(String(props.feed.id));
+    if (request !== historyListRevision) return;
     historyList.value = Array.isArray(response?.data) ? response.data : [];
     historyLoaded.value = true;
   } catch (error) {
+    if (request !== historyListRevision) return;
     console.warn('加载动态编辑记录失败：', error);
     historyError.value = '编辑记录加载失败';
   } finally {
-    historyLoading.value = false;
+    if (request === historyListRevision) historyLoading.value = false;
   }
 }
 
@@ -1179,6 +1246,8 @@ function getHistoryTitle(item: any): string {
 function formatHistoryContent(item: any): string {
   if (!item || typeof item !== 'object') return '（无详细内容）';
   return item.message
+    || item.message_raw_output
+    || item.messageRawOutput
     || item.content
     || item.text
     || item.change_content
@@ -2540,6 +2609,9 @@ defineExpose({
   border-radius: var(--radius-control);
   background-color: var(--background-secondary);
 }
+.history-version-detail { display: grid; gap: 12px; }
+.history-version-detail .history-text { margin: 0; }
+.history-version-open { flex-shrink: 0; }
 
 .history-item::before {
   content: '';
