@@ -1541,6 +1541,7 @@ pub fn run() {
             coolapk::commands::report_notification_click,
             coolapk::commands::read_notification,
             get_notifications,
+            coolapk::commands::get_received_replies,
             list_messages,
             get_recent_chat_users,
             list_chat_history,

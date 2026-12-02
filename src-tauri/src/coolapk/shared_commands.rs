@@ -1247,6 +1247,10 @@ async fn get_notifications(state,
         .await
 }
 
+async fn get_received_replies(state, page: u32, first_item: String, last_item: String, account_uid: String) -> Value {
+    state.client.get_received_replies(page, &first_item, &last_item, &account_uid).await
+}
+
 async fn list_messages(state, page: u32, first_item: String, last_item: String) -> Value {
     state.client.list_messages(page, &first_item, &last_item).await
 }

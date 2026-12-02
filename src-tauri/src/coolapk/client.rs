@@ -7279,6 +7279,15 @@ impl CoolapkClient {
         )
     }
 
+    /// 官方「收到的回复」按回复 ID 翻页，账号取自当前登录会话。
+    pub async fn get_received_replies(&self, page: u32, first_item: &str, last_item: &str, account_uid: &str) -> Result<Value, String> {
+        let mut query = vec![("page", page.max(1).to_string())];
+        if !first_item.is_empty() { query.push(("firstItem", first_item.to_string())); }
+        if !last_item.is_empty() { query.push(("lastItem", last_item.to_string())); }
+        wrap_api_data(self.request_api_from_with_validation("https://api.coolapk.com", Method::GET,
+            "/v6/user/replyToMeList", &query, None, None, Some(account_uid)).await?)
+    }
+
     pub async fn list_messages(&self, page: u32, first_item: &str, last_item: &str) -> Result<Value, String> {
         let mut query = vec![("page", page.to_string())];
         if !first_item.trim().is_empty() {

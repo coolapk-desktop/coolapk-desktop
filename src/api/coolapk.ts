@@ -1946,6 +1946,10 @@ export class CoolapkTauriAPI {
     return await this.getUserFeeds(uid, page, 'reply');
   }
 
+  static async getReceivedReplies(accountUid: string, page: number, firstItem = '', lastItem = '') {
+    return await invokeNative('get_received_replies', { accountUid, page, firstItem, lastItem });
+  }
+
   // === 专辑/应用集 ===
   static async getAlbumList(listType: string = 'hot', page: number = 1) {
     return await invokeNative('get_album_list', { listType, page })
