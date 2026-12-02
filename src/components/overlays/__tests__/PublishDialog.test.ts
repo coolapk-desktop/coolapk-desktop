@@ -21,7 +21,7 @@ vi.mock('../../../utils/shuzilmDeviceGuide', async (original) => ({ ...await ori
 
 function mountDialog() {
   return mount(PublishDialog, { global: { stubs: {
-    AppDialog: { props: ['isOpen', 'keepContent'], template: '<div v-if="isOpen || keepContent" v-show="isOpen"><slot/><slot name="footer"/></div>' },
+    AppDialog: { props: ['isOpen', 'keepContent'], template: '<div v-if="isOpen || keepContent" v-show="isOpen"><slot name="header"/><slot/><slot name="footer"/></div>' },
     AppButton: { props: ['disabled'], template: '<button :disabled="disabled" @click="$emit(\'click\')"><slot/></button>' },
     teleport: true, AppImage: true, PublishTargetPicker: true, PublishTopicPicker: true, PublishTopicRecommendations: { name: 'PublishTopicRecommendations', props: ['nodeType', 'nodeName', 'uid', 'text', 'cursor', 'refresh'], template: '<div/>' }, PublishMentionPicker: true, PublishProductOptions: true, PublishExtras: true,
   } } });
@@ -165,6 +165,39 @@ describe('完整发帖流程', () => {
     await flushPromises();
     expect(wrapper.get('[role=textbox]').text()).toBe('内容 #摄影#');
     expect(wrapper.findComponent({ name: 'PublishTopicSuggestions' }).exists()).toBe(false);
+    wrapper.unmount();
+  });
+
+  it('查看更多话题后按原来的范围替换片段并保留后文', async () => {
+    const wrapper = await openDialog();
+    document.body.appendChild(wrapper.element);
+    const textbox = wrapper.get('[role=textbox]');
+    const editor = textbox.element;
+    await typeText(wrapper, '开头 #摄后文');
+    const selection = window.getSelection()!;
+    selection.collapse(editor.firstChild!, '开头 #摄'.length);
+    await textbox.trigger('input', { inputType: 'insertText' });
+    wrapper.findComponent({ name: 'PublishTopicSuggestions' }).vm.$emit('more', '摄');
+    await nextTick();
+    const picker = wrapper.findComponent({ name: 'PublishTopicPicker' });
+    expect(picker.props('initialQuery')).toBe('摄');
+    selection.collapse(editor.firstChild!, editor.textContent!.length);
+    await textbox.trigger('keyup');
+    picker.vm.$emit('select', { id: '1', title: '摄影' });
+    await nextTick();
+    expect(editor.textContent).toBe('开头 #摄影# 后文');
+    wrapper.unmount();
+  });
+
+  it.each(['提问', '投票'])('%s正文支持就地联想及选择话题', async (mode) => {
+    const wrapper = await openDialog();
+    await wrapper.findAll('[role=tab]').find(tab => tab.text() === mode)!.trigger('click');
+    await typeText(wrapper, '#手机');
+    const suggestions = wrapper.findComponent({ name: 'PublishTopicSuggestions' });
+    expect(suggestions.props('query')).toBe('手机');
+    suggestions.vm.$emit('select', { id: '1', title: '手机摄影' });
+    await nextTick();
+    expect(wrapper.get('[role=textbox]').text()).toBe('#手机摄影#');
     wrapper.unmount();
   });
 
@@ -407,6 +440,41 @@ describe('完整发帖流程', () => {
     expect(preparePublishVideo).toHaveBeenCalledWith(file);
     expect(wrapper.find('.publish-video-preview').exists()).toBe(true);
     expect(wrapper.text()).not.toContain('只能发动态图片');
+    wrapper.unmount();
+  });
+
+  it('图片入口选中多个普通视频时提示重新选择且不准备任何视频', async () => {
+    const wrapper = await openDialog();
+    const input = wrapper.get('input[accept*="image/*"]');
+    const files = ['first.mp4', 'second.mov'].map(name => new File(['video'], name, { type: 'video/mp4' }));
+    Object.defineProperty(input.element, 'files', { value: files });
+    await input.trigger('change');
+    await flushPromises();
+    expect(wrapper.get('.publish-error-text').text()).toContain('一次只能添加一个视频');
+    expect(preparePublishVideo).not.toHaveBeenCalled();
+    expect(wrapper.find('.publish-video-preview').exists()).toBe(false);
+    wrapper.unmount();
+  });
+
+  it('编辑已有动态时拒绝添加普通视频并允许保存正文', async () => {
+    const feed = { id: '99', uid: '123', feedType: 'feed', message: '原文' };
+    stores.app.editFeedTarget = feed;
+    vi.mocked(CoolapkTauriAPI.getEditableFeed).mockResolvedValue({ code: 200, data: feed });
+    vi.mocked(CoolapkTauriAPI.updateFeed).mockResolvedValue({ code: 400, message: '测试停止发送' });
+    const wrapper = await openDialog();
+    expect(wrapper.find('button[title="添加图片"]').exists()).toBe(true);
+    const input = wrapper.get('input[accept*="image/*"]');
+    Object.defineProperty(input.element, 'files', { value: [new File(['video'], 'clip.mp4', { type: 'video/mp4' })] });
+    await input.trigger('change');
+    await flushPromises();
+    expect(wrapper.get('.publish-error-text').text()).toContain('编辑已有动态时无法添加视频');
+    expect(wrapper.find('.publish-video-preview').exists()).toBe(false);
+    await typeText(wrapper, '新正文');
+    await wrapper.findAll('button').find(button => button.text() === '保存修改')!.trigger('click');
+    await flushPromises();
+    expect(CoolapkTauriAPI.updateFeed).toHaveBeenCalledWith('99', '新正文', '', undefined, undefined);
+    expect(CoolapkTauriAPI.uploadPublishVideo).not.toHaveBeenCalled();
+    expect(preparePublishVideo).not.toHaveBeenCalled();
     wrapper.unmount();
   });
 

@@ -169,7 +169,7 @@
       <!-- 输入「#」后就地展开话题联想：不跳页、选中即插入，候选条数随可用高度变化。 -->
       <div ref="topicSuggestAnchor" class="topic-suggest-anchor">
         <PublishTopicSuggestions
-          v-if="showTopicSuggest && publishMode === 'feed' && !previewMode"
+          v-if="showTopicSuggest && !previewMode"
           ref="topicSuggestRef"
           :uid="currentDraftAccount()"
           :query="topicQuery"
@@ -185,7 +185,7 @@
       <div v-if="showEmojiPanel" class="emoji-panel custom-scrollbar"><EmojiPanel :key="publishMode" :disabled="submitting || processingMedia" :selected-urls="selectedFavoriteUrls" @select="insertEmoji" @picture="selectFavoritePicture" /></div>
 
       <!-- 话题选择器保留正文光标，选择后替换正在输入的井号片段。 -->
-      <PublishTopicPicker v-if="showTopicPanel" :uid="currentDraftAccount()" :initial-query="topicQuery" @select="selectPublishTopic" @close="showTopicPanel = false" />
+      <PublishTopicPicker v-if="showTopicPanel" :uid="currentDraftAccount()" :initial-query="topicQuery" @select="selectPublishTopic" @close="closeTopicPanels" />
       <PublishMentionPicker v-if="showMentionPanel" :uid="currentDraftAccount()" :initial-query="mentionQuery" @select="selectMentionUsers" @close="showMentionPanel = false" />
 
       <div class="publish-toolbar">
@@ -199,7 +199,7 @@
           >
             <PublishIcon name="emotion" /> <span>表情</span>
           </button>
-          <button class="tool-btn" :disabled="publishMode !== 'article' && !!videoAttachment" title="添加图片或视频" @click="triggerImageUpload"><PublishIcon name="photo" /> <span>图片</span></button>
+          <button class="tool-btn" :disabled="publishMode !== 'article' && !!videoAttachment" :title="canAttachVideo ? '添加图片或视频' : '添加图片'" @click="triggerImageUpload"><PublishIcon name="photo" /> <span>图片</span></button>
           <button class="tool-btn" title="@酷友" @mousedown.prevent @click="insertAtMention"><PublishIcon name="mention" /> <span>提醒</span></button>
           <button
             class="tool-btn"
@@ -226,7 +226,7 @@
       <!-- APK 的更多区域使用图标网格，在工具栏下方展开。 -->
       <div v-if="showMore" id="publish-more-panel" class="publish-more-grid" aria-label="更多发布选项">
         <button v-if="!isEditMode" type="button" class="mobile-device-option" role="switch" aria-label="发动态时附带型号" :aria-checked="includeDeviceModel" :class="{ 'is-active': includeDeviceModel }" :disabled="submitting" @click="includeDeviceModel = !includeDeviceModel"><span class="more-icon"><i class="fas fa-mobile-alt"></i></span><span>附带型号</span><small>{{ includeDeviceModel ? '已开启' : '已关闭' }}</small></button>
-        <button v-if="!isEditMode && !isSecondHand && publishMode !== 'article'" type="button" :disabled="processingMedia" @click="openVideoPicker"><span class="more-icon"><i class="fas fa-video"></i></span><span>视频</span></button>
+        <button v-if="canAttachVideo" type="button" :disabled="processingMedia" @click="openVideoPicker"><span class="more-icon"><i class="fas fa-video"></i></span><span>视频</span></button>
         <button v-if="!isEditMode && !isQuestion && !isVote && !isSecondHand" type="button" @click="showMore = false; extrasPicker?.openDeclaration()"><span class="more-icon"><i class="far fa-file-alt"></i></span><span>内容声明</span></button>
         <button v-if="!isEditMode && !isQuestion && !isVote && !isSecondHand && extrasPicker?.hasDyhs" type="button" @click="showMore = false; extrasPicker?.openDyh()"><span class="more-icon"><i class="far fa-newspaper"></i></span><span>订阅号</span></button>
         <button type="button" @click="showMore = false; showDrafts = true"><span class="more-icon"><i class="far fa-save"></i></span><span>草稿箱</span></button>
@@ -465,13 +465,14 @@ const mentionTriggerStart = ref<number | null>(null);
 const mentionInsertOffset = ref(0);
 const topicQuery = ref('');
 const topicRefresh = ref(0);
-const topicTriggerStart = ref<number | null>(null);
-// 自定义话题输入框获得焦点后，仍按正文原来的光标位置插入话题。
+// 话题搜索页接管焦点后，仍使用切换前的完整替换范围。
+const topicTriggerRange = ref<{ start: number; end: number } | null>(null);
 const topicInsertOffset = ref(0);
 const previewMode = ref(false);
 const editLoading = ref(false);
 const editLoadError = ref('');
 const isEditMode = computed(() => !!appStore.editFeedTarget);
+const canAttachVideo = computed(() => !isEditMode.value && !isSecondHand.value && publishMode.value !== 'article');
 const messageInput = ref<HTMLDivElement | null>(null);
 const imageInputRef = ref<HTMLInputElement | null>(null);
 let restoringDraft = false;
@@ -578,8 +579,7 @@ async function applyDraftState(state: PublishDraftState, id: string) {
   largeCover.value = state.largeCover;
   extraOptions.value = state.extraOptions;
   attachmentTitle.value = state.attachmentTitle;
-  showTopicPanel.value = false;
-  showTopicSuggest.value = false;
+  closeTopicPanels();
   showMentionPanel.value = false;
   previewMode.value = false;
   await nextTick();
@@ -626,8 +626,7 @@ async function setPublishMode(mode: PublishMode) {
   publishMode.value = mode;
   previewMode.value = false;
   showEmojiPanel.value = false;
-  showTopicPanel.value = false;
-  showTopicSuggest.value = false;
+  closeTopicPanels();
   showMentionPanel.value = false;
   showMore.value = false;
   errorMessage.value = '';
@@ -692,12 +691,9 @@ watch(() => appStore.isPublishOpen, async (open) => {
     restoredDraftNotice.value = false;
     previewMode.value = false;
     showEmojiPanel.value = false;
-    showTopicPanel.value = false;
-    showTopicSuggest.value = false;
+    closeTopicPanels();
     showMentionPanel.value = false;
     mentionTriggerStart.value = null;
-    topicQuery.value = '';
-    topicTriggerStart.value = null;
     editLoadError.value = '';
     if (appStore.editFeedTarget) {
       editLoading.value = true;
@@ -984,8 +980,7 @@ function handleEditorInput(event: InputEvent) {
       mentionInsertOffset.value = offset;
       mentionQuery.value = mention[1];
       showMentionPanel.value = true;
-      showTopicSuggest.value = false;
-      showTopicPanel.value = false;
+      closeTopicPanels();
       showEmojiPanel.value = false;
     } else if (mentionTriggerStart.value !== null) { showMentionPanel.value = false; mentionTriggerStart.value = null; }
   }
@@ -993,17 +988,17 @@ function handleEditorInput(event: InputEvent) {
 
 // 光标所在的未闭合话题（如「#摄」）就地展开联想候选，不再跳转到单独的话题搜索页。
 function updateTopicTrigger() {
-  if (previewMode.value || publishMode.value !== 'feed') return;
+  if (previewMode.value || showTopicPanel.value) return;
   const offset = editorOffset();
   const fragment = message.value.slice(0, offset).match(/(?:^|[\s])#([^#\n]{0,80})$/);
   if (fragment) {
-    topicTriggerStart.value = offset - fragment[1].length - 1;
+    topicTriggerRange.value = { start: offset - fragment[1].length - 1, end: offset };
     topicInsertOffset.value = offset;
     topicQuery.value = fragment[1];
     openTopicSuggest();
     return;
   }
-  if (showTopicSuggest.value || topicTriggerStart.value !== null) closeTopicSuggest();
+  if (showTopicSuggest.value) closeTopicPanels();
 }
 
 function openTopicSuggest() {
@@ -1016,9 +1011,11 @@ function openTopicSuggest() {
   void nextTick(() => measureTopicSuggest());
 }
 
-function closeTopicSuggest() {
+function closeTopicPanels() {
+  showTopicPanel.value = false;
   showTopicSuggest.value = false;
-  topicTriggerStart.value = null;
+  topicTriggerRange.value = null;
+  topicQuery.value = '';
 }
 
 // 候选条目数根据可用高度决定：都不需要滚动，屏幕上看到几条就是几条。
@@ -1034,10 +1031,10 @@ function handleTopicSuggestOutside(event: PointerEvent) {
   const target = event.target as Node | null;
   if (!target) return;
   if (topicSuggestAnchor.value?.contains(target) || messageInput.value?.contains(target)) return;
-  closeTopicSuggest();
+  closeTopicPanels();
 }
 function openFullTopicPicker(query: string) {
-  closeTopicSuggest();
+  showTopicSuggest.value = false;
   topicQuery.value = query;
   showTopicPanel.value = true;
 }
@@ -1069,7 +1066,7 @@ function handleEditorKeydown(event: KeyboardEvent) {
   // 联想列表展开时，方向键选择、回车确认、Esc 关闭都由编辑器接管，保证焦点不离开正文。
   if (showTopicSuggest.value) {
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); topicSuggestRef.value?.move(event.key === 'ArrowDown' ? 1 : -1); return; }
-    if (event.key === 'Escape') { event.preventDefault(); closeTopicSuggest(); return; }
+    if (event.key === 'Escape') { event.preventDefault(); closeTopicPanels(); return; }
     if (event.key === 'Enter' && topicSuggestRef.value?.selectActive()) { event.preventDefault(); return; }
   }
   if (event.key === 'Backspace' || event.key === 'Delete') {
@@ -1116,30 +1113,24 @@ function selectFavoritePicture(picture: EmojiPicture) {
 }
 
 function insertRecommendedTopic(title: string) {
-  closeTopicSuggest();
+  closeTopicPanels();
   insertPublishText(`#${title}# `);
   if (publishMode.value !== 'article') topicInsertOffset.value = editorOffset();
 }
 
 function selectPublishTopic(topic: PublishTopic) {
   topicRefresh.value++;
+  const range = topicTriggerRange.value;
+  closeTopicPanels();
   if (publishMode.value === 'article') {
     articleComposer.value?.insertTextAtCaret(`#${topic.title}# `);
-    showTopicPanel.value = false;
-    closeTopicSuggest();
-    topicQuery.value = '';
     return;
   }
-  const start = topicTriggerStart.value;
-  if (start !== null) {
-    const end = topicInsertOffset.value;
-    message.value = message.value.slice(0, start) + message.value.slice(end);
-    renderEditor(start);
+  if (range) {
+    message.value = message.value.slice(0, range.start) + message.value.slice(range.end);
+    renderEditor(range.start);
   }
-  insertAtCursor(`#${topic.title}# `, start ?? topicInsertOffset.value);
-  showTopicPanel.value = false;
-  closeTopicSuggest();
-  topicQuery.value = '';
+  insertAtCursor(`#${topic.title}# `, range?.start ?? topicInsertOffset.value);
 }
 
 async function insertAtMention() {
@@ -1147,7 +1138,7 @@ async function insertAtMention() {
     mentionTriggerStart.value = null;
     mentionQuery.value = '';
     showMentionPanel.value = !showMentionPanel.value;
-    if (showMentionPanel.value) { showTopicPanel.value = false; showTopicSuggest.value = false; showEmojiPanel.value = false; showMore.value = false; }
+    if (showMentionPanel.value) { closeTopicPanels(); showEmojiPanel.value = false; showMore.value = false; }
     return;
   }
   if (previewMode.value) { previewMode.value = false; await nextTick(); renderEditor(); }
@@ -1155,7 +1146,7 @@ async function insertAtMention() {
   mentionTriggerStart.value = null;
   mentionQuery.value = '';
   showMentionPanel.value = !showMentionPanel.value;
-  if (showMentionPanel.value) { showTopicPanel.value = false; showEmojiPanel.value = false; showMore.value = false; }
+  if (showMentionPanel.value) { closeTopicPanels(); showEmojiPanel.value = false; showMore.value = false; }
 }
 
 function selectMentionUsers(users: MentionUser[]) {
@@ -1181,28 +1172,26 @@ function insertPublishText(text: string) {
 
 function toggleEmojiPanel() {
   showEmojiPanel.value = !showEmojiPanel.value;
-  if (showEmojiPanel.value) { showTopicPanel.value = false; showTopicSuggest.value = false; showMentionPanel.value = false; showMore.value = false; }
+  if (showEmojiPanel.value) { closeTopicPanels(); showMentionPanel.value = false; showMore.value = false; }
 }
 
 async function toggleTopicPanel() {
-  if (publishMode.value === 'article') {
-    topicTriggerStart.value = null;
-    topicQuery.value = '';
-    showTopicPanel.value = !showTopicPanel.value;
-    if (showTopicPanel.value) { showTopicSuggest.value = false; showEmojiPanel.value = false; showMentionPanel.value = false; showMore.value = false; }
-    return;
+  const open = !showTopicPanel.value;
+  closeTopicPanels();
+  if (!open) return;
+  if (publishMode.value !== 'article') {
+    if (previewMode.value) { previewMode.value = false; await nextTick(); renderEditor(); }
+    topicInsertOffset.value = editorOffset();
   }
-  if (previewMode.value) { previewMode.value = false; await nextTick(); renderEditor(); }
-  topicInsertOffset.value = editorOffset();
-  topicTriggerStart.value = null;
-  topicQuery.value = '';
-  showTopicPanel.value = !showTopicPanel.value;
-  if (showTopicPanel.value) { showTopicSuggest.value = false; showEmojiPanel.value = false; showMentionPanel.value = false; showMore.value = false; }
+  showTopicPanel.value = true;
+  showEmojiPanel.value = false;
+  showMentionPanel.value = false;
+  showMore.value = false;
 }
 
 function toggleMorePanel() {
   showMore.value = !showMore.value;
-  if (showMore.value) { showEmojiPanel.value = false; showTopicPanel.value = false; showTopicSuggest.value = false; showMentionPanel.value = false; }
+  if (showMore.value) { showEmojiPanel.value = false; closeTopicPanels(); showMentionPanel.value = false; }
 }
 
 function triggerImageUpload() {
@@ -1224,7 +1213,7 @@ function isVideoLikeFile(file: File) {
 
 async function attachVideoFile(file: File, revision: number) {
   const video = await preparePublishVideo(file);
-  if (revision !== openRevision || !appStore.isPublishOpen) { URL.revokeObjectURL(video.preview); return; }
+  if (revision !== openRevision || !appStore.isPublishOpen || !canAttachVideo.value) { URL.revokeObjectURL(video.preview); return; }
   clearVideo();
   videoAttachment.value = video;
   showMore.value = false;
@@ -1232,7 +1221,7 @@ async function attachVideoFile(file: File, revision: number) {
 
 async function handleVideoSelected(event: Event) {
   const input = event.target as HTMLInputElement, file = input.files?.[0]; input.value = '';
-  if (!file || submitting.value || processingMedia.value || images.value.length) return;
+  if (!file || !canAttachVideo.value || submitting.value || processingMedia.value || images.value.length) return;
   videoPickerHint.value = '';
   const revision = openRevision; processingMedia.value = true; errorMessage.value = '';
   try { await attachVideoFile(file, revision); }
@@ -1252,10 +1241,14 @@ async function handleImageSelected(e: Event) {
   try {
   const companions = await originalLiveCompanions(files);
   if (revision !== openRevision) { showToast('已切换草稿，本次选择的图片已丢弃', 'info'); return; }
-  for (const image of images.value) { if (image.liveIdentifier && !image.liveVideo && companions.has(image.liveIdentifier)) { image.liveVideo = companions.get(image.liveIdentifier); image.url = undefined; } }
   // 实况原片的动态文件只作为照片的伴生文件；其余视频按普通视频动态处理。
   const companionFiles = new Set(companions.values());
   const videoFiles = files.filter(file => isVideoLikeFile(file) && !companionFiles.has(file));
+  if (canAttachVideo.value && videoFiles.length > 1) {
+    errorMessage.value = '一次只能添加一个视频，请重新选择';
+    return;
+  }
+  for (const image of images.value) { if (image.liveIdentifier && !image.liveVideo && companions.has(image.liveIdentifier)) { image.liveVideo = companions.get(image.liveIdentifier); image.url = undefined; } }
   const photoFiles = files.filter(file => !/\.(mov|mp4)$/i.test(file.name) && !isVideoLikeFile(file));
   const remain = MAX_IMAGES - images.value.length;
   let dropped = 0;
@@ -1267,8 +1260,9 @@ async function handleImageSelected(e: Event) {
   }
   if (dropped) showToast(`已切换草稿，${dropped} 张解析完成的图片未添加`, 'info');
   if (videoFiles.length) {
-    // 二手商品和图文不支持视频动态，这里只提示而不静默丢弃。
-    if (publishMode.value === 'article' || publishMode.value === 'secondHand') errorMessage.value = '当前发布类型不支持视频，请选择图片';
+    // 保留实况照片的伴生文件，单独选中的普通视频受当前发布模式限制。
+    if (isEditMode.value) errorMessage.value = '编辑已有动态时无法添加视频，请选择图片';
+    else if (!canAttachVideo.value) errorMessage.value = '当前发布类型不支持视频，请选择图片';
     else if (photoFiles.length) errorMessage.value = '视频和图片不能同时发布，请分开选择';
     else if (images.value.length) errorMessage.value = '视频和图片不能同时发布，请先移除已选图片';
     else await attachVideoFile(videoFiles[0], revision);
