@@ -2,11 +2,34 @@
   <ProductCategoryBrowser v-if="isProductCategoryDirectory" :selected-id="productCategoryId" @open="openEntity" />
   <div v-pull-refresh="{ refresh: refreshMobilePage, disabled: loading || loadingMore }" v-else ref="scrollContainer" class="page-container custom-scrollbar" @scroll.passive="handleScroll">
     <div v-if="isRatingSquare" class="rating-square-toolbar">
-      <h2>点评广场</h2>
-      <input v-model="ratingQuery" type="search" placeholder="搜索点评对象" aria-label="搜索点评对象" />
-      <AppButton variant="ghost" size="sm" @click="openMyRatings">我的点评</AppButton>
+      <div class="rating-square-heading">
+        <span class="rating-square-icon" aria-hidden="true"><i class="fas fa-star"></i></span>
+        <h2>点评广场</h2>
+      </div>
+      <div class="rating-search-box">
+        <i class="fas fa-search rating-search-icon" aria-hidden="true"></i>
+        <input
+          v-model="ratingQuery"
+          type="text"
+          class="rating-search-input"
+          placeholder="搜索数码产品或话题点评"
+          aria-label="搜索点评对象"
+          @keydown.esc="ratingQuery = ''"
+        />
+        <button
+          v-if="ratingQuery"
+          type="button"
+          class="rating-search-clear"
+          title="清空搜索"
+          aria-label="清空搜索"
+          @click="ratingQuery = ''"
+        >
+          <i class="fas fa-times" aria-hidden="true"></i>
+        </button>
+      </div>
+      <AppButton variant="soft" size="sm" icon="far fa-star" class="rating-mine-btn" @click="openMyRatings">我的点评</AppButton>
     </div>
-    <RatingTargetSearch v-if="isRatingSquare && ratingTerm" :query="ratingTerm" />
+    <RatingTargetSearch v-if="isRatingSquare && ratingTerm" :query="ratingTerm" @clear="ratingQuery = ''" />
     <div v-if="!isDynamicPage" class="page-header page-data-header">
       <div class="header-titles">
         <h2 class="page-title"><i class="fas fa-list-ul icon"></i>{{ pageTitle }}</h2>
@@ -365,18 +388,163 @@ async function refreshMobilePage() { if (isDynamicPage.value) await loadDynamicP
 </script>
 
 <style scoped>
-.rating-square-toolbar { display: flex; align-items: center; gap: 12px; padding: 12px; background: var(--surface); border-bottom: 1px solid var(--border-light); }
-.rating-square-toolbar h2 { font-size: 17px; white-space: nowrap; }
-.rating-square-toolbar input { flex: 1; min-width: 0; max-width: 420px; min-height: 40px; padding: 6px 10px; color: var(--text-primary); background: var(--background); border: 1px solid var(--border); border-radius: var(--radius-control); font-size: 16px; }
-.rating-square-toolbar input:focus-visible { outline: 2px solid var(--brand-primary); outline-offset: 2px; }
-@media (max-width: 600px) {
-  .rating-square-toolbar { gap: 8px; }
-  .rating-square-toolbar h2 { display: none; }
-  .rating-square-toolbar :is(input, button) { min-height: 44px; }
+.rating-square-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 20px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border-light);
 }
-.dynamic-tabs { position: sticky; top: 0; z-index: 2; display: flex; overflow-x: auto; scrollbar-width: none; background: var(--surface); border-bottom: 1px solid var(--border-light); }
-.dynamic-tabs button { flex-shrink: 0; padding: 14px; border: 0; background: transparent; color: var(--text-secondary); font: inherit; }
-.dynamic-tabs button.active { color: var(--brand-primary); font-weight: 700; box-shadow: inset 0 -3px var(--brand-primary); }
+.rating-square-heading {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.rating-square-icon {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-control);
+  background: var(--brand-soft);
+  color: var(--brand-primary);
+  font-size: 13px;
+}
+.rating-square-toolbar h2 {
+  margin: 0;
+  font-size: var(--font-size-title-sm);
+  font-weight: var(--font-weight-bold);
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+.rating-search-box {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 260px;
+  min-width: 0;
+  max-width: 440px;
+  height: 36px;
+  padding: 0 12px;
+  background: var(--background);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  transition: border-color var(--duration-fast) var(--ease-default),
+              background-color var(--duration-fast) var(--ease-default),
+              box-shadow var(--duration-fast) var(--ease-default);
+}
+.rating-search-box:hover {
+  border-color: var(--text-tertiary);
+}
+.rating-search-box:focus-within {
+  background: var(--surface);
+  border-color: var(--brand-primary);
+  box-shadow: 0 0 0 3px var(--brand-soft);
+}
+.rating-search-icon {
+  color: var(--text-tertiary);
+  font-size: 13px;
+  flex-shrink: 0;
+}
+.rating-search-input {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: var(--font-size-sub);
+}
+.rating-search-input::placeholder {
+  color: var(--text-tertiary);
+}
+.rating-search-clear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  color: var(--text-tertiary);
+  font-size: 11px;
+  flex-shrink: 0;
+  transition: background-color var(--duration-fast) var(--ease-default), color var(--duration-fast) var(--ease-default);
+}
+.rating-search-clear:hover {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+.rating-mine-btn {
+  margin-left: auto;
+  flex-shrink: 0;
+  border-radius: var(--radius-pill);
+}
+@media (max-width: 600px) {
+  .rating-square-toolbar {
+    gap: 8px;
+    padding: 10px 12px;
+  }
+  .rating-square-heading {
+    display: none;
+  }
+  .rating-search-box {
+    max-width: none;
+    height: 40px;
+  }
+  .rating-mine-btn {
+    margin-left: 0;
+    height: 36px;
+  }
+}
+.dynamic-tabs {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 14px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border-light);
+}
+.dynamic-tabs::-webkit-scrollbar {
+  display: none;
+}
+.dynamic-tabs button {
+  position: relative;
+  flex-shrink: 0;
+  padding: 12px 10px;
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--font-size-sub);
+  font-weight: var(--font-weight-medium);
+  transition: color var(--duration-fast) var(--ease-default);
+}
+.dynamic-tabs button:hover {
+  color: var(--text-primary);
+}
+.dynamic-tabs button.active {
+  color: var(--text-primary);
+  font-weight: var(--font-weight-bold);
+}
+.dynamic-tabs button.active::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: 2px;
+  width: 22px;
+  height: 3px;
+  border-radius: var(--radius-pill);
+  background: var(--brand-primary);
+  transform: translateX(-50%);
+}
 .ranking-row { display: flex; align-items: center; gap: 12px; width: 100%; min-width: 0; min-height: 100px; padding: 14px; border: 0; border-bottom: 1px solid var(--border-light); background: var(--surface); color: var(--text-primary); text-align: left; }
 .ranking-number { flex: 0 0 24px; font-size: 15px; color: var(--text-secondary); }
 .ranking-image { width: 54px; height: 60px; flex: 0 0 54px; }

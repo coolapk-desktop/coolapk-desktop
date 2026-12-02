@@ -16,6 +16,7 @@ describe('首页节点屏蔽', () => {
     const paths = homeBlockedNodePaths([node!]);
     expect(matchesHomeBlockedNode({ targetFullId: '3000000012' }, ids, paths)).toBe(true);
     expect(matchesHomeBlockedNode({ targetNodeType: 7, targetNodeId: 345 }, ids, paths)).toBe(true);
+    expect(matchesHomeBlockedNode({ targetRow: { entityType: 'feedTarget', id: 12, url: '/t/示例话题' } }, ids, paths)).toBe(true);
     expect(matchesHomeBlockedNode({ relationRows: [{ url: 'https://www.coolapk.com/apk/com.example.app' }] }, ids, paths)).toBe(true);
     expect(matchesHomeBlockedNode({ message: '示例应用', targetFullId: '7000000012' }, ids, paths)).toBe(false);
   });

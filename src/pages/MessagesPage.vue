@@ -9,23 +9,42 @@
     <!-- 左侧会话列表 -->
     <div class="messages-sidebar" :style="{ width: `${sidebarWidth}px` }">
       <div class="sidebar-header">
-        <h2>私信</h2>
+        <h2>{{ selectingSessions ? '批量管理' : '私信' }}</h2>
         <div v-if="!isNotLoggedIn" class="session-actions">
           <template v-if="selectingSessions">
-            <button type="button" @click="finishSessionSelection" :disabled="managingMessages">完成</button>
-            <button type="button" class="session-delete-action" @click="deleteSelectedSessions" :disabled="!selectedSessions.size || managingMessages">
-              删除<span v-if="selectedSessions.size">（{{ selectedSessions.size }}）</span>
-            </button>
+            <button type="button" class="session-done-btn" @click="finishSessionSelection" :disabled="managingMessages">完成</button>
           </template>
           <template v-else>
-            <button v-if="hasUnreadMessages" type="button" aria-label="私信全部已读" title="私信全部已读" @click="markAllChatsRead" :disabled="managingMessages">
+            <button v-if="hasUnreadMessages" type="button" class="session-icon-btn" aria-label="私信全部已读" title="私信全部已读" @click="markAllChatsRead" :disabled="managingMessages">
               <i class="fas fa-check-double" aria-hidden="true"></i>
             </button>
-            <button v-if="sessions.some(getBatchSessionKey)" type="button" aria-label="批量删除会话" title="批量删除会话" @click="selectingSessions = true" :disabled="managingMessages">
+            <button v-if="sessions.some(getBatchSessionKey)" type="button" class="session-icon-btn session-manage-btn" aria-label="批量删除会话" title="批量删除会话" @click="selectingSessions = true" :disabled="managingMessages">
               <i class="far fa-trash-can" aria-hidden="true"></i>
             </button>
           </template>
         </div>
+      </div>
+
+      <div v-if="!isNotLoggedIn && selectingSessions" class="session-batch-bar">
+        <button
+          type="button"
+          class="session-select-all"
+          :class="{ 'is-all': allSessionsSelected }"
+          :disabled="managingMessages || !selectableSessionKeys.length"
+          @click="toggleSelectAllSessions"
+        >
+          <i :class="allSessionsSelected ? 'fas fa-square-check' : 'far fa-square'" aria-hidden="true"></i>
+          <span>{{ allSessionsSelected ? '取消全选' : '全选' }}</span>
+        </button>
+        <button
+          type="button"
+          class="session-delete-action"
+          :disabled="!selectedSessions.size || managingMessages"
+          @click="deleteSelectedSessions"
+        >
+          <i class="far fa-trash-can" aria-hidden="true"></i>
+          <span>删除<template v-if="selectedSessions.size"> ({{ selectedSessions.size }})</template></span>
+        </button>
       </div>
       
       <div class="session-list" v-if="sessions.length" data-resource-scroll-root @scroll.passive="handleSessionScroll">
@@ -39,7 +58,13 @@
           :data-context-message-new="session.isNewConversation ? 'true' : 'false'"
           :data-context-message-pin-key="getPinKey(session)"
           :data-context-message-pinned="String(isSessionPinned(session))"
-          :class="{ active: isSameSession(currentSession, session), unread: isSessionUnread(session), pinned: isSessionPinned(session) }"
+          :class="{
+            active: !selectingSessions && isSameSession(currentSession, session),
+            'is-selecting': selectingSessions,
+            'is-selected': selectingSessions && selectedSessions.has(getBatchSessionKey(session)),
+            unread: isSessionUnread(session),
+            pinned: isSessionPinned(session),
+          }"
           @click="selectingSessions ? toggleSessionSelection(session) : selectSession(session)"
         >
           <input v-if="selectingSessions" type="checkbox" class="session-select"
@@ -1901,6 +1926,23 @@ const retryCurrentSession = () => {
   if (currentSession.value) void selectSession(currentSession.value);
 };
 
+const selectableSessionKeys = computed(() =>
+  displayedSessions.value.map(getBatchSessionKey).filter(Boolean),
+);
+const allSessionsSelected = computed(() =>
+  selectableSessionKeys.value.length > 0
+  && selectableSessionKeys.value.every(key => selectedSessions.value.has(key)),
+);
+
+function toggleSelectAllSessions() {
+  if (managingMessages.value) return;
+  if (allSessionsSelected.value) {
+    selectedSessions.value.clear();
+  } else {
+    for (const key of selectableSessionKeys.value) selectedSessions.value.add(key);
+  }
+}
+
 function finishSessionSelection() {
   selectingSessions.value = false;
   selectedSessions.value.clear();
@@ -2637,24 +2679,207 @@ async function refreshMobilePage() { await loadSessions(); }
   margin: 0;
 }
 
-.session-actions { display: flex; gap: 4px; }
-.session-actions button {
-  min-width: 40px;
-  min-height: 40px;
-  padding-inline: 8px;
+.session-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.session-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 14px;
+  cursor: pointer;
+  transition: background-color var(--duration-fast) var(--ease-default), color var(--duration-fast) var(--ease-default);
+}
+
+.session-icon-btn:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+
+.session-icon-btn.session-manage-btn:hover:not(:disabled) {
+  background: rgba(240, 68, 68, 0.1);
+  color: var(--danger);
+}
+
+.session-icon-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.session-done-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--background);
+  color: var(--text-primary);
+  font-size: 12.5px;
+  font-weight: var(--font-weight-medium);
+  cursor: pointer;
+  transition: background-color var(--duration-fast) var(--ease-default), border-color var(--duration-fast) var(--ease-default);
+}
+
+.session-done-btn:hover:not(:disabled) {
+  background: var(--surface-hover);
+  border-color: var(--text-tertiary);
+}
+
+.session-done-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.session-batch-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px var(--space-4);
+  background: var(--background);
+  border-bottom: 1px solid var(--border-light);
+}
+
+.session-select-all {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 6px;
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
-  color: var(--text-primary);
-  font-size: var(--font-size-sub);
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  font-weight: var(--font-weight-medium);
   cursor: pointer;
+  transition: background-color var(--duration-fast) var(--ease-default), color var(--duration-fast) var(--ease-default);
 }
-.session-actions button:hover:not(:disabled) { background: var(--surface-hover); }
-.session-actions .session-delete-action { color: color-mix(in srgb, var(--danger) 76%, var(--text-primary)); }
-.session-actions button:disabled { opacity: 0.55; cursor: default; }
-.session-select { flex: none; width: 18px; height: 18px; accent-color: var(--brand-primary); cursor: pointer; }
+
+.session-select-all:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+
+.session-select-all.is-all,
+.session-select-all.is-all i {
+  color: var(--brand-primary);
+}
+
+.session-select-all i {
+  font-size: 14px;
+}
+
+.session-select-all:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.session-delete-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--danger);
+  color: #ffffff;
+  font-size: 12.5px;
+  font-weight: var(--font-weight-semibold);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: opacity var(--duration-fast) var(--ease-default), filter var(--duration-fast) var(--ease-default);
+}
+
+.session-delete-action i {
+  font-size: 11.5px;
+}
+
+.session-delete-action:hover:not(:disabled) {
+  filter: brightness(0.92);
+}
+
+.session-delete-action:disabled {
+  background: var(--background-secondary);
+  color: var(--text-disabled);
+  border: 1px solid var(--border-light);
+  cursor: default;
+}
+
+.session-select {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  border: 1.5px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface);
+  cursor: pointer;
+  transition: background-color var(--duration-fast) var(--ease-default), border-color var(--duration-fast) var(--ease-default);
+}
+
+.session-select:hover:not(:disabled) {
+  border-color: var(--brand-primary);
+}
+
+.session-select:checked {
+  background: var(--brand-primary);
+  border-color: var(--brand-primary);
+}
+
+.session-select:checked::after {
+  content: '';
+  position: absolute;
+  left: 5px;
+  top: 2px;
+  width: 5px;
+  height: 9px;
+  border: solid #ffffff;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
+.session-select:focus-visible {
+  outline: 2px solid var(--brand-primary);
+  outline-offset: 2px;
+}
+
+.session-select:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.session-item.is-selected {
+  background: var(--brand-soft);
+}
+
 @media (pointer: coarse) {
-  .session-actions button { min-width: 44px; min-height: 44px; }
+  .session-icon-btn {
+    width: 40px;
+    height: 40px;
+  }
+
+  .session-done-btn,
+  .session-select-all,
+  .session-delete-action {
+    min-height: 36px;
+  }
 }
 
 .session-list {

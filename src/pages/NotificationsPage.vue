@@ -22,9 +22,13 @@
               :title="likeMuteTriggerTitle"
               @click="toggleLikeMuteActions"
             >
-              <i :class="[isLikeMuted ? 'fas' : 'far', 'fa-alarm-clock']" aria-hidden="true"></i>
+              <i :class="isLikeMuted ? ['fas', 'fa-bell-slash'] : ['far', 'fa-bell']" aria-hidden="true"></i>
             </button>
             <div v-show="likeMuteOpen" class="notification-like-mute-menu" role="menu" aria-label="忽略点赞提醒时长">
+              <div class="like-mute-menu-header">
+                <span class="like-mute-menu-title">点赞提醒</span>
+                <span v-if="isLikeMuted" class="like-mute-menu-status">{{ likeMuteTriggerLabel }}</span>
+              </div>
               <button
                 v-for="option in LIKE_MUTE_OPTIONS"
                 :key="option.key"
@@ -113,7 +117,13 @@
               <div v-else-if="getAdditionInfo(item)" class="notify-message notify-right-text" v-html="renderNotificationText(getAdditionInfo(item))"></div>
             </div>
             <div class="notify-meta" :class="{ 'with-actions': target || muteTarget || deleteTarget }">
-              <span class="notify-time">{{ formatTime(item.likeTime || item.dateline) }}</span>
+              <div class="notify-meta-info">
+                <span class="notify-time">{{ formatTime(item.likeTime || item.dateline) }}</span>
+                <span v-if="muteTarget?.muted" class="notify-muted-pill" title="已关闭此通知提醒">
+                  <i class="far fa-bell-slash" aria-hidden="true"></i>
+                  <span>已免打扰</span>
+                </span>
+              </div>
               <div v-if="target || muteTarget || deleteTarget" class="notify-row-actions">
                 <button v-if="target" type="button" class="notify-row-action" :aria-pressed="likedTargets.get(actionKey) ?? target.liked" :aria-label="(likedTargets.get(actionKey) ?? target.liked) ? '取消点赞' : '点赞'" :title="(likedTargets.get(actionKey) ?? target.liked) ? '取消点赞' : '点赞'" :disabled="pendingLikes.has(actionKey)" @click.stop="toggleTargetLike(target, actionKey)">
                   <i :class="[(likedTargets.get(actionKey) ?? target.liked) ? 'fas' : 'far', 'fa-thumbs-up']" aria-hidden="true"></i>
@@ -148,14 +158,16 @@
       </div>
     </div>
     <Teleport to="body">
-      <div v-if="rowMenu" ref="rowMenuElement" class="notification-row-menu" role="group" aria-label="通知操作"
+      <div v-if="rowMenu" ref="rowMenuElement" class="notification-row-menu" role="group" aria-label="通知操作" tabindex="-1"
         :style="rowMenuPosition" @keydown.esc.stop.prevent="closeRowMenu(true)" @focusout="closeRowMenuOnBlur">
-        <button v-if="rowMenu.muteTarget" type="button" @click="changeNotificationMute(rowMenu.muteTarget)">
+        <button v-if="rowMenu.muteTarget" type="button" class="notification-row-option" @click="changeNotificationMute(rowMenu.muteTarget)">
           <i :class="['far', rowMenu.muteTarget.muted ? 'fa-bell' : 'fa-bell-slash']" aria-hidden="true"></i>
-          {{ rowMenu.muteTarget.muted ? '恢复通知' : '不再通知' }}
+          <span>{{ rowMenu.muteTarget.muted ? '恢复通知' : '不再通知' }}</span>
         </button>
-        <button v-if="rowMenu.deleteTarget" type="button" class="notification-row-delete" @click="deleteNotificationRow(rowMenu.deleteTarget)">
-          <i class="far fa-trash-can" aria-hidden="true"></i> 删除此通知
+        <div v-if="rowMenu.muteTarget && rowMenu.deleteTarget" class="notification-row-divider" role="separator"></div>
+        <button v-if="rowMenu.deleteTarget" type="button" class="notification-row-option notification-row-delete" @click="deleteNotificationRow(rowMenu.deleteTarget)">
+          <i class="far fa-trash-can" aria-hidden="true"></i>
+          <span>删除此通知</span>
         </button>
       </div>
     </Teleport>
@@ -316,7 +328,9 @@ async function toggleRowMenu(event: MouseEvent, item: any, muteTarget: Notificat
   const top = rect.bottom + menu.offsetHeight + 12 <= window.innerHeight ? rect.bottom + 4 : Math.max(8, rect.top - menu.offsetHeight - 4);
   rowMenuPosition.value = { left: `${left}px`, top: `${top}px`, visibility: 'visible' };
   await nextTick();
-  menu.querySelector('button')?.focus({ preventScroll: true });
+  // 仅键盘触发时将焦点落到首个操作项，鼠标点击或触控打开时聚焦菜单容器，避免首项出现突兀的焦点框。
+  if (event.detail === 0) menu.querySelector('button')?.focus({ preventScroll: true });
+  else menu.focus({ preventScroll: true });
 }
 
 function closeRowMenuOnBlur(event: FocusEvent) {
@@ -1258,14 +1272,26 @@ async function refreshMobilePage() { await refreshNotifications(); }
 .notification-desktop-actions { display: none; }
 .notification-like-mute { position: relative; flex-shrink: 0; }
 .like-mute-trigger {
-  font-size: 18px;
+  position: relative;
+  font-size: 17px;
   line-height: 1;
-  transition: background-color 0.2s, color 0.2s;
+  transition: background-color var(--duration-fast) var(--ease-default), color var(--duration-fast) var(--ease-default);
 }
 .notification-like-mute .like-mute-trigger.is-active,
 .like-mute-trigger[aria-expanded="true"] {
-  background: var(--brand-soft, color-mix(in srgb, var(--brand-primary) 12%, transparent));
+  background: var(--brand-soft);
   color: var(--brand-primary);
+}
+.notification-like-mute .like-mute-trigger.is-active::after {
+  content: '';
+  position: absolute;
+  top: 9px;
+  right: 9px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--brand-primary);
+  box-shadow: 0 0 0 2px var(--surface);
 }
 .notification-like-mute-menu {
   position: absolute;
@@ -1273,15 +1299,34 @@ async function refreshMobilePage() { await refreshNotifications(); }
   right: 0;
   left: auto;
   z-index: 30;
-  min-width: 136px;
-  padding: 4px;
+  min-width: 158px;
+  padding: 5px;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--radius-card);
   background: var(--surface);
-  box-shadow: var(--shadow-dropdown, 0 8px 24px rgba(0, 0, 0, 0.14));
+  box-shadow: var(--shadow-dropdown);
   display: flex;
   flex-direction: column;
   gap: 2px;
+}
+.like-mute-menu-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px 7px;
+  margin-bottom: 2px;
+  border-bottom: 1px solid var(--border-light);
+}
+.like-mute-menu-title {
+  font-size: 12px;
+  font-weight: var(--font-weight-semibold);
+  color: var(--text-tertiary);
+}
+.like-mute-menu-status {
+  font-size: 11px;
+  font-weight: var(--font-weight-semibold);
+  color: var(--brand-primary);
 }
 .like-mute-option {
   display: flex;
@@ -1289,27 +1334,40 @@ async function refreshMobilePage() { await refreshNotifications(); }
   justify-content: space-between;
   gap: 12px;
   width: 100%;
-  min-height: 32px;
+  min-height: 34px;
   padding: 6px 10px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--text-primary);
-  font-size: var(--notification-font-secondary);
+  font-size: var(--font-size-sub);
   white-space: nowrap;
   text-align: left;
   cursor: pointer;
+  transition: background-color var(--duration-fast) var(--ease-default), color var(--duration-fast) var(--ease-default);
 }
-.like-mute-option:hover { background: var(--background); }
+.like-mute-option:hover { background: var(--surface-hover); }
 .like-mute-option.is-selected {
-  background: var(--brand-soft, color-mix(in srgb, var(--brand-primary) 12%, transparent));
+  background: var(--brand-soft);
   color: var(--brand-primary);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 .page-title { margin: 0; color: var(--text-primary); font-size: calc(var(--font-size-body) + 4px); font-weight: 500; }
-.header-action-btn { display: grid; place-items: center; width: 48px; height: 48px; padding: 0; color: var(--text-primary); background: transparent; border: 0; border-radius: 50%; cursor: pointer; }
-.header-action-btn svg { width: 24px; height: 24px; fill: currentColor; }
-.header-action-btn:hover:not(:disabled) { background: var(--background); }
+.header-action-btn {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  color: var(--text-secondary);
+  background: transparent;
+  border: 0;
+  border-radius: 50%;
+  cursor: pointer;
+  transition: background-color var(--duration-fast) var(--ease-default), color var(--duration-fast) var(--ease-default);
+}
+.header-action-btn svg { width: 22px; height: 22px; fill: currentColor; }
+.header-action-btn:hover:not(:disabled) { background: var(--surface-hover); color: var(--text-primary); }
 .header-action-btn:disabled { color: var(--text-disabled); cursor: default; }
 
 .notification-quick-nav { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 16px 24px; background: var(--surface); }
@@ -1372,30 +1430,52 @@ async function refreshMobilePage() { await refreshNotifications(); }
 .notify-profile:disabled { cursor: default; }
 .notify-meta { display: flex; align-items: center; min-height: 32px; }
 .notify-meta.with-actions { justify-content: space-between; gap: 8px; }
+.notify-meta-info { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.notify-muted-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: var(--radius-pill);
+  background: var(--background-secondary);
+  border: 1px solid var(--border-light);
+  color: var(--text-tertiary);
+  font-size: 11px;
+  line-height: 1;
+  white-space: nowrap;
+}
+.notify-muted-pill i { font-size: 10px; }
 .notify-row-actions { display: flex; align-items: center; gap: 2px; }
-.notify-row-action { display: grid; place-items: center; width: 42px; height: 38px; padding: 0; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-tertiary); font-size: 16px; cursor: pointer; }
+.notify-row-action { display: grid; place-items: center; width: 42px; height: 38px; padding: 0; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-tertiary); font-size: 15px; cursor: pointer; transition: background-color var(--duration-fast) var(--ease-default), color var(--duration-fast) var(--ease-default); }
 .notify-row-action[aria-pressed="true"] { color: var(--brand-primary); }
-.notify-row-action:hover:not(:disabled) { background: var(--background); }
+.notify-row-action:hover:not(:disabled) { background: var(--surface-hover); color: var(--text-primary); }
+.notify-row-action[aria-pressed="true"]:hover:not(:disabled) { color: var(--brand-primary); }
 .notify-row-action:disabled { cursor: default; opacity: 0.65; }
 .notify-more[aria-expanded="true"] { color: var(--text-primary); background: var(--surface-hover); }
 .notify-more[aria-disabled="true"] { opacity: 0.65; cursor: default; }
 .notification-row-menu {
   position: fixed;
   z-index: 950;
-  display: grid;
-  min-width: 148px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 156px;
   max-width: calc(100vw - 16px);
-  padding: 4px;
+  padding: 5px;
   border: 1px solid var(--border);
   border-radius: var(--radius-card);
   background: var(--surface);
   box-shadow: var(--shadow-dropdown);
+  outline: none;
 }
-.notification-row-menu button {
+.notification-row-menu:focus { outline: none; }
+.notification-row-option {
   display: flex;
   align-items: center;
   gap: 10px;
-  min-height: 40px;
+  width: 100%;
+  min-height: 36px;
   padding: 0 10px;
   border: 0;
   border-radius: var(--radius-sm);
@@ -1403,16 +1483,32 @@ async function refreshMobilePage() { await refreshNotifications(); }
   color: var(--text-primary);
   font: inherit;
   font-size: var(--font-size-sub);
+  text-align: left;
   cursor: pointer;
+  transition: background-color var(--duration-fast) var(--ease-default), color var(--duration-fast) var(--ease-default);
 }
-.notification-row-menu button:hover { background: var(--surface-hover); }
-.notification-row-menu button:focus-visible { outline: 2px solid var(--brand-primary); outline-offset: -2px; }
-.notification-row-menu .notification-row-delete {
+.notification-row-option i {
+  width: 15px;
+  text-align: center;
+  font-size: 13.5px;
+  color: var(--text-secondary);
+}
+.notification-row-option:hover { background: var(--surface-hover); }
+.notification-row-option:focus-visible { outline: 2px solid var(--brand-primary); outline-offset: -2px; }
+.notification-row-divider {
+  height: 1px;
+  margin: 3px 6px;
+  background: var(--border-light);
+}
+.notification-row-menu .notification-row-delete,
+.notification-row-menu .notification-row-delete i {
   color: var(--danger);
-  color: color-mix(in srgb, var(--danger) 76%, var(--text-primary));
+}
+.notification-row-menu .notification-row-delete:hover {
+  background: rgba(240, 68, 68, 0.1);
 }
 @media (pointer: coarse) {
-  .notification-row-menu button { min-height: 44px; }
+  .notification-row-option { min-height: 44px; }
 }
 .notify-time { font-size: var(--notification-font-caption); color: var(--text-tertiary); }
 .page-container :is(button, summary):focus-visible { outline: 2px solid var(--brand-primary); outline-offset: 2px; }

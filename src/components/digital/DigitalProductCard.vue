@@ -507,18 +507,63 @@ const specs = computed(() => getDigitalProductSpecs(props.product));
 .digital-product-card.is-compact {
   display: flex;
   flex-direction: column;
-  padding: 10px;
+  padding: 12px;
 }
 
 .digital-product-card.is-compact .digital-product-main {
   flex-direction: column;
-  align-items: flex-start;
-  gap: 8px;
+  align-items: stretch;
+  gap: 10px;
 }
 
 .digital-product-card.is-compact .digital-product-image {
   width: 100%;
   height: 100px;
+}
+
+.digital-product-card.is-compact .digital-product-copy {
+  width: 100%;
+  gap: 6px;
+}
+
+.digital-product-card.is-compact .digital-product-title-row strong {
+  font-size: 14px;
+}
+
+.digital-product-card.is-compact .digital-product-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  width: 100%;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-secondary);
+}
+
+.digital-product-card.is-compact .digital-product-meta .rating,
+.digital-product-card.is-compact .digital-product-meta .hot {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.digital-product-card.is-compact .digital-product-meta .rating {
+  color: #d97706;
+  font-weight: 600;
+}
+
+.digital-product-card.is-compact .digital-product-meta .hot {
+  color: #ea580c;
+}
+
+.digital-product-card.is-compact .digital-product-meta .price {
+  color: var(--brand-primary);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 @media (max-width: 720px) {

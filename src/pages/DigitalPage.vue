@@ -1,9 +1,15 @@
 <template>
   <div v-pull-refresh="{ refresh: refreshMobilePage, disabled: configLoading || tabLoading || sideLoading || productLoading || dynamicCategoryLoading || (props.channelOnly && !props.channelActive) }" class="digital-page page-container" :class="{ 'is-mobile-presentation': mobilePresentation }">
-    <div v-if="!channelOnly" class="digital-rating-entry">
-      <RouterLink to="/rating/square"><i class="far fa-star" aria-hidden="true"></i> 点评广场</RouterLink>
-    </div>
-    <FeedTabs v-if="digitalTabs.length && !channelOnly" class="mobile-section-tabs" :active-key="selectedTabKey" :tabs="digitalTabNavItems" :swipe-progress="mobilePresentation ? swipeProgress : undefined" :show-manage="false" @update:active-key="selectDigitalTabByKey" />
+    <FeedTabs v-if="digitalTabs.length && !channelOnly" class="mobile-section-tabs" :active-key="selectedTabKey" :tabs="digitalTabNavItems" :swipe-progress="mobilePresentation ? swipeProgress : undefined" :show-manage="false" @update:active-key="selectDigitalTabByKey">
+      <template #trailing>
+        <div class="digital-rating-entry">
+          <RouterLink to="/rating/square" class="digital-rating-link" title="进入点评广场">
+            <i class="fas fa-star" aria-hidden="true"></i>
+            <span>点评广场</span>
+          </RouterLink>
+        </div>
+      </template>
+    </FeedTabs>
 
     <!-- 复用发现页的滑动容器；各栏目独立保留筛选、分页与滚动位置。 -->
     <DiscoveryPager v-if="mobilePresentation && !channelOnly && digitalTabs.length" :tabs="pagerTabs" :active-key="selectedTabKey" @select="selectDigitalTabByKey" @progress="swipeProgress = $event">
@@ -1002,10 +1008,58 @@ async function refreshMobilePage() { if (!digitalTabs.value.length) { await load
 </script>
 
 <style scoped>
-.digital-rating-entry { display: flex; justify-content: flex-end; padding: 4px 12px; background: var(--surface); }
-.digital-rating-entry a { display: inline-flex; min-height: 36px; align-items: center; gap: 7px; padding: 0 8px; color: var(--brand-primary); font-size: 13px; }
-@media (max-width: 600px) {
-  .digital-rating-entry a { min-height: 44px; }
+.digital-rating-entry {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  height: 100%;
+  padding: 0 16px 0 12px;
+  background: linear-gradient(to right, transparent, var(--surface) 18%);
+}
+.digital-rating-link {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: var(--radius-pill);
+  background: var(--brand-soft);
+  color: var(--brand-primary);
+  font-size: 12.5px;
+  font-weight: var(--font-weight-semibold);
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background-color var(--duration-fast) var(--ease-default), color var(--duration-fast) var(--ease-default);
+}
+.digital-rating-link:hover,
+.digital-rating-link:focus-visible {
+  background: var(--brand-soft-hover);
+  text-decoration: none;
+}
+.digital-rating-link:focus-visible {
+  outline: 2px solid var(--brand-primary);
+  outline-offset: 2px;
+}
+.digital-rating-link i {
+  font-size: 11px;
+}
+@media (max-width: 720px) {
+  .digital-rating-entry {
+    padding: 0 10px 0 8px;
+  }
+  .digital-rating-link {
+    height: 28px;
+    padding: 0 10px;
+    font-size: 12px;
+  }
+}
+@media (pointer: coarse) {
+  .digital-rating-link::after {
+    content: '';
+    position: absolute;
+    inset: -8px -4px;
+  }
 }
 .digital-page { display: flex; flex: 1 1 auto; flex-direction: column; width: 100%; height: 100%; min-width: 0; min-height: 0; overflow: hidden; background: var(--surface); color: var(--text-primary); }
 .digital-subtabs { display: flex; flex: 0 0 auto; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 24px; border-bottom: 1px solid var(--divider); background: var(--surface); }

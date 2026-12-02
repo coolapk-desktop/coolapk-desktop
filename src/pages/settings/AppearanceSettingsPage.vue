@@ -35,14 +35,41 @@
           <span>跟随系统</span>
         </button>
         <button type="button" :class="['theme-card', { 'is-active': settingsStore.settings.theme === 'scheduled' }]" :aria-pressed="settingsStore.settings.theme === 'scheduled'" @click="settingsStore.setTheme('scheduled')">
-          <div class="preview-box scheduled-preview"><i class="far fa-clock" aria-hidden="true"></i></div>
+          <div class="preview-box scheduled-preview">
+            <span class="scheduled-preview-badge"><i class="far fa-clock" aria-hidden="true"></i></span>
+          </div>
           <span>定时夜间模式</span>
         </button>
       </div>
       <div v-if="settingsStore.settings.theme === 'scheduled'" class="night-mode-times">
-        <label>开始时间<input :value="settingsStore.settings.nightModeStart" @change="changeNightTime('nightModeStart', $event)" type="time" required /></label>
-        <label>结束时间<input :value="settingsStore.settings.nightModeEnd" @change="changeNightTime('nightModeEnd', $event)" type="time" required /></label>
-        <p v-if="settingsStore.settings.nightModeStart === settingsStore.settings.nightModeEnd" class="group-sub">开始和结束时间相同时保持浅色模式。</p>
+        <div class="night-schedule-header">
+          <span class="night-schedule-title">
+            <i class="far fa-moon" aria-hidden="true"></i>
+            夜间生效时段
+          </span>
+          <span :class="['night-schedule-status', settingsStore.resolvedTheme === 'dark' ? 'is-dark' : 'is-light']">
+            <i :class="settingsStore.resolvedTheme === 'dark' ? 'fas fa-moon' : 'fas fa-sun'" aria-hidden="true"></i>
+            {{ settingsStore.resolvedTheme === 'dark' ? '当前：深色时段' : '当前：浅色时段' }}
+          </span>
+        </div>
+        <div class="night-schedule-fields">
+          <label class="night-time-field">
+            <span class="night-time-label">进入深色</span>
+            <input :value="settingsStore.settings.nightModeStart" @change="changeNightTime('nightModeStart', $event)" type="time" required />
+          </label>
+          <span class="night-time-sep" aria-hidden="true">至</span>
+          <label class="night-time-field">
+            <span class="night-time-label">
+              恢复浅色
+              <span v-if="isOvernightNightSchedule" class="night-next-day">次日</span>
+            </span>
+            <input :value="settingsStore.settings.nightModeEnd" @change="changeNightTime('nightModeEnd', $event)" type="time" required />
+          </label>
+        </div>
+        <p v-if="settingsStore.settings.nightModeStart === settingsStore.settings.nightModeEnd" class="night-schedule-tip">
+          <i class="fas fa-info-circle" aria-hidden="true"></i>
+          <span>开始和结束时间相同时保持浅色模式。</span>
+        </p>
       </div>
     </div>
 
@@ -364,6 +391,7 @@ import { isTouchMobilePlatform } from '../../utils/platform';
 import { buildLightBackground } from '../../utils/lightBackground';
 
 const settingsStore = useSettingsStore();
+const isOvernightNightSchedule = computed(() => settingsStore.settings.nightModeStart > settingsStore.settings.nightModeEnd);
 
 function changeNightTime(key: 'nightModeStart' | 'nightModeEnd', event: Event) {
   const input = event.target as HTMLInputElement;
@@ -571,12 +599,196 @@ function toggleNav(key: string) {
   transition: all var(--duration-fast) var(--ease-default);
 }
 
+.theme-card > span {
+  font-size: var(--font-size-sub);
+  font-weight: var(--font-weight-medium);
+  color: var(--text-primary);
+}
+
 .theme-card:focus-visible { outline: 2px solid var(--brand-primary); outline-offset: 2px; }
-.scheduled-preview { display: grid; place-items: center; color: #a1b8d9; background: #263348; font-size: 22px; }
-.night-mode-times { display: flex; align-items: center; gap: 12px 18px; flex-wrap: wrap; }
-.night-mode-times label { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; color: var(--text-secondary); font-size: 14px; }
-.night-mode-times input { min-height: 44px; padding: 6px 10px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--background); color: var(--text-primary); font-size: 16px; }
-.night-mode-times p { flex-basis: 100%; margin: 0; }
+
+.scheduled-preview {
+  display: grid;
+  place-items: center;
+  background: linear-gradient(135deg, #f3f6f8 0%, #e4e9ee 49.5%, #1c2026 50.5%, #0f1113 100%);
+}
+
+.scheduled-preview-badge {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--brand-primary);
+  font-size: 13px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.14);
+}
+
+.night-mode-times {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 16px;
+  background: var(--background);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+}
+
+.night-schedule-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.night-schedule-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--font-size-sub);
+  font-weight: var(--font-weight-semibold);
+  color: var(--text-primary);
+}
+
+.night-schedule-title i {
+  color: var(--brand-primary);
+  font-size: 13px;
+}
+
+.night-schedule-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  font-weight: var(--font-weight-medium);
+}
+
+.night-schedule-status.is-dark {
+  background: var(--brand-soft);
+  color: var(--brand-primary);
+}
+
+.night-schedule-status.is-light {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+}
+
+.night-schedule-fields {
+  display: flex;
+  align-items: center;
+  gap: 10px 14px;
+  flex-wrap: wrap;
+}
+
+.night-time-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.night-time-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--text-secondary);
+  font-size: var(--font-size-caption);
+  white-space: nowrap;
+}
+
+.night-next-day {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: var(--radius-xs);
+  background: var(--brand-soft);
+  color: var(--brand-primary);
+  font-size: 10.5px;
+  font-weight: var(--font-weight-semibold);
+}
+
+.night-time-field input {
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--text-primary);
+  font-size: var(--font-size-sub);
+  font-variant-numeric: tabular-nums;
+  outline: none;
+  transition: border-color var(--duration-fast) var(--ease-default), box-shadow var(--duration-fast) var(--ease-default);
+}
+
+.night-time-field input:hover {
+  border-color: var(--text-tertiary);
+}
+
+.night-time-field input:focus {
+  border-color: var(--brand-primary);
+  box-shadow: 0 0 0 3px var(--brand-soft);
+}
+
+.night-time-sep {
+  color: var(--text-tertiary);
+  font-size: var(--font-size-caption);
+}
+
+.night-schedule-tip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: var(--font-size-caption);
+  color: var(--text-tertiary);
+  line-height: 1.45;
+}
+
+@media (max-width: 600px) {
+  .night-schedule-fields {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .night-time-sep {
+    display: none;
+  }
+
+  .night-time-field {
+    justify-content: space-between;
+    width: 100%;
+  }
+
+  .night-time-field input {
+    height: 40px;
+  }
+}
+
+@container appearance-settings (max-width: 520px) {
+  .night-schedule-fields {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .night-time-sep {
+    display: none;
+  }
+
+  .night-time-field {
+    justify-content: space-between;
+    width: 100%;
+  }
+}
 
 .theme-card.is-active {
   border-color: var(--brand-primary);

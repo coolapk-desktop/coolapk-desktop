@@ -45,14 +45,23 @@ function canonicalNodePath(url: unknown): string {
   return typeof url === 'string' && url ? (normalizeCoolapkRoute(url)?.split('?')[0] || '').replace(/\/$/, '') : '';
 }
 
+function inferNodeTypeFromUrl(url: unknown): string {
+  const path = canonicalNodePath(url);
+  if (/^\/(?:t|topic)\//i.test(path)) return 'topic';
+  if (/^\/product\//i.test(path)) return 'product';
+  if (/^\/(?:apk|app|game)\//i.test(path)) return 'apk';
+  return '';
+}
+
 export function matchesHomeBlockedNode(feed: any, ids: ReadonlySet<string>, paths: ReadonlySet<string>): boolean {
   if ((!ids.size && !paths.size) || !feed) return false;
   const nodeId = homeNodeFullId(feed.targetNodeType || feed.target_type || feed.targetType, feed.targetNodeId || feed.targetId || feed.target_id);
   if (ids.has(nodeId) || ids.has(String(feed.targetFullId ?? feed.target_full_id ?? ''))) return true;
   for (const row of [feed.targetRow || feed.target_row, ...getFeedRelationRows(feed)]) {
     if (!row) continue;
+    const rawId = row.targetId || row.target_id || row.id || row.entityId;
     const type = row.targetType || row.target_type || row.entityType || row.entity_type || row.entityTypeName;
-    const id = homeNodeFullId(type, row.targetId || row.target_id || row.id || row.entityId);
+    const id = homeNodeFullId(type, rawId) || homeNodeFullId(inferNodeTypeFromUrl(row.url), rawId);
     if (ids.has(id) || ids.has(String(row.targetFullId ?? row.target_full_id ?? '')) || paths.has(canonicalNodePath(row.url))) return true;
   }
   return false;

@@ -13,6 +13,8 @@
       <span ref="indicator" v-if="!props.wrap" class="coolapk-tab-indicator sliding-indicator" :class="{ 'follows-pager': props.swipeProgress !== undefined }" aria-hidden="true"></span>
     </div>
 
+    <slot name="trailing"></slot>
+
     <!-- 官方右侧 ☰ 频道管理按钮 -->
     <button
       v-if="props.showManage"
