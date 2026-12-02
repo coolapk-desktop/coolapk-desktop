@@ -14,6 +14,9 @@ const mocks = vi.hoisted(() => ({
   unfollowUser: vi.fn(),
   uploadImage: vi.fn(),
   readMessage: vi.fn(),
+  readAllMessageChats: vi.fn(),
+  deleteMessageChats: vi.fn(),
+  deleteChatMessage: vi.fn(),
   getPublicUserProfile: vi.fn(),
   showToast: vi.fn(),
   requestConfirmation: vi.fn(),
@@ -55,6 +58,9 @@ vi.mock('../../api/coolapk', () => ({
     unfollowUser: mocks.unfollowUser,
     uploadImage: mocks.uploadImage,
     readMessage: mocks.readMessage,
+    readAllMessageChats: mocks.readAllMessageChats,
+    deleteMessageChats: mocks.deleteMessageChats,
+    deleteChatMessage: mocks.deleteChatMessage,
     getPublicUserProfile: mocks.getPublicUserProfile,
   },
 }));
@@ -66,6 +72,7 @@ window.URL.revokeObjectURL = mocks.revokeObjectURL;
 import MessagesPage from '../MessagesPage.vue';
 import { useAuthStore } from '../../stores/auth';
 import { useSettingsStore } from '../../stores/settings';
+import { useNotificationStore } from '../../stores/notifications';
 import { useUserRelationsStore } from '../../stores/userRelations';
 import { clearMessageDraft, loadMessageDraft, saveMessageDraft } from '../../utils/messageDrafts';
 
@@ -177,6 +184,60 @@ describe('MessagesPage 粘贴图片发送功能', () => {
     }
     return wrapper;
   }
+
+  it('全部已读只处理私信，并在服务端失败时保留未读', async () => {
+    const store = useNotificationStore();
+    store.applyServerResponse({ data: { notification_v18: 4, message: 3 } });
+    mocks.readAllMessageChats.mockRejectedValueOnce(new Error('稍后重试')).mockResolvedValueOnce({ code: 200 });
+    const w = await mountMessagesPage();
+    await w.get('[aria-label="私信全部已读"]').trigger('click');
+    await flushPromises();
+    expect(store.messageCount).toBe(3);
+    await w.get('[aria-label="私信全部已读"]').trigger('click');
+    await flushPromises();
+    expect(mocks.readAllMessageChats).toHaveBeenLastCalledWith('10001');
+    expect(store.messageCount).toBe(0);
+    expect(store.notificationCount).toBe(4);
+  });
+
+  it('批量删除发送选中实体 ID，只移除服务端确认删除的会话', async () => {
+    mocks.listMessages.mockResolvedValue({ data: [
+      { entityId: '21001', ukey: '10001_21001', messageUid: 21001, message: '保留会话', messageUsername: '保留用户' },
+      { entityId: '21002', ukey: '10001_21002', messageUid: 21002, message: '删除会话', messageUsername: '删除用户' },
+    ] });
+    sessionStorage.removeItem('coolapk_message_sessions_10001');
+    delete mocks.query.uid;
+    try {
+      const w = await mountMessagesPage(ref(true));
+      await w.get('[aria-label="批量删除会话"]').trigger('click');
+      for (const checkbox of w.findAll('.session-select')) await checkbox.setValue(true);
+      mocks.deleteMessageChats.mockResolvedValueOnce({ data: ['21002'] });
+      await w.get('.session-delete-action').trigger('click');
+      await flushPromises();
+      expect(mocks.deleteMessageChats).toHaveBeenCalledWith(['21001', '21002'], '10001');
+      expect(w.findAll('.session-item')).toHaveLength(1);
+      expect(w.get('.session-item').text()).toContain('保留用户');
+      expect(w.get('.session-delete-action').text()).toContain('1');
+    } finally { mocks.query.uid = '20002'; }
+  });
+
+  it('删除消息成功后过滤旧的历史回包，保留其他气泡', async () => {
+    const session = { ukey: '10001_20002', messageUid: 20002, messageUsername: '好友酷友' };
+    sessionStorage.removeItem('coolapk_message_sessions_10001');
+    mocks.listMessages.mockResolvedValue({ data: [session] });
+    mocks.listChatHistory.mockResolvedValue({ data: [
+      { id: '71', entityId: 'other-id', fromuid: 20002, message: '删除这条私信', dateline: 1700000001 },
+      { id: '72', fromuid: 20002, message: '保留这条私信', dateline: 1700000002 },
+    ] });
+    mocks.deleteChatMessage.mockResolvedValueOnce({ code: 200 });
+    const w = await mountMessagesPage(ref(true));
+    await w.get('[data-context-message-id="71"]').trigger('contextmenu');
+    window.dispatchEvent(new CustomEvent('coolapk-context-delete-chat-message', { detail: { key: session.ukey, id: '71' } }));
+    await flushPromises();
+    expect(mocks.deleteChatMessage).toHaveBeenCalledWith(session.ukey, '71', '10001');
+    expect(w.text()).not.toContain('删除这条私信');
+    expect(w.text()).toContain('保留这条私信');
+  });
 
   it.each(['share', 'draft'])('手机进入会话恢复 %s 时保留内容且不聚焦输入框', async (source) => {
     vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Linux; Android 16)');

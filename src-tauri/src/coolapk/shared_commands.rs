@@ -1297,6 +1297,18 @@ async fn read_message(state, ukey: String) -> Value {
     state.client.read_message(&ukey).await
 }
 
+async fn delete_message_chats(state, ukeys: Vec<String>, account_uid: String) -> Value {
+    state.client.delete_message_chats(&ukeys, &account_uid).await
+}
+
+async fn delete_chat_message(state, ukey: String, id: String, account_uid: String) -> Value {
+    state.client.delete_chat_message(&ukey, &id, &account_uid).await
+}
+
+async fn read_all_message_chats(state, account_uid: String) -> Value {
+    state.client.read_all_message_chats(&account_uid).await
+}
+
 async fn favorite_feed(state, feed_id: String) -> Value {
     state.client.favorite_feed(&feed_id).await
 }

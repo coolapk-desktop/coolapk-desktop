@@ -7438,6 +7438,31 @@ impl CoolapkClient {
         )
     }
 
+    /// 官方批量会话删除只提交用户所选的会话标识。
+    pub async fn delete_message_chats(&self, ukeys: &[String], account_uid: &str) -> Result<Value, String> {
+        if ukeys.is_empty() || ukeys.iter().any(|key| !valid_message_action_key(key) || key == "all") {
+            return Err("无效的会话标识".into());
+        }
+        let query = [("ukeys", ukeys.join(","))];
+        wrap_api_data(self.request_api_from_with_validation("https://api.coolapk.com", Method::GET,
+            "/v6/message/deleteChatMulti", &query, None, None, Some(account_uid)).await?)
+    }
+
+    pub async fn delete_chat_message(&self, ukey: &str, id: &str, account_uid: &str) -> Result<Value, String> {
+        if !valid_message_action_key(ukey) || !valid_notification_action_id(id) {
+            return Err("无效的私信标识".into());
+        }
+        let query = [("ukey", ukey.to_owned()), ("id", id.to_owned())];
+        wrap_api_data(self.request_api_from_with_validation("https://api.coolapk.com", Method::GET,
+            "/v6/message/delete", &query, None, None, Some(account_uid)).await?)
+    }
+
+    pub async fn read_all_message_chats(&self, account_uid: &str) -> Result<Value, String> {
+        let query = [("type", "message".to_owned())];
+        wrap_api_data(self.request_api_from_with_validation("https://api.coolapk.com", Method::POST,
+            "/v6/notification/clearCount", &query, None, None, Some(account_uid)).await?)
+    }
+
     /// 收藏/取消收藏动态（需登录，酷安 v6 写接口使用 GET）
     async fn favorite_action(&self, path: &str, id: &str) -> Result<Value, String> {
         wrap_api_data(self.api_get(path, &[("id", id.to_string())]).await?)
@@ -10613,6 +10638,10 @@ fn cookie_with_captcha_validation(cookie: &str, token: Option<&str>) -> String {
 
 fn valid_notification_action_id(id: &str) -> bool {
     id.parse::<u64>().is_ok_and(|number| number > 0) && id.bytes().all(|byte| byte.is_ascii_digit())
+}
+
+fn valid_message_action_key(key: &str) -> bool {
+    !key.is_empty() && !key.contains(',') && !key.chars().any(|ch| ch.is_whitespace() || ch.is_control())
 }
 
 fn wrap_api_data(response: Value) -> Result<Value, String> {

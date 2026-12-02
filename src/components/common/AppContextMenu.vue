@@ -83,6 +83,7 @@ type ContextState = {
   messagePinned?: boolean;
   chatMessageText?: string;
   chatMessageId?: string;
+  chatMessageKey?: string;
 };
 
 type MenuItem = {
@@ -161,6 +162,11 @@ function buildContext(event: ContextPoint): ContextState | null {
   if (element.closest('.app-context-menu')) return null;
 
   const text = selectedText();
+  const chatMessage = element.closest<HTMLElement>('[data-context-kind="chat-message"]');
+  const chatIdentity = {
+    chatMessageId: chatMessage?.dataset.contextMessageId,
+    chatMessageKey: chatMessage?.dataset.contextMessageKey,
+  };
   const interactive = element.closest('input, textarea, select, [contenteditable="true"]');
   if (interactive && !text) return null;
 
@@ -217,6 +223,7 @@ function buildContext(event: ContextPoint): ContextState | null {
       x: event.clientX,
       y: event.clientY,
       kind: 'image',
+      ...chatIdentity,
       selectedText: text,
       linkUrl: '',
       linkText: '',
@@ -245,6 +252,7 @@ function buildContext(event: ContextPoint): ContextState | null {
       x: event.clientX,
       y: event.clientY,
       kind: 'link',
+      ...chatIdentity,
       selectedText: text,
       linkUrl,
       linkText: link?.textContent?.trim() || linkUrl,
@@ -259,7 +267,6 @@ function buildContext(event: ContextPoint): ContextState | null {
     };
   }
 
-  const chatMessage = element.closest<HTMLElement>('[data-context-kind="chat-message"]');
   if (chatMessage && !element.closest('img, [data-context-image-url]')) {
     const chatMessageText = chatMessage.dataset.contextMessageText || chatMessage.querySelector('.msg-text')?.textContent?.trim() || '';
     return {
@@ -278,7 +285,7 @@ function buildContext(event: ContextPoint): ContextState | null {
       commentUsername: '',
       commentText: '',
       chatMessageText,
-      chatMessageId: chatMessage.dataset.contextMessageId || '',
+      ...chatIdentity,
     };
   }
 
@@ -349,6 +356,12 @@ function separator(id: string): MenuItem {
 }
 
 function createItems(state: ContextState): MenuItem[] {
+  const deleteChatMessageItems = state.chatMessageId && state.chatMessageKey ? [
+    separator('chat-message-delete-separator'),
+    item('delete-chat-message', '删除此消息', 'far fa-trash-can', () => {
+      window.dispatchEvent(new CustomEvent('coolapk-context-delete-chat-message', { detail: { key: state.chatMessageKey, id: state.chatMessageId } }));
+    }, { danger: true }),
+  ] : [];
   if (state.kind === 'message') {
     return [
       ...(state.messagePinKey ? [item('pin-message-chat', state.messagePinned ? '取消置顶' : '置顶会话', 'fas fa-thumbtack', () => {
@@ -389,7 +402,7 @@ function createItems(state: ContextState): MenuItem[] {
         })
       );
     }
-    return items;
+    return [...items, ...deleteChatMessageItems];
   }
 
   if (state.kind === 'comment') {
@@ -433,6 +446,7 @@ function createItems(state: ContextState): MenuItem[] {
         item('copy-live-video-url', '复制视频地址', 'fas fa-link', () => useLiveVideo(state, 'copy')),
       ] : []),
       item('open-image-system', '使用系统程序打开', 'fas fa-external-link-alt', () => CoolapkTauriAPI.openImageInSystemViewer(state.imageUrl)),
+      ...deleteChatMessageItems,
     ];
   }
 
@@ -444,6 +458,7 @@ function createItems(state: ContextState): MenuItem[] {
       item('save-file', '下载链接文件', 'fas fa-download', () => saveFile(state.linkUrl), { disabled: !/^(https?:\/\/|blob:|data:)/i.test(state.linkUrl) }),
       separator('link-separator'),
       item('search-link-text', '搜索链接文字', 'fas fa-search', () => searchInApp(state.linkText), { disabled: !state.linkText }),
+      ...deleteChatMessageItems,
     ];
   }
 
@@ -826,7 +841,8 @@ function openMenu(event: MouseEvent) {
 
 function openMenuForLongPress(target: EventTarget | null, x: number, y: number): boolean {
   if (Date.now() - lastNativeContextMenuAt < NATIVE_CONTEXT_MENU_GRACE_MS) return false;
-  if (target instanceof Element && target.closest('img, [data-context-image-url], a[href], input, textarea, select, [contenteditable="true"]')) return false;
+  if (target instanceof Element && target.closest('img, [data-context-image-url], a[href], input, textarea, select, [contenteditable="true"]')
+    && !target.closest('[data-context-kind="chat-message"][data-context-message-id]:not([data-context-message-id=""])')) return false;
   const state = resolveMenuState({ target, clientX: x, clientY: y });
   if (!state) return false;
   applyMenu(state);

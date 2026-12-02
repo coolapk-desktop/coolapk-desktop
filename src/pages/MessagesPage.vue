@@ -10,6 +10,22 @@
     <div class="messages-sidebar" :style="{ width: `${sidebarWidth}px` }">
       <div class="sidebar-header">
         <h2>私信</h2>
+        <div v-if="!isNotLoggedIn" class="session-actions">
+          <template v-if="selectingSessions">
+            <button type="button" @click="finishSessionSelection" :disabled="managingMessages">完成</button>
+            <button type="button" class="session-delete-action" @click="deleteSelectedSessions" :disabled="!selectedSessions.size || managingMessages">
+              删除<span v-if="selectedSessions.size">（{{ selectedSessions.size }}）</span>
+            </button>
+          </template>
+          <template v-else>
+            <button v-if="hasUnreadMessages" type="button" aria-label="私信全部已读" title="私信全部已读" @click="markAllChatsRead" :disabled="managingMessages">
+              <i class="fas fa-check-double" aria-hidden="true"></i>
+            </button>
+            <button v-if="sessions.some(getBatchSessionKey)" type="button" aria-label="批量删除会话" title="批量删除会话" @click="selectingSessions = true" :disabled="managingMessages">
+              <i class="far fa-trash-can" aria-hidden="true"></i>
+            </button>
+          </template>
+        </div>
       </div>
       
       <div class="session-list" v-if="sessions.length" data-resource-scroll-root @scroll.passive="handleSessionScroll">
@@ -17,15 +33,20 @@
           v-for="session in displayedSessions"
           :key="session.ukey || session.id" 
           class="session-item"
-          data-context-kind="message"
+          :data-context-kind="selectingSessions ? undefined : 'message'"
           :data-context-message-ukey="String(session.ukey || (session.isNewConversation ? '' : session.id) || '')"
           :data-context-message-id="String(session.id || '')"
           :data-context-message-new="session.isNewConversation ? 'true' : 'false'"
           :data-context-message-pin-key="getPinKey(session)"
           :data-context-message-pinned="String(isSessionPinned(session))"
           :class="{ active: isSameSession(currentSession, session), unread: isSessionUnread(session), pinned: isSessionPinned(session) }"
-          @click="selectSession(session)"
+          @click="selectingSessions ? toggleSessionSelection(session) : selectSession(session)"
         >
+          <input v-if="selectingSessions" type="checkbox" class="session-select"
+            :aria-label="`选择与${getUsername(session)}的会话`"
+            :checked="selectedSessions.has(getBatchSessionKey(session))"
+            :disabled="managingMessages || !getBatchSessionKey(session)"
+            @click.stop @change="toggleSessionSelection(session)" />
           <AppAvatar :src="getSessionPartnerAvatar(session)" size="md" />
           <div class="session-info">
             <div class="session-header">
@@ -145,7 +166,10 @@
                 title="查看个人主页"
                 @click="navigateToUser(getSessionPartnerUid(currentSession))"
               />
-              <div class="message-content">
+              <div class="message-content" data-context-kind="chat-message"
+                :data-context-message-text="getMessageText(msg)"
+                :data-context-message-id="getDeletableChatMessageId(msg)"
+                :data-context-message-key="getSessionKey(currentSession)">
                 <!-- 纯图片消息 -->
                 <div v-if="getPicUrl(msg) && !getMessageText(msg)" class="msg-pic-only-card" :data-context-image-url="getPicUrl(msg)" @click.stop="openMessageImage(msg, $event)">
                   <AppImage :src="getPicUrl(msg)" fit="contain" image-class="msg-pure-img" />
@@ -154,9 +178,7 @@
                 <div
                   v-else
                   class="bubble-wrapper"
-                  data-context-kind="chat-message"
-                  :data-context-message-text="getMessageText(msg)"
-                  :data-context-message-id="String(msg.id || '')"
+                  :data-context-message-id="getDeletableChatMessageId(msg)"
                 >
                   <div class="bubble">
                     <div v-if="getPicUrl(msg)" class="msg-pic-container" :data-context-image-url="getPicUrl(msg)" @click.stop="openMessageImage(msg, $event)">
@@ -368,6 +390,14 @@ const navigateToUser = (uid?: string | number) => {
 const sessions = ref<any[]>([]);
 const pinRequests = new Set<string>();
 const confirmedPins = new Map<string, { pinned: boolean; revision: number }>();
+const selectingSessions = ref(false);
+const selectedSessions = ref(new Set<string>());
+const managingMessages = ref(false);
+const hasUnreadMessages = computed(() => notificationStore.messageCount > 0 || sessions.value.some(isSessionUnread));
+let messageManagementRevision = 0;
+let allChatsReadRevision = 0;
+const removedSessions = new Map<string, number>();
+const removedChatMessages = new Map<string, Set<string>>();
 let pinRevision = 0;
 let messageAccountRevision = 0;
 
@@ -1015,6 +1045,32 @@ const getSessionPartnerUid = (session: any) => {
 
 const getSessionKey = (session: any) => String(session?.ukey || session?.id || '').trim();
 
+function getBatchSessionKey(session: any): string {
+  if (!session || session.isNewConversation) return '';
+  return String(session.entityId || session.entity_id || getSessionKey(session)).trim();
+}
+
+function getDeletableChatMessageId(message: any): string {
+  const id = String(message?.id ?? '');
+  return !message?.__localPending && /^[1-9]\d*$/.test(id) ? id : '';
+}
+
+function filterDeletedChatMessages(sessionKey: string, rows: any[]): any[] {
+  const deleted = removedChatMessages.get(sessionKey);
+  return deleted ? rows.filter(row => !deleted.has(String(row?.id ?? ''))) : rows;
+}
+
+function prepareSessionRows(rows: any[], requestedRevision: number): any[] {
+  // 旧列表响应可能在操作成功后才返回。保留新请求带来的真实未读和重新建立的会话。
+  const surviving = rows.filter(item => (removedSessions.get(getSessionKey(item)) ?? 0) <= requestedRevision);
+  if (allChatsReadRevision <= requestedRevision) return surviving;
+  return surviving.map(item => {
+    const read = { ...item };
+    clearSessionUnreadState(read);
+    return read;
+  });
+}
+
 const getSessionUnreadCount = (session: any) => {
   return getMessageUnreadCount(session, currentUserUid.value);
 };
@@ -1399,7 +1455,7 @@ async function loadMoreHistory() {
     if (requestSequence !== historyRequestSequence || currentSession.value !== session) return;
     if (!res?.data || !Array.isArray(res.data)) throw new Error('聊天记录返回格式不正确');
 
-    const incoming = sortChatHistory(res.data);
+    const incoming = sortChatHistory(filterDeletedChatMessages(sessionKey, res.data));
     const existingKeys = new Set(chatHistory.value.map(getChatHistoryItemKey).filter(Boolean));
     const olderMessages = incoming.filter((item) => {
       const key = getChatHistoryItemKey(item);
@@ -1469,6 +1525,7 @@ const loadSessions = async () => {
   sessionsError.value = '';
   const accountRevision = messageAccountRevision;
   const startedAtPinRevision = pinRevision;
+  const requestedRevision = messageManagementRevision;
   try {
     const res = await withTimeout(
       CoolapkTauriAPI.listMessages(1),
@@ -1477,7 +1534,7 @@ const loadSessions = async () => {
     );
     if (accountRevision !== messageAccountRevision) return;
     if (res?.data && Array.isArray(res.data)) {
-      const rawServerSessions: any[] = res.data.map((session: any) => {
+      const rawServerSessions: any[] = prepareSessionRows(res.data, requestedRevision).map((session: any) => {
         const pending = confirmedPins.get(getPinKey(session));
         if (pending && pending.revision > startedAtPinRevision) return { ...session, is_top: Number(pending.pinned) };
         return session;
@@ -1561,6 +1618,7 @@ async function loadMoreSessions() {
   loadingMoreSessions.value = true;
   sessionsMoreError.value = '';
   const accountRevision = messageAccountRevision;
+  const requestedRevision = messageManagementRevision;
   try {
     const res = await withTimeout(
       CoolapkTauriAPI.listMessages(sessionsNextPage, '', lastItem),
@@ -1569,7 +1627,7 @@ async function loadMoreSessions() {
     );
     if (accountRevision !== messageAccountRevision) return;
     if (!Array.isArray(res?.data)) throw new Error('会话列表返回格式不正确');
-    const incoming = res.data.map(normalizeSessionUnreadState);
+    const incoming = prepareSessionRows(res.data, requestedRevision).map(normalizeSessionUnreadState);
     const previousCount = sessions.value.length;
     const merged = mergeSessionsByKey(sessions.value, incoming);
     const nextLastItem = String([...merged].reverse().find((session) => !session.isNewConversation)?.ukey || '');
@@ -1633,7 +1691,7 @@ async function refreshCurrentChatHistory() {
     const atBottom = !area || area.scrollHeight - area.clientHeight - area.scrollTop <= 32;
     const previousTop = area?.scrollTop || 0;
     // 基于响应到达时的记录合并，避免覆盖同步期间发出的消息或加载的历史。
-    const list = sortChatHistory(mergeChatHistory(chatHistory.value, res.data));
+    const list = sortChatHistory(mergeChatHistory(chatHistory.value, filterDeletedChatMessages(sessionKey, res.data)));
     chatHistory.value = list;
     setChatHistoryCache(sessionKey, list);
     historyError.value = '';
@@ -1651,11 +1709,14 @@ async function refreshCurrentChatHistory() {
     // 收到并展示记录后再清理新角标；同步失败时保留未读提示。
     const hasUnread = isSessionUnread(session) || sessions.value.some((item) => isSameSession(item, session) && isSessionUnread(item));
     if (hasUnread) {
+      const countVersion = notificationStore.notificationStateVersion;
       const readResult = await withTimeout(CoolapkTauriAPI.readMessage(sessionKey), 10_000, '标记已读请求超时');
       if (!isCurrentRequest()) return;
-      markSessionAndViewBadge(session);
-      if (readResult?.data && typeof readResult.data === 'object') notificationStore.applyServerResponse(readResult);
-      persistSessionsCache();
+      if (countVersion === notificationStore.notificationStateVersion) {
+        markSessionAndViewBadge(session);
+        if (readResult?.data && typeof readResult.data === 'object') notificationStore.applyServerResponse(readResult);
+        persistSessionsCache();
+      }
     }
   } catch (err) {
     // 后台同步失败不遮挡已有聊天记录，下一轮通知或轮询会继续尝试。
@@ -1726,9 +1787,10 @@ useAndroidBackButton(
 async function markConversationRead(session: any, requestSequence: number) {
   const sessionKey = String(session?.ukey || session?.id || '');
   if (!sessionKey || requestSequence !== historyRequestSequence) return;
+  const countVersion = notificationStore.notificationStateVersion;
   try {
     const readResult = await withTimeout(CoolapkTauriAPI.readMessage(sessionKey), 10_000, '标记已读请求超时');
-    if (requestSequence !== historyRequestSequence) return;
+    if (requestSequence !== historyRequestSequence || countVersion !== notificationStore.notificationStateVersion) return;
     // 与 refreshCurrentChatHistory 同一口径：整会话未读可能 >1，固定 -1 会把角标留在 2、3 上。
     markSessionAndViewBadge(session);
     if (readResult?.data && typeof readResult.data === 'object') notificationStore.applyServerResponse(readResult);
@@ -1805,7 +1867,7 @@ const selectSession = async (session: any) => {
     );
     if (requestSequence !== historyRequestSequence) return;
     if (res?.data && Array.isArray(res.data)) {
-      const incoming = sortChatHistory(res.data);
+      const incoming = sortChatHistory(filterDeletedChatMessages(sessionKey, res.data));
       const existingHistory = hasCachedHistory ? chatHistory.value : [];
       const list = hasCachedHistory ? sortChatHistory(mergeChatHistory(existingHistory, incoming)) : incoming;
       chatHistory.value = list;
@@ -1838,6 +1900,112 @@ const selectSession = async (session: any) => {
 const retryCurrentSession = () => {
   if (currentSession.value) void selectSession(currentSession.value);
 };
+
+function finishSessionSelection() {
+  selectingSessions.value = false;
+  selectedSessions.value.clear();
+}
+
+function toggleSessionSelection(session: any) {
+  const key = getBatchSessionKey(session);
+  if (!key || managingMessages.value) return;
+  if (selectedSessions.value.has(key)) selectedSessions.value.delete(key);
+  else selectedSessions.value.add(key);
+}
+
+async function runMessageManagement(action: (uid: string, isCurrent: () => boolean) => Promise<void>) {
+  const uid = currentUserUid.value;
+  if (managingMessages.value || !authStore.isLoggedIn || !uid) return;
+  const revision = messageAccountRevision;
+  const isCurrent = () => revision === messageAccountRevision && currentUserUid.value === uid && authStore.isLoggedIn;
+  managingMessages.value = true;
+  try {
+    await action(String(uid), isCurrent);
+  } catch (error) {
+    if (isCurrent()) showToast(error instanceof Error ? error.message : String(error), 'error');
+  } finally {
+    if (isCurrent()) managingMessages.value = false;
+  }
+}
+
+function markAllChatsRead() {
+  return runMessageManagement(async (uid, isCurrent) => {
+    if (!await requestConfirmation({ title: '私信全部已读', message: '将全部私信会话设为已读？' }) || !isCurrent()) return;
+    await CoolapkTauriAPI.readAllMessageChats(uid);
+    if (!isCurrent()) return;
+    allChatsReadRevision = ++messageManagementRevision;
+    notificationStore.beginNotificationClear();
+    notificationStore.markCategoryViewed('message');
+    sessions.value.forEach(clearSessionUnreadState);
+    clearSessionUnreadState(currentSession.value);
+    persistSessionsCache();
+  });
+}
+
+function deleteSelectedSessions() {
+  const keys = [...selectedSessions.value];
+  if (!keys.length) return;
+  return runMessageManagement(async (uid, isCurrent) => {
+    if (!await requestConfirmation({ title: '批量删除会话', message: `确定删除选中的 ${keys.length} 个私信会话？`, confirmText: '删除', danger: true }) || !isCurrent()) return;
+    const response = await CoolapkTauriAPI.deleteMessageChats(keys, uid);
+    if (!isCurrent()) return;
+    const returned: unknown = response?.data;
+    const confirmed = new Set<string>(Array.isArray(returned) ? returned.map(String).filter(key => keys.includes(key)) : []);
+    if (!confirmed.size) throw new Error('服务端未确认删除会话，请刷新后重试');
+    const removed = sessions.value.filter(session => confirmed.has(getBatchSessionKey(session)));
+    const revision = ++messageManagementRevision;
+    const closeChat = removed.some(session => isSameSession(currentSession.value, session));
+    notificationStore.beginNotificationClear();
+    notificationStore.markMessagesViewed(removed.reduce((count, session) => count + getSessionUnreadCount(session), 0));
+    for (const session of removed) {
+      const key = getSessionKey(session);
+      removedSessions.set(key, revision);
+      evictChatHistoryCacheEntry(key);
+      confirmedPins.delete(getPinKey(session));
+    }
+    sessions.value = sessions.value.filter(session => !confirmed.has(getBatchSessionKey(session)));
+    if (closeChat) {
+      historyRequestSequence += 1;
+      currentSession.value = null;
+      mobileChatActive.value = false;
+      chatHistory.value = [];
+      historyError.value = '';
+      loadingHistory.value = false;
+      await router.replace({ path: '/messages' });
+    }
+    if (!isCurrent()) return;
+    persistSessionsCache();
+    for (const key of confirmed) selectedSessions.value.delete(key);
+    if (selectedSessions.value.size === 0) finishSessionSelection();
+    showToast(confirmed.size === keys.length ? '会话已删除' : `已删除 ${confirmed.size} 个会话，其余可重试`, confirmed.size === keys.length ? 'success' : 'warning');
+    if (sessions.value.length === 0) { sessionsNextPage = 2; void loadSessions(); }
+  });
+}
+
+function handleDeleteChatMessageContext(event: Event) {
+  const { key, id } = (event as CustomEvent<{ key: string; id: string }>).detail ?? {};
+  if (!key || key !== getSessionKey(currentSession.value) || currentSession.value?.isNewConversation
+    || !chatHistory.value.some(message => getDeletableChatMessageId(message) === id)) return;
+  void runMessageManagement(async (uid, isCurrent) => {
+    if (!await requestConfirmation({ title: '删除此消息', message: '确定删除这条私信？', confirmText: '删除', danger: true })
+      || !isCurrent() || key !== getSessionKey(currentSession.value)) return;
+    await CoolapkTauriAPI.deleteChatMessage(key, id, uid);
+    if (!isCurrent()) return;
+    const deleted = removedChatMessages.get(key) ?? new Set<string>();
+    deleted.add(id);
+    removedChatMessages.set(key, deleted);
+    const active = key === getSessionKey(currentSession.value);
+    const history = filterDeletedChatMessages(key, active ? chatHistory.value : (chatHistoryCache.get(key) || []));
+    if (active) chatHistory.value = history;
+    if (active || chatHistoryCache.has(key)) {
+      const pagination = getChatHistoryPagination(key);
+      pagination.firstItem = getOldestChatHistoryCursor(history);
+      setChatHistoryCache(key, history);
+    }
+    showToast('消息已删除', 'success');
+    void loadSessions();
+  });
+}
 
 async function deleteSession(detail: { ukey?: string; id?: string; isNew?: boolean }) {
   const session = sessions.value.find((item) => (
@@ -1941,6 +2109,10 @@ watch(
  * 并重置当前会话后重新加载会话列表，否则 A 账号的私信数据会呈现给 B 账号。
  */
 function resetMessagesPageForAccountSwitch() {
+  finishSessionSelection();
+  managingMessages.value = false;
+  removedSessions.clear();
+  removedChatMessages.clear();
   chatHistoryCache.clear();
   chatHistoryPagination.clear();
   chatScrollMap.clear();
@@ -2375,6 +2547,7 @@ const sendMessage = async () => {
 // --- 生命周期 ---
 function bindGlobalListeners() {
   window.addEventListener('coolapk-context-delete-message', handleDeleteMessageContext);
+  window.addEventListener('coolapk-context-delete-chat-message', handleDeleteChatMessageContext);
   window.addEventListener('coolapk-context-pin-message', handlePinMessageContext);
   window.addEventListener('keydown', handleGlobalKeydown);
   window.addEventListener('click', handleClickOutside);
@@ -2383,6 +2556,7 @@ function bindGlobalListeners() {
 
 function unbindGlobalListeners() {
   window.removeEventListener('coolapk-context-delete-message', handleDeleteMessageContext);
+  window.removeEventListener('coolapk-context-delete-chat-message', handleDeleteChatMessageContext);
   window.removeEventListener('coolapk-context-pin-message', handlePinMessageContext);
   window.removeEventListener('keydown', handleGlobalKeydown);
   window.removeEventListener('click', handleClickOutside);
@@ -2461,6 +2635,26 @@ async function refreshMobilePage() { await loadSessions(); }
   font-weight: var(--font-weight-bold);
   color: var(--text-primary);
   margin: 0;
+}
+
+.session-actions { display: flex; gap: 4px; }
+.session-actions button {
+  min-width: 40px;
+  min-height: 40px;
+  padding-inline: 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-primary);
+  font-size: var(--font-size-sub);
+  cursor: pointer;
+}
+.session-actions button:hover:not(:disabled) { background: var(--surface-hover); }
+.session-actions .session-delete-action { color: color-mix(in srgb, var(--danger) 76%, var(--text-primary)); }
+.session-actions button:disabled { opacity: 0.55; cursor: default; }
+.session-select { flex: none; width: 18px; height: 18px; accent-color: var(--brand-primary); cursor: pointer; }
+@media (pointer: coarse) {
+  .session-actions button { min-width: 44px; min-height: 44px; }
 }
 
 .session-list {

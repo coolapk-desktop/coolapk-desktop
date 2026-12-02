@@ -1367,6 +1367,18 @@ export class CoolapkTauriAPI {
     return await invokeNative('read_message', { ukey });
   }
 
+  static async deleteMessageChats(ukeys: string[], accountUid: string) {
+    return await invokeNative('delete_message_chats', { ukeys, accountUid }, { retry: false });
+  }
+
+  static async deleteChatMessage(ukey: string, id: string, accountUid: string) {
+    return await invokeNative('delete_chat_message', { ukey, id, accountUid }, { retry: false });
+  }
+
+  static async readAllMessageChats(accountUid: string) {
+    return await invokeNative('read_all_message_chats', { accountUid }, { retry: false });
+  }
+
   static async favoriteFeed(feedId: string) {
     return await this.setFeedCloudFavorite(feedId, true);
   }

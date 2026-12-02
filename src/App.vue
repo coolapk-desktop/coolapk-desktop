@@ -867,7 +867,7 @@ async function registerAndroidCountsListener() {
     unregisterAndroidCounts();
     unregisterAndroidCounts = null;
   }
-  if (!/android/i.test(navigator.userAgent)) return;
+  if (isWebBuild || !/android/i.test(navigator.userAgent)) return;
   androidCountsUidSnapshot = String(authStore.user?.uid || '');
   if (!androidCountsUidSnapshot) return;
   unregisterAndroidCounts = await listen('android-background-notification-count', event => {
