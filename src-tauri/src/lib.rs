@@ -1688,6 +1688,7 @@ pub fn run() {
             create_user_vote,
             get_hit_history,
             get_recent_history,
+            coolapk::commands::manage_recent_history,
             get_spam_feed_list,
             get_hidden_replies,
             get_followed_topics,

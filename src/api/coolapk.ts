@@ -1302,11 +1302,16 @@ export class CoolapkTauriAPI {
     return await invokeNative('clear_view_history');
   }
 
-  static async getRecentHistory(page: number = 1, firstItem?: string, lastItem?: string) {
+  static async getRecentHistory(page: number = 1, firstItem?: string, lastItem?: string, accountUid?: string) {
     const args: Record<string, unknown> = { page };
     if (firstItem) args.firstItem = firstItem;
     if (lastItem) args.lastItem = lastItem;
+    if (accountUid) args.accountUid = accountUid;
     return await invokeNative('get_recent_history', args);
+  }
+
+  static async manageRecentHistory(accountUid: string, operation: { action: 'pin'; targetId: string; targetType: string } | { action: 'unpin' | 'delete'; historyId: string } | { action: 'clear' }) {
+    return await invokeNative('manage_recent_history', { accountUid, ...operation }, { retry: false });
   }
 
   static async getSpamFeedList(page: number = 1) {

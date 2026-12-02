@@ -255,6 +255,7 @@ export function normalizeCoolapkSecondHandRoute(href: string): string | null {
 }
 
 function normalizeCoolapkDirectRoute(href: string): string | null {
+  if (/^\/member\/recentHistoryList\/?(?:\?[^#]*)?$/i.test(href)) return '/history?view=recent';
   const match = href.match(/^\/(?:app|product|user|topic|dyh|album|collection)\/([^/?#]+)(?:\?([^#]*))?$/i);
   if (!match) return null;
   const routeName = href.slice(1, href.indexOf('/', 1));

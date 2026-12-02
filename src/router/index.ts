@@ -105,7 +105,7 @@ const routes = [
   { path: '/my-devices', name: 'MyDevices', component: MoreDataPage, meta: { mode: 'devices' } },
   { path: '/my-albums', name: 'MyAlbums', component: MyAlbumsPage },
   { path: '/my-votes', name: 'MyVotes', component: MoreDataPage, meta: { mode: 'votes' } },
-  { path: '/history', name: 'History', component: HistoryPage },
+  { path: '/history', name: 'History', component: HistoryPage, props: (route: RouteLocationNormalized) => ({ recent: route.query.view === 'recent' }) },
   { path: '/following', name: 'Following', component: FollowingPage },
   { path: '/reviews', name: 'Reviews', component: ReviewPage },
   { path: '/secondhand', name: 'SecondHand', component: SecondHandPage },

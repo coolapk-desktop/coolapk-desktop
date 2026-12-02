@@ -19,6 +19,11 @@ describe('酷安应用路由', () => {
 });
 
 describe('酷安站内路由', () => {
+  it('将官方最近访问入口打开到历史页的最近访问页签', () => {
+    expect(normalizeCoolapkRoute('/member/recentHistoryList')).toBe('/history?view=recent');
+    expect(normalizeCoolapkDeepLink('coolmarket://www.coolapk.com/member/recentHistoryList?from=profile')).toBe('/history?view=recent');
+  });
+
   it('产品列表名称不作为详情 ID，产品详情保留查询参数', () => {
     expect(normalizeCoolapkRoute('/product/releasedProductList?category=phone')).toBeNull();
     expect(normalizeCoolapkRoute('/product/unreleasedProductList')).toBeNull();

@@ -9,9 +9,13 @@
       </div>
     </div>
 
-    <!-- 登录后展示实际访问的帖子历史。 -->
     <div v-else class="history-two-columns">
-      <main class="history-main-timeline">
+      <nav class="history-view-switch" aria-label="历史记录类型">
+        <button type="button" :aria-pressed="!isRecentView" @click="selectHistoryView(false)">浏览历史</button>
+        <button type="button" :aria-pressed="isRecentView" @click="selectHistoryView(true)">最近访问</button>
+      </nav>
+      <RecentVisitList v-if="isRecentView" ref="recentList" :account-uid="String(authStore.user?.uid || '')" />
+      <main v-else class="history-main-timeline">
         <div class="section-title-row">
           <h2>帖子浏览历史</h2>
           <AppButton v-if="hasViewHistory" size="sm" variant="ghost" :disabled="Boolean(historyMutation) || loading" @click="manageHistory()">清空浏览历史</AppButton>
@@ -119,6 +123,7 @@ import EmptyState from '../components/common/EmptyState.vue';
 import ErrorState from '../components/common/ErrorState.vue';
 import AppAvatar from '../components/common/AppAvatar.vue';
 import AppImage from '../components/common/AppImage.vue';
+import RecentVisitList from '../components/history/RecentVisitList.vue';
 import { CoolapkTauriAPI } from '../api/coolapk';
 import { renderCoolapkRichText } from '../utils/richText';
 import { useAuthStore } from '../stores/auth';
@@ -132,6 +137,14 @@ import { showToast } from '../utils/toast';
 
 const router = useRouter();
 const authStore = useAuthStore();
+const props = defineProps<{ recent?: boolean }>();
+const isRecentView = computed(() => Boolean(props.recent));
+const recentList = ref<InstanceType<typeof RecentVisitList> | null>(null);
+
+function selectHistoryView(recent: boolean) {
+  if (isRecentView.value === recent) return;
+  void router.push({ name: 'History', query: recent ? { view: 'recent' } : {} });
+}
 
 const loading = ref(false);
 const loadingMore = ref(false);
@@ -553,7 +566,7 @@ async function manageHistory(historyId?: string) {
 }
 
 async function fetchHistory(isRefresh = false) {
-  if (!authStore.isLoggedIn || historyMutation.value || loading.value || (loadingMore.value && !isRefresh)) return;
+  if (isRecentView.value || !authStore.isLoggedIn || historyMutation.value || loading.value || (loadingMore.value && !isRefresh)) return;
   const request = ++historyRequest;
   const account = authStore.user?.uid;
   const isCurrent = () => request === historyRequest && authStore.isLoggedIn && authStore.user?.uid === account;
@@ -610,7 +623,7 @@ async function fetchHistory(isRefresh = false) {
 }
 
 function handleScroll(e: Event) {
-  if (!authStore.isLoggedIn) return;
+  if (isRecentView.value || !authStore.isLoggedIn) return;
   const target = e.target as HTMLElement;
   const { scrollTop, clientHeight, scrollHeight } = target;
   if (scrollTop + clientHeight >= scrollHeight - 120) {
@@ -627,10 +640,16 @@ watch([() => authStore.isLoggedIn, () => authStore.user?.uid], () => {
   loading.value = false;
   loadingMore.value = false;
   feeds.value = [];
+  page.value = 1;
+  noMore.value = false;
   hasViewHistory.value = false;
   resetMetadata();
   if (authStore.isLoggedIn) void fetchHistory(true);
 }, { immediate: true });
+
+watch(isRecentView, (recent) => {
+  if (!recent && page.value === 1 && !noMore.value) void fetchHistory(true);
+});
 
 onUnmounted(() => {
   historyRequest++;
@@ -638,8 +657,11 @@ onUnmounted(() => {
 });
 
 // 移动端下拉刷新复用当前页面的数据加载，保留筛选与页面实例。
-const mobileRefreshBusy = computed(() => Boolean(historyMutation.value) || loading.value || loadingMore.value);
-async function refreshMobilePage() { await fetchHistory(true); }
+const mobileRefreshBusy = computed(() => isRecentView.value ? (recentList.value?.busy ?? true) : Boolean(historyMutation.value) || loading.value || loadingMore.value);
+async function refreshMobilePage() {
+  if (isRecentView.value) await recentList.value?.refresh();
+  else await fetchHistory(true);
+}
 </script>
 
 <style scoped>
@@ -655,13 +677,19 @@ async function refreshMobilePage() { await fetchHistory(true); }
 
 .history-two-columns {
   display: flex;
-  align-items: flex-start;
+  flex-direction: column;
   width: 100%;
   max-width: 1000px;
   padding: 16px;
   margin: 0 auto;
   box-sizing: border-box;
 }
+
+.history-view-switch { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 12px; }
+.history-view-switch button { min-height: 40px; padding: 0 14px; border-radius: var(--radius-control); color: var(--text-secondary); font-size: 14px; cursor: pointer; }
+.history-view-switch button:hover { background: var(--surface-hover); }
+.history-view-switch button[aria-pressed="true"] { background: var(--brand-soft); color: var(--text-primary); font-weight: 600; }
+.history-view-switch button:focus-visible { outline: 2px solid var(--brand-primary); outline-offset: -2px; }
 
 .history-main-timeline {
   flex: 1;

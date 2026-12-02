@@ -788,8 +788,12 @@ async fn get_hit_history(state,
     state.client.get_hit_history(page, &history_type, first_item.as_deref(), last_item.as_deref()).await
 }
 
-async fn get_recent_history(state, page: u32, first_item: Option<String>, last_item: Option<String>) -> Value {
-    state.client.get_recent_history(page, first_item.as_deref(), last_item.as_deref()).await
+async fn get_recent_history(state, page: u32, first_item: Option<String>, last_item: Option<String>, account_uid: Option<String>) -> Value {
+    state.client.get_recent_history(page, first_item.as_deref(), last_item.as_deref(), account_uid.as_deref()).await
+}
+
+async fn manage_recent_history(state, action: String, account_uid: String, history_id: Option<String>, target_id: Option<String>, target_type: Option<String>) -> Value {
+    state.client.manage_recent_history(&action, &account_uid, history_id.as_deref(), target_id.as_deref(), target_type.as_deref()).await
 }
 
 async fn get_spam_feed_list(state, page: u32) -> Value {

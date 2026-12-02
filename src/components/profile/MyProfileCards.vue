@@ -63,7 +63,7 @@ function relativeTime(time: number) {
 async function openLink(url: string) {
   if (!url) return;
   const path = url.split('?')[0];
-  const listRoutes: Record<string, string> = { '/member/recentHistoryList': '/my?section=my_recent', '/member/hitHistoryList': '/history', '/topic/myFollowTopicList': '/followed-topics', '/collection/myCollectionList': '/favorites', '/feed/myQaFeedList': `/user/${auth.user?.uid}?tab=qa` };
+  const listRoutes: Record<string, string> = { '/member/hitHistoryList': '/history', '/topic/myFollowTopicList': '/followed-topics', '/collection/myCollectionList': '/favorites', '/feed/myQaFeedList': `/user/${auth.user?.uid}?tab=qa` };
   const local = listRoutes[path] || normalizeCoolapkRoute(url);
   if (local && router.resolve(local).matched.length) { await router.push(local); return; }
   await CoolapkTauriAPI.openUrl(url.startsWith('/') ? `https://www.coolapk.com${url}` : url, 'internal');

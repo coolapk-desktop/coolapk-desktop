@@ -3380,7 +3380,7 @@ impl CoolapkClient {
 
                 if let Some(url) = obj.get("url").and_then(|v| v.as_str()) {
                     let url = url.trim();
-                    if !url.is_empty() && !url.starts_with('/') {
+                    if !url.is_empty() && !url.starts_with('/') && !url.contains("://") {
                         cleaned.insert("url".to_string(), json!(format!("/{url}")));
                     }
                 }
@@ -6695,7 +6695,7 @@ impl CoolapkClient {
 
     /// 用户最近历史（访问过的用户/话题等）
     /// 数据来源: GET /v6/user/recentHistoryList?page={page}&firstItem={firstItem}&lastItem={lastItem}
-    pub async fn get_recent_history(&self, page: u32, first_item: Option<&str>, last_item: Option<&str>) -> Result<Value, String> {
+    pub async fn get_recent_history(&self, page: u32, first_item: Option<&str>, last_item: Option<&str>, account_uid: Option<&str>) -> Result<Value, String> {
         let mut query = vec![("page", page.to_string())];
         if let Some(first_item) = first_item.filter(|value| !value.trim().is_empty()) {
             query.push(("firstItem", first_item.to_string()));
@@ -6703,10 +6703,31 @@ impl CoolapkClient {
         if let Some(last_item) = last_item.filter(|value| !value.trim().is_empty()) {
             query.push(("lastItem", last_item.to_string()));
         }
-        let raw = self
-            .api_get("/v6/user/recentHistoryList", &query)
-            .await?;
-        Ok(json!({ "code": 200, "data": Self::extract_history_list(&raw) }))
+        let raw = self.request_api_from_with_validation("https://api.coolapk.com", Method::GET,
+            "/v6/user/recentHistoryList", &query, None, None, account_uid).await?;
+        let response = wrap_api_data(raw)?;
+        Ok(json!({ "code": 200, "data": Self::extract_history_list(&response) }))
+    }
+
+    /// 官方置顶按访问对象提交，取消置顶和删除按历史条目提交。
+    pub async fn manage_recent_history(&self, action: &str, account_uid: &str, history_id: Option<&str>, target_id: Option<&str>, target_type: Option<&str>) -> Result<Value, String> {
+        if !valid_notification_action_id(account_uid) { return Err("缺少有效的酷安账号".into()); }
+        let (path, form) = match action {
+            "pin" => {
+                let id = target_id.filter(|id| !id.trim().is_empty() && id.len() <= 512 && !id.chars().any(char::is_control)).ok_or("缺少访问对象 ID")?;
+                let kind = target_type.filter(|kind| !kind.is_empty() && kind.len() <= 48 && kind.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')).ok_or("访问对象类型无效")?;
+                ("/v6/user/addToTopRecentHistory", vec![("targetId", id.to_string()), ("targetType", kind.to_string())])
+            }
+            "unpin" | "delete" => {
+                let id = history_id.filter(|id| valid_notification_action_id(id)).ok_or("缺少有效的最近访问记录 ID")?;
+                let endpoint = if action == "unpin" { "/v6/user/removeFromTopRecentHistory" } else { "/v6/user/deleteRecentHistory" };
+                (endpoint, vec![("id", id.to_string())])
+            }
+            "clear" => ("/v6/user/clearRecentHistory", Vec::new()),
+            _ => return Err("不支持的最近访问操作".into()),
+        };
+        wrap_api_data(self.request_api_from_with_validation("https://api.coolapk.com", Method::POST,
+            path, &[], Some(&form), None, Some(account_uid)).await?)
     }
 
     /// 用户搜索

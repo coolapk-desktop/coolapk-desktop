@@ -1936,7 +1936,7 @@ fn test_extract_history_list_preserves_entities() {
                 "entityId": 247872765,
                 "target_type_title": "应用",
                 "title": "哔哩哔哩",
-                "url": "/apk/tv.danmaku.bili",
+                "url": "https://www.coolapk.com/apk/tv.danmaku.bili",
                 "logo": "//pp.myapp.com/ma_icon/0/icon/256",
                 "follow_num": 25289
             }
@@ -1957,8 +1957,8 @@ fn test_extract_history_list_preserves_entities() {
     let recent = &list[1];
     assert_eq!(recent["entityType"], "recentHistory");
     assert_eq!(
-        recent["url"], "/apk/tv.danmaku.bili",
-        "已有前导斜杠的 url 不应被改动"
+        recent["url"], "https://www.coolapk.com/apk/tv.danmaku.bili",
+        "绝对 URL 不应被加上前导斜杠"
     );
     assert_eq!(
         recent["logo"], "https://pp.myapp.com/ma_icon/0/icon/256",
