@@ -6,6 +6,7 @@ import { useAppStore } from '../../../stores/app';
 import { useSettingsStore } from '../../../stores/settings';
 import { shuzilmGuideState } from '../../../utils/shuzilmDeviceGuide';
 import { clearRecentEmojis } from '../../../utils/recentEmojis';
+import AppContextMenu from '../../common/AppContextMenu.vue';
 
 const mocks = vi.hoisted(() => ({
   getFeedReplies: vi.fn(),
@@ -387,11 +388,16 @@ describe('评论完整信息展示', () => {
     auth.user = { uid: '107', username: '酷友', userAvatar: '' };
     mocks.getRecentChatUsers.mockResolvedValue({ code: 200, data: [{ uid: '88', username: '收件人' }] });
     mocks.createFeed.mockResolvedValue({ code: 200 });
-    const wrapper = mountSection({ id: '21', replyRows: [{ id: '22', rid: '21', fromUserName: '楼中楼作者', message: '楼中楼内容' }] }, { feedId: '42' });
+    const wrapper = mountSection({ id: '21', replyRows: [{ id: '22', rid: '21', fromUserName: '楼中楼作者', message: '楼中楼内容' }] }, { feedId: '42' }, { attachTo: document.body });
+    const menu = mount(AppContextMenu, { attachTo: document.body });
+    const reply = wrapper.get('.sub-reply-row');
+    const body = new DOMWrapper(document.body);
+    const menuAction = (label: string) => body.findAll('[role="menuitem"]').find(button => button.text() === label)!;
     try {
-      await wrapper.get('button[aria-label="更多回复操作"]').trigger('click');
-      const body = new DOMWrapper(document.body);
-      await body.get('.reply-action-list button').trigger('click');
+      expect(wrapper.find('.reply-more').exists()).toBe(false);
+      await reply.trigger('contextmenu');
+      expect(menuAction('置顶回复')).toBeUndefined();
+      await menuAction('转发到动态').trigger('click');
       expect(body.get('.dialog-title').text()).toBe('转发动态');
       expect(body.get('.source-username').text()).toBe('楼中楼作者');
       expect(body.get('.source-message').text()).toBe('楼中楼内容');
@@ -404,12 +410,12 @@ describe('评论完整信息展示', () => {
       expect(mocks.createFeed).toHaveBeenCalledExactlyOnceWith('这条回复讲得清楚\n\nhttps://www.coolapk.com/feed/42?rid=22', undefined);
       expect(mocks.createForward).not.toHaveBeenCalled();
       expect(body.find('.forward-textarea').exists()).toBe(false);
-      await wrapper.get('button[aria-label="更多回复操作"]').trigger('click');
-      await new DOMWrapper(document.body).findAll('.reply-action-list button')[1].trigger('click');
+      await reply.trigger('contextmenu');
+      await menuAction('分享到私信').trigger('click');
       await flushPromises();
       await new DOMWrapper(document.body).get('.share-contacts button').trigger('click');
       expect(mocks.routerPush).toHaveBeenCalledWith({ path: '/messages', query: { uid: '88', username: '收件人', initialText: 'https://www.coolapk.com/feed/42?rid=22' } });
-    } finally { wrapper.unmount(); }
+    } finally { menu.unmount(); wrapper.unmount(); }
   });
 
   it('楼主可以置顶回复并将隐藏的回复恢复', async () => {
@@ -421,15 +427,17 @@ describe('评论完整信息展示', () => {
     mocks.setFeedReplyTop.mockResolvedValue({ code: 200 });
     mocks.setFeedReplyHidden.mockResolvedValue({ code: 200 });
     mocks.getHiddenReplies.mockResolvedValueOnce({ code: 200, data: [reply] }).mockResolvedValue({ code: 200, data: [] });
-    const wrapper = mountSection({}, { feedId: '42', feedUid: '107', comments: [reply] });
+    const wrapper = mountSection({}, { feedId: '42', feedUid: '107', comments: [reply] }, { attachTo: document.body });
+    const menu = mount(AppContextMenu, { attachTo: document.body });
     const action = (label: string) => new DOMWrapper(document.body).findAll('button').find(button => button.text() === label)!;
     try {
-      await wrapper.get('button[aria-label="更多评论操作"]').trigger('click');
+      await wrapper.get('.comment-row').trigger('contextmenu');
       await action('置顶回复').trigger('click');
       await flushPromises();
       expect(mocks.setFeedReplyTop).toHaveBeenCalledExactlyOnceWith('42', '22', true);
       expect(wrapper.get('.badge-pinned').text()).toBe('置顶');
-      await wrapper.get('button[aria-label="更多评论操作"]').trigger('click');
+      await wrapper.get('.comment-row').trigger('contextmenu');
+      expect(action('取消置顶')).toBeDefined();
       await action('隐藏回复').trigger('click');
       await flushPromises();
       expect(mocks.setFeedReplyHidden).toHaveBeenCalledWith('42', '22', true);
@@ -440,7 +448,7 @@ describe('评论完整信息展示', () => {
       await flushPromises();
       expect(mocks.setFeedReplyHidden).toHaveBeenCalledWith('42', '22', false);
       expect(wrapper.get('.comment-row').text()).toContain('待处理回复');
-    } finally { wrapper.unmount(); }
+    } finally { menu.unmount(); wrapper.unmount(); }
   });
 
   it('官方接口排序模式保留返回顺序，隐藏本地排序且不受全局设置影响', async () => {

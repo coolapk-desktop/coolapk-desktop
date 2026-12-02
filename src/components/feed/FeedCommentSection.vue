@@ -236,8 +236,14 @@
         :data-can-like-reply="!!c.id"
         :data-comment-liked="isLiked(c)"
         :data-can-delete-reply="isOwn(c) && !!c.id"
+        :data-can-share-reply="!!(feedId && c.id)"
+        :data-can-pin-reply="canManageReplies && !!c.id"
+        :data-reply-pinned="isPinnedComment(c)"
+        :data-can-hide-reply="canManageReplies && !isOwn(c) && !!c.id"
+        :tabindex="c.id ? 0 : undefined"
         @coolapk-like-reply.stop="toggleLike(c)"
         @coolapk-delete-reply.stop="handleDeleteComment(c)"
+        @coolapk-reply-action.stop="handleReplyAction($event, c, true)"
         :data-comment-username="c.username || c.userInfo?.username || '酷友'"
         :data-comment-text="getCommentText(c)"
         @pointerdown="recordCommentPointerStart"
@@ -350,9 +356,6 @@
               <i class="fa-regular fa-comment"></i>
               回复
             </button>
-            <button v-if="feedId && c.id" type="button" class="comment-reply-btn reply-more" aria-label="更多评论操作" title="更多评论操作" @click.stop="openReplyActions(c, true)">
-              <i class="fas fa-ellipsis" aria-hidden="true"></i>
-            </button>
             <button
               v-if="isOwn(c)"
               type="button"
@@ -378,8 +381,12 @@
               :data-can-like-reply="!!sub.id"
               :data-comment-liked="isLiked(sub)"
               :data-can-delete-reply="isOwn(sub) && !!sub.id"
+              :data-can-share-reply="!!(feedId && sub.id)"
+              :data-can-hide-reply="canManageReplies && !isOwn(sub) && !!sub.id"
+              :tabindex="sub.id ? 0 : undefined"
               @coolapk-like-reply.stop="toggleLike(sub)"
               @coolapk-delete-reply.stop="handleDeleteSubReply(sub)"
+              @coolapk-reply-action.stop="handleReplyAction($event, sub, false)"
               :data-comment-username="sub.username || sub.fromUserName || '酷友'"
               :data-comment-text="getCommentText(sub)"
               @click="handleSubReplyClick($event, sub, c)"
@@ -469,9 +476,6 @@
                   >
                     <i :class="[isLiked(sub) ? 'fa-solid fa-heart' : 'fa-regular fa-heart']"></i>
                     <span>{{ getLikeCount(sub) > 0 ? formatLikeCount(getLikeCount(sub)) : '赞' }}</span>
-                  </button>
-                  <button v-if="feedId && sub.id" type="button" class="comment-reply-btn reply-more" aria-label="更多回复操作" title="更多回复操作" @click.stop="openReplyActions(sub, false)">
-                    <i class="fas fa-ellipsis" aria-hidden="true"></i>
                   </button>
                   <button
                     v-if="isOwn(sub) && sub.id"
@@ -570,19 +574,6 @@
       </button>
     </div>
     </template>
-
-    <AppDialog v-if="replyActionTarget" :is-open="true" title="回复操作" :width="360" :close-on-backdrop="!replyManagePending" @close="closeReplyActions">
-      <div class="reply-action-list">
-        <button type="button" :disabled="replyManagePending" @click="shareReply('feed')"><i class="fas fa-retweet" aria-hidden="true"></i>转发到动态</button>
-        <button type="button" :disabled="replyManagePending" @click="shareReply('private')"><i class="far fa-envelope" aria-hidden="true"></i>分享到私信</button>
-        <button v-if="canManageReplies && replyActionTarget.canPin" type="button" :disabled="replyManagePending" @click="manageReply('pin', replyActionTarget.row)">
-          <i class="fas fa-thumbtack" aria-hidden="true"></i>{{ isPinnedComment(replyActionTarget.row) ? '取消置顶' : '置顶回复' }}
-        </button>
-        <button v-if="canManageReplies && !isOwn(replyActionTarget.row)" type="button" :disabled="replyManagePending" @click="manageReply('hide', replyActionTarget.row)">
-          <i class="far fa-eye-slash" aria-hidden="true"></i>隐藏回复
-        </button>
-      </div>
-    </AppDialog>
 
     <ForwardDialog v-if="forwardReply" :show="true" :feed="forwardReply.row" :reply-link="forwardReply.link" @update:show="forwardReply = null" />
     <PrivateShareDialog v-if="privateReplyLink" :open="true" title="分享回复到私信" :link="privateReplyLink" @close="privateReplyLink = ''" />
@@ -1997,7 +1988,6 @@ function isPinnedComment(comment: any): boolean {
 }
 
 const canManageReplies = computed(() => Boolean(props.feedId && props.feedUid && authStore.isLoggedIn && String(props.feedUid) === String(authStore.user?.uid)));
-const replyActionTarget = ref<{ row: any; canPin: boolean } | null>(null);
 const forwardReply = ref<{ row: any; link: string } | null>(null);
 const privateReplyLink = ref('');
 const replyManagePending = ref(false);
@@ -2011,23 +2001,17 @@ let hiddenRepliesPage = 1;
 let replyContextVersion = 0;
 let hiddenRepliesRequest = 0;
 
-function openReplyActions(row: any, canPin: boolean) {
-  replyActionTarget.value = { row, canPin };
-}
-
-function closeReplyActions() {
-  if (!replyManagePending.value) replyActionTarget.value = null;
-}
-
-function shareReply(destination: 'feed' | 'private') {
-  const row = replyActionTarget.value?.row;
-  const replyId = row?.id;
-  if (!props.feedId || !replyId || replyManagePending.value) return;
-  closeReplyActions();
-  if (!authStore.isLoggedIn) { authStore.openLoginModal(); return; }
-  const link = buildCoolapkReplyLink(props.feedId, replyId);
-  if (destination === 'feed') forwardReply.value = { row, link };
-  else privateReplyLink.value = link;
+function handleReplyAction(event: Event, row: any, canPin: boolean) {
+  if (!props.feedId || !row.id || replyManagePending.value) return;
+  const action = (event as CustomEvent<string>).detail;
+  if (action === 'forward' || action === 'private') {
+    if (!authStore.isLoggedIn) { authStore.openLoginModal(); return; }
+    const link = buildCoolapkReplyLink(props.feedId, row.id);
+    if (action === 'forward') forwardReply.value = { row, link };
+    else privateReplyLink.value = link;
+  } else if ((action === 'pin' && canPin) || (action === 'hide' && !isOwn(row))) {
+    void manageReply(action, row);
+  }
 }
 
 function openHiddenReplies() {
@@ -2093,7 +2077,6 @@ async function manageReply(action: 'pin' | 'hide' | 'restore', row: any) {
       if (hiddenRepliesOpen.value) openHiddenReplies();
       emit('retry-comments');
     }
-    replyActionTarget.value = null;
     showToast(action === 'pin' ? (top ? '回复已置顶' : '已取消置顶') : action === 'hide' ? '回复已隐藏' : '已取消隐藏');
   } catch (error) {
     if (context === replyContextVersion) showToast(getErrorMessage(error, '回复操作失败'), 'error');
@@ -2103,7 +2086,6 @@ async function manageReply(action: 'pin' | 'hide' | 'restore', row: any) {
 }
 
 function closeReplyOverlays() {
-  replyActionTarget.value = null;
   forwardReply.value = null;
   privateReplyLink.value = '';
   hiddenRepliesOpen.value = false;
@@ -2516,12 +2498,6 @@ async function handleSend() {
 
 <style scoped>
 .reply-closed-note { padding: 12px 0; color: var(--text-secondary); }
-.reply-more { min-width: 28px; }
-.reply-action-list { display: grid; gap: 2px; }
-.reply-action-list button { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 8px 12px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-primary); font: inherit; text-align: left; }
-.reply-action-list button:hover:not(:disabled) { background: var(--background); }
-.reply-action-list button:disabled { opacity: .55; }
-.reply-action-list button i { width: 18px; text-align: center; }
 .hidden-replies { max-height: min(520px, 52dvh); overflow: auto; }
 .hidden-reply { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border-light); }
 .hidden-reply-copy { flex: 1; min-width: 0; overflow-wrap: anywhere; }

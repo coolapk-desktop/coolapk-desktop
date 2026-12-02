@@ -1,13 +1,16 @@
 <template>
   <Teleport to="body">
+    <div v-if="menu?.commentSheet" class="comment-menu-backdrop" aria-hidden="true" @click.stop="closeMenu" />
     <Transition name="context-menu-pop">
       <div
         v-if="menu"
         v-show="!selectionAdjusting"
+        ref="menuElement"
         class="app-context-menu"
-        :class="{ 'is-mobile-selection': menu.mobileSelection }"
+        :class="{ 'is-mobile-selection': menu.mobileSelection, 'is-comment-sheet': menu.commentSheet }"
         :style="menuStyle"
         role="menu"
+        :aria-label="menu.kind === 'comment' ? '评论操作' : undefined"
         @contextmenu.prevent
         @mousedown.stop
       >
@@ -33,7 +36,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { navigateBack } from '../../utils/navigation';
 import { useAppStore } from '../../stores/app';
@@ -97,7 +100,7 @@ type MenuItem = {
   action?: () => void | Promise<unknown>;
 };
 
-type MenuData = ContextState & { items: MenuItem[]; mobileSelection: boolean; width: number; origin: string };
+type MenuData = ContextState & { items: MenuItem[]; mobileSelection: boolean; commentSheet: boolean; width: number; origin: string };
 
 const router = useRouter();
 const route = useRoute();
@@ -107,11 +110,12 @@ const settingsStore = useSettingsStore();
 const { formatShortcut } = usePlatformShortcuts();
 const showShortcutHints = useShortcutHints();
 const menu = ref<MenuData | null>(null);
+const menuElement = ref<HTMLElement | null>(null);
 const selectionAdjusting = ref(false);
 let selectionTouchActive = false;
 let selectionRefreshTimer: ReturnType<typeof setTimeout> | undefined;
 
-const menuStyle = computed(() => ({
+const menuStyle = computed(() => menu.value?.commentSheet ? undefined : ({
   left: `${menu.value?.x || 0}px`,
   top: `${menu.value?.y || 0}px`,
   width: `${menu.value?.width || 136}px`,
@@ -159,7 +163,7 @@ type ContextPoint = {
 function buildContext(event: ContextPoint): ContextState | null {
   const element = event.target instanceof HTMLElement ? event.target : null;
   if (!element) return null;
-  if (element.closest('.app-context-menu')) return null;
+  if (element.closest('.app-context-menu, .comment-menu-backdrop')) return null;
 
   const text = selectedText();
   const chatMessage = element.closest<HTMLElement>('[data-context-kind="chat-message"]');
@@ -196,7 +200,9 @@ function buildContext(event: ContextPoint): ContextState | null {
   }
 
   const comment = element.closest<HTMLElement>('[data-context-kind="comment"]');
-  if (comment && !element.closest('img, [data-context-image-url]')) {
+  // 移动端长按行内表情也打开评论操作，桌面端仍可右键单独保存表情。
+  const inlineCommentEmoji = comment && isTouchMobilePlatform() && element.matches('img.coolapk-emoji');
+  if (comment && (!element.closest('img, [data-context-image-url]') || inlineCommentEmoji)) {
     return {
       x: event.clientX,
       y: event.clientY,
@@ -408,6 +414,9 @@ function createItems(state: ContextState): MenuItem[] {
   if (state.kind === 'comment') {
     const comment = state.commentElement;
     const liked = comment?.dataset.commentLiked === 'true';
+    const replyAction = (detail: 'forward' | 'private' | 'pin' | 'hide') => () => {
+      if (comment?.isConnected) comment.dispatchEvent(new CustomEvent('coolapk-reply-action', { detail }));
+    };
     const items = [
       ...(comment && (comment.dataset.canLikeReply === 'true' || Boolean(state.commentId))
         ? [
@@ -424,6 +433,19 @@ function createItems(state: ContextState): MenuItem[] {
       item('reply-comment', '回复评论', 'fas fa-reply', () => replyComment(state)),
       item('copy-comment', '复制评论', 'far fa-copy', () => copyText(state.commentText)),
     ];
+    if (comment?.dataset.canShareReply === 'true') {
+      items.push(
+        separator('reply-sharing-separator'),
+        item('forward-reply', '转发到动态', 'fas fa-retweet', replyAction('forward')),
+        item('private-reply', '分享到私信', 'far fa-envelope', replyAction('private')),
+      );
+    }
+    if (comment?.dataset.canPinReply === 'true') {
+      items.push(item('pin-reply', comment.dataset.replyPinned === 'true' ? '取消置顶' : '置顶回复', 'fas fa-thumbtack', replyAction('pin')));
+    }
+    if (comment?.dataset.canHideReply === 'true') {
+      items.push(item('hide-reply', '隐藏回复', 'far fa-eye-slash', replyAction('hide')));
+    }
     if (comment?.dataset.canDeleteReply === 'true') {
       items.push(item('delete-reply', '删除回复', 'far fa-trash-alt', () => {
         comment.dispatchEvent(new Event('coolapk-delete-reply'));
@@ -778,7 +800,8 @@ function applyMenu(state: ContextState, profileUsername?: string) {
   if (profileUsername) {
     items.unshift(item('copy-profile-username', '复制用户名', 'far fa-copy', () => copyText(profileUsername)));
   }
-  const mobileSelection = isTouchMobilePlatform() && Boolean(state.selectedText);
+  const commentSheet = isTouchMobilePlatform() && state.kind === 'comment' && Boolean(state.commentId);
+  const mobileSelection = !commentSheet && isTouchMobilePlatform() && Boolean(state.selectedText);
   const width = mobileSelection
     ? Math.min(460, window.visualViewport?.width || window.innerWidth) - 16
     : estimateMenuWidth(items);
@@ -791,6 +814,7 @@ function applyMenu(state: ContextState, profileUsername?: string) {
     ...state,
     items,
     mobileSelection,
+    commentSheet,
     width,
     origin: `${flippedY ? 'bottom' : 'top'} ${flippedX ? 'right' : 'left'}`,
     x: clampedX,
@@ -842,6 +866,7 @@ function openMenu(event: MouseEvent) {
 function openMenuForLongPress(target: EventTarget | null, x: number, y: number): boolean {
   if (Date.now() - lastNativeContextMenuAt < NATIVE_CONTEXT_MENU_GRACE_MS) return false;
   if (target instanceof Element && target.closest('img, [data-context-image-url], a[href], input, textarea, select, [contenteditable="true"]')
+    && !target.closest('[data-context-kind="comment"] img.coolapk-emoji')
     && !target.closest('[data-context-kind="chat-message"][data-context-message-id]:not([data-context-message-id=""])')) return false;
   const state = resolveMenuState({ target, clientX: x, clientY: y });
   if (!state) return false;
@@ -910,11 +935,24 @@ function handleTouchEnd(event: TouchEvent) {
 }
 
 function handleKeydown(event: KeyboardEvent) {
-  if (event.key === 'Escape') closeMenu();
+  if (event.key === 'Escape' && menu.value) {
+    if (menuElement.value?.contains(document.activeElement)) menu.value.commentElement?.focus({ preventScroll: true });
+    closeMenu();
+    return;
+  }
+  if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return;
+  if (!(event.target instanceof HTMLElement) || !event.target.matches('[data-context-kind="comment"][tabindex]')) return;
+  const rect = event.target.getBoundingClientRect();
+  const state = resolveMenuState({ target: event.target, clientX: rect.left + 12, clientY: rect.top + 12 });
+  if (!state) return;
+  event.preventDefault();
+  applyMenu(state);
+  void nextTick(() => menuElement.value?.querySelector<HTMLElement>('button:not(:disabled)')?.focus({ preventScroll: true }));
 }
 
 function handleWindowScroll(event: Event) {
   // 操作栏横向滚动和拖动手柄产生的正文自动滚动都不能提前关闭选区菜单。
+  if (menu.value?.commentSheet) return;
   if (event.target instanceof Element && event.target.closest('.app-context-menu') || selectionTouchActive) return;
   closeMenu();
 }
@@ -997,6 +1035,29 @@ async function run(itemToRun: MenuItem) {
 .app-context-menu.is-mobile-selection::-webkit-scrollbar { display: none; }
 .is-mobile-selection .context-menu-item { flex: 0 0 auto; width: auto; min-height: 34px; white-space: nowrap; }
 .is-mobile-selection .context-menu-item kbd, .is-mobile-selection .context-menu-separator { display: none; }
+
+.comment-menu-backdrop {
+  position: fixed;
+  z-index: 19999;
+  inset: 0;
+  background: rgb(0 0 0 / 35%);
+  touch-action: none;
+}
+
+.app-context-menu.is-comment-sheet {
+  inset: auto 0 0;
+  width: min(100%, 460px);
+  max-height: min(480px, 70dvh);
+  margin-inline: auto;
+  padding: 8px 12px calc(8px + var(--app-safe-area-bottom, 0px));
+  border: 0;
+  border-radius: 16px 16px 0 0;
+  overscroll-behavior: contain;
+}
+
+.is-comment-sheet .context-menu-item { min-height: 44px; font-size: 15px; }
+.is-comment-sheet.context-menu-pop-enter-from,
+.is-comment-sheet.context-menu-pop-leave-to { transform: translateY(18px); }
 
 .context-menu-item i {
   width: 16px;
