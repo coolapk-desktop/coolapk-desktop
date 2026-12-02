@@ -5645,20 +5645,21 @@ impl CoolapkClient {
             .await
     }
 
-    /// 修改个人主页背景图。图片地址由前端先通过 OSS 上传后再提交。
-    pub async fn update_user_cover(&self, url: &str) -> Result<Value, String> {
+    /// 推荐背景和当前账号上传的自定义背景来自同一图库。
+    pub async fn get_user_cover_library(&self, account_uid: &str) -> Result<Value, String> {
+        wrap_api_data(self.request_api_from_with_validation("https://api.coolapk.com", Method::GET,
+            "/v6/account/avatarCoverList", &[], None, None, Some(account_uid)).await?)
+    }
+
+    /// 保存选中的图库背景或刚上传的自定义图片。
+    pub async fn update_user_cover(&self, url: &str, account_uid: Option<&str>) -> Result<Value, String> {
         let trimmed = url.trim();
         if trimmed.is_empty() {
             return Err("背景图地址不能为空".to_string());
         }
-        wrap_api_data(
-            self.api_post(
-                "/v6/account/changeAvatarCover",
-                &[],
-                &[("url", trimmed.to_string())],
-            )
-            .await?,
-        )
+        let form = [("url", trimmed.to_string())];
+        wrap_api_data(self.request_api_from_with_validation("https://api.coolapk.com", Method::POST,
+            "/v6/account/changeAvatarCover", &[], Some(&form), None, account_uid).await?)
     }
 
     /// APK UserQRCodeFragment 使用 `/user/qrImage?uid=...`，这是图片响应而不是 JSON。

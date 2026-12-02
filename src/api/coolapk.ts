@@ -765,8 +765,12 @@ export class CoolapkTauriAPI {
     return await invokeNative('update_user_profile', { key, value });
   }
 
-  static async updateUserCover(url: string) {
-    return await invokeNative('update_user_cover', { url });
+  static async getUserCoverLibrary(accountUid: string) {
+    return await invokeNative('get_user_cover_library', { accountUid });
+  }
+
+  static async updateUserCover(url: string, accountUid?: string) {
+    return await invokeNative('update_user_cover', accountUid ? { url, accountUid } : { url }, { retry: false });
   }
 
   static async getUserQrImage(uid: string) {

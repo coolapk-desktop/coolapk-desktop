@@ -58,7 +58,7 @@
                 <AppImage v-if="profile.cover" :src="profile.cover" alt="个人主页背景图" image-class="cover-image" />
                 <div v-else class="cover-placeholder"><i class="fas fa-image"></i><span>暂无背景图</span></div>
               </div>
-              <AppButton variant="secondary" size="sm" :loading="savingField === 'cover'" @click="selectCover">更换</AppButton>
+              <AppButton variant="secondary" size="sm" :loading="savingField === 'cover'" @click="openCoverLibrary">更换</AppButton>
               <input ref="coverInput" class="hidden-file-input" type="file" accept="image/*" @change="handleCoverSelected" />
             </div>
           </div>
@@ -127,6 +127,28 @@
       </div>
     </template>
 
+    <AppDialog :is-open="coverLibraryOpen" title="更换主页背景" :width="540" @close="closeCoverLibrary">
+      <div v-if="coverLibraryLoading" class="profile-loading" role="status">正在读取背景图库…</div>
+      <div v-else-if="coverLibraryError" role="alert" class="cover-library-status">{{ coverLibraryError }} <AppButton variant="ghost" size="sm" @click="openCoverLibrary">重试</AppButton></div>
+      <template v-else>
+        <section v-for="group in coverGroups" :key="group.title" class="cover-library-group">
+          <h4>{{ group.title }}</h4>
+          <div class="cover-library-grid">
+            <button v-for="(cover, index) in group.items" :key="cover.url" type="button" :aria-label="group.title + ' ' + (index + 1)" :aria-pressed="selectedCoverUrl === cover.url" :disabled="savingField === 'cover'" @click="selectedCoverUrl = cover.url">
+              <AppImage :src="cover.url" alt="" fit="cover" />
+              <i v-if="selectedCoverUrl === cover.url" class="fas fa-check" aria-hidden="true"></i>
+            </button>
+          </div>
+        </section>
+        <p v-if="!coverGroups.length" class="cover-library-status">暂无可选背景</p>
+      </template>
+      <p v-if="coverSaveError" class="cover-library-status" role="alert">{{ coverSaveError }}</p>
+      <template #footer>
+        <AppButton variant="secondary" :disabled="savingField === 'cover'" @click="selectCover">上传图片</AppButton>
+        <AppButton :disabled="!selectedCoverUrl || selectedCoverUrl === profile.cover" :loading="savingField === 'cover'" @click="saveCoverFromLibrary">使用此背景</AppButton>
+      </template>
+    </AppDialog>
+
     <AppDialog :is-open="locationDialogOpen" title="修改城市" :width="440" @close="closeLocationDialog">
       <div class="dialog-form">
         <label class="dialog-field">
@@ -164,7 +186,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue';
 import { CoolapkTauriAPI } from '../../api/coolapk';
 import AppAvatar from '../../components/common/AppAvatar.vue';
 import AppButton from '../../components/common/AppButton.vue';
@@ -195,7 +217,19 @@ interface EditableProfile {
 const authStore = useAuthStore();
 const avatarInput = ref<HTMLInputElement | null>(null);
 const coverInput = ref<HTMLInputElement | null>(null);
+const coverLibraryOpen = ref(false);
+const coverLibraryLoading = ref(false);
+const coverLibraryError = ref('');
+const coverSaveError = ref('');
+const coverChoices = ref<{ url: string; custom: boolean }[]>([]);
+const selectedCoverUrl = ref('');
+let coverLibraryRevision = 0;
+const coverGroups = computed(() => [
+  { title: '自定义背景', items: coverChoices.value.filter(item => item.custom) },
+  { title: '推荐背景', items: coverChoices.value.filter(item => !item.custom) },
+].filter(group => group.items.length));
 const loadingProfile = ref(false);
+let profileLoadRevision = 0;
 const savingField = ref('');
 const profile = ref<EditableProfile>(createEmptyProfile());
 const committedGender = ref('-1');
@@ -357,17 +391,19 @@ async function syncAuthProfile() {
 async function loadProfile() {
   const uid = String(authStore.user?.uid || '').trim();
   if (!uid) return;
+  const request = ++profileLoadRevision;
   loadingProfile.value = true;
   try {
     const response = await CoolapkTauriAPI.getUserProfile(uid);
+    if (request !== profileLoadRevision) return;
     profile.value = normalizeProfile(response);
     committedGender.value = profile.value.gender;
     committedBirthday.value = profile.value.birthday;
     void syncAuthProfile();
   } catch (error) {
-    showToast(`读取个人资料失败：${getErrorMessage(error, '未知错误')}`, 'error');
+    if (request === profileLoadRevision) showToast(`读取个人资料失败：${getErrorMessage(error, '未知错误')}`, 'error');
   } finally {
-    loadingProfile.value = false;
+    if (request === profileLoadRevision) loadingProfile.value = false;
   }
 }
 
@@ -378,6 +414,69 @@ function selectAvatar() {
 function selectCover() {
   coverInput.value?.click();
 }
+
+function closeCoverLibrary() {
+  if (savingField.value === 'cover') return;
+  ++coverLibraryRevision;
+  coverLibraryOpen.value = false;
+}
+
+async function openCoverLibrary() {
+  const accountUid = String(authStore.user?.uid || '');
+  if (!accountUid) return;
+  const request = ++coverLibraryRevision;
+  coverLibraryOpen.value = true;
+  coverLibraryLoading.value = true;
+  coverLibraryError.value = coverSaveError.value = '';
+  coverChoices.value = [];
+  selectedCoverUrl.value = '';
+  try {
+    const result = await CoolapkTauriAPI.getUserCoverLibrary(accountUid);
+    if (request !== coverLibraryRevision) return;
+    if (result?.code !== 200 || !Array.isArray(result.data)) throw new Error(result?.message || '读取背景图库失败');
+    const choices = new Map<string, { url: string; custom: boolean }>();
+    for (const row of result.data) {
+      const raw = typeof row?.url === 'string' ? row.url.trim() : '';
+      if (!raw) continue;
+      try {
+        const url = new URL(raw.startsWith('//') ? `https:${raw}` : raw);
+        if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password
+          || !(url.hostname === 'coolapk.com' || url.hostname.endsWith('.coolapk.com'))) continue;
+        choices.set(url.href, { url: url.href, custom: Number(row.isCustom ?? row.is_custom) === 1 });
+      } catch { /* 忽略图库中无效的图片地址。 */ }
+    }
+    coverChoices.value = [...choices.values()];
+    if (choices.has(profile.value.cover)) selectedCoverUrl.value = profile.value.cover;
+  } catch (failure) {
+    if (request === coverLibraryRevision) coverLibraryError.value = getErrorMessage(failure, '读取背景图库失败');
+  } finally { if (request === coverLibraryRevision) coverLibraryLoading.value = false; }
+}
+
+async function applyCover(url: string, accountUid: string) {
+  if (String(authStore.user?.uid || '') !== accountUid) return;
+  await CoolapkTauriAPI.updateUserCover(url, accountUid);
+  if (String(authStore.user?.uid || '') !== accountUid) return;
+  profile.value.cover = url;
+  await syncAuthProfile();
+  if (String(authStore.user?.uid || '') === accountUid) {
+    ++coverLibraryRevision;
+    coverLibraryOpen.value = false;
+    showToast('个人主页背景图已更新');
+  }
+}
+
+async function saveCoverFromLibrary() {
+  const uid = String(authStore.user?.uid || '');
+  const url = selectedCoverUrl.value;
+  if (!uid || !url || savingField.value || !coverChoices.value.some(item => item.url === url)) return;
+  savingField.value = 'cover';
+  coverSaveError.value = '';
+  try { await applyCover(url, uid); }
+  catch (failure) { if (String(authStore.user?.uid || '') === uid) coverSaveError.value = getErrorMessage(failure, '背景图更新失败'); }
+  finally { savingField.value = ''; }
+}
+
+onBeforeUnmount(() => { ++coverLibraryRevision; ++profileLoadRevision; });
 
 function validateImage(file: File): boolean {
   if (file.type && !file.type.startsWith('image/')) {
@@ -416,17 +515,15 @@ async function handleCoverSelected(event: Event) {
   const input = event.target as HTMLInputElement;
   const file = input.files?.[0];
   input.value = '';
-  if (!file || !validateImage(file) || savingField.value) return;
+  const uid = String(authStore.user?.uid || '');
+  if (!uid || !file || !validateImage(file) || savingField.value) return;
   savingField.value = 'cover';
   try {
     const bytes = new Uint8Array(await file.arrayBuffer());
     const uploadResponse = await CoolapkTauriAPI.uploadImage(bytes, file.name, file.type || 'image/jpeg', 'cover');
     const coverUrl = extractImageUrl(uploadResponse);
     if (!coverUrl) throw new Error('图片上传接口未返回地址');
-    await CoolapkTauriAPI.updateUserCover(coverUrl);
-    profile.value.cover = coverUrl;
-    await syncAuthProfile();
-    showToast('个人主页背景图已更新');
+    await applyCover(coverUrl, uid);
   } catch (error) {
     showToast(`背景图更新失败：${getErrorMessage(error, '未知错误')}`, 'error');
   } finally {
@@ -597,9 +694,13 @@ async function saveSignature() {
   }
 }
 
-onMounted(() => {
-  void loadProfile();
-});
+watch(() => authStore.isLoggedIn ? String(authStore.user?.uid || '') : '', (uid) => {
+  ++coverLibraryRevision; ++profileLoadRevision;
+  coverLibraryOpen.value = false;
+  profile.value = createEmptyProfile();
+  loadingProfile.value = false;
+  if (uid) void loadProfile();
+}, { immediate: true });
 </script>
 
 <style scoped>
@@ -614,6 +715,14 @@ onMounted(() => {
   container-type: inline-size;
   container-name: profile-settings;
 }
+.cover-library-group + .cover-library-group { margin-top: 14px; }
+.cover-library-group h4 { margin: 0 0 8px; color: var(--text-primary); font-size: 14px; }
+.cover-library-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.cover-library-grid button { position: relative; aspect-ratio: 2 / 1; border-radius: var(--radius-control); overflow: hidden; background: var(--background); cursor: pointer; }
+.cover-library-grid button[aria-pressed="true"] { outline: 2px solid var(--brand-primary); outline-offset: -2px; }
+.cover-library-grid button :deep(.app-image-container) { height: 100%; }
+.cover-library-grid button i { position: absolute; inset: 6px 6px auto auto; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; color: white; background: var(--brand-primary); }
+.cover-library-status { font-size: 13px; color: var(--text-secondary); }
 
 .section-heading {
   display: flex;

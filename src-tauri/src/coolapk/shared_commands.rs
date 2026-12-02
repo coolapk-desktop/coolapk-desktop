@@ -1061,10 +1061,10 @@ async fn update_user_profile(state,
     state.client.update_user_profile(&key, &value).await
 }
 
-async fn update_user_cover(state,
-    url: String,
-) -> Value {
-    state.client.update_user_cover(&url).await
+async fn get_user_cover_library(state, account_uid: String) -> Value { state.client.get_user_cover_library(&account_uid).await }
+
+async fn update_user_cover(state, url: String, account_uid: Option<String>) -> Value {
+    state.client.update_user_cover(&url, account_uid.as_deref()).await
 }
 
 async fn get_user_qr_image(state, uid: String) -> Value {
