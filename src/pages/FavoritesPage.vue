@@ -251,6 +251,7 @@
               type="button"
               class="toolbar-btn btn-multi-select"
               title="批量选择内容"
+              :disabled="!!collectionPinRequest"
               @click="enterCollectionMultiSelect"
             >
               <i class="fas fa-check-double"></i>
@@ -375,7 +376,7 @@
         </div>
 
         <div v-else class="feed-list">
-          <div v-for="item in filteredCollectionItems" :key="item.id" class="collection-feed-item">
+          <div v-for="(item, index) in filteredCollectionItems" :key="collectionItemId(item) || favoriteFeedCursorId(item) || index" class="collection-feed-item">
             <!-- 多选模式：遮罩整张卡片，点击即勾选/取消，且不会触发卡片自身跳转 -->
             <div
               v-if="collectionMultiSelectMode && collectionItemId(item)"
@@ -404,11 +405,22 @@
               @favorite-changed="handleFavoriteChanged"
             />
             <div v-if="collectionItemId(item) && !collectionMultiSelectMode" class="collection-item-quick-action">
+              <span v-if="isRatingFeedEntity(item) && isCollectionItemTop(item)" class="collection-item-top-label"><i class="fas fa-thumbtack" aria-hidden="true"></i> 已置顶</span>
+              <button
+                v-if="canPinCollectionItem(item)"
+                type="button"
+                class="btn-pin-collection-item"
+                :disabled="!!collectionPinRequest || !!collectionItemActionId || collectionItemsLoading"
+                @click.stop="toggleCollectionItemTop(item)"
+              >
+                <i :class="collectionPinRequest?.itemId === collectionItemId(item) ? 'fas fa-spinner fa-spin' : 'fas fa-thumbtack'" aria-hidden="true"></i>
+                <span>{{ isCollectionItemTop(item) ? '取消置顶' : '置顶' }}</span>
+              </button>
               <button
                 type="button"
                 class="btn-remove-collection-item"
                 title="从当前收藏单移除"
-                :disabled="collectionItemActionId === collectionItemId(item)"
+                :disabled="collectionItemActionId === collectionItemId(item) || !!collectionPinRequest"
                 @click.stop="removeCollectionItem(item)"
               >
                 <i v-if="collectionItemActionId === collectionItemId(item)" class="fas fa-spinner fa-spin"></i>
@@ -652,7 +664,7 @@
 <script setup lang="ts">
 import DemoLoginState from '../components/common/DemoLoginState.vue';
 import { vPullRefresh } from '../directives/pullRefresh';
-import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue';
+import { ref, shallowRef, computed, watch, onMounted, onBeforeUnmount } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import FeedCard from '../components/feed/FeedCard.vue';
 import RatingCard from '../components/feed/RatingCard.vue';
@@ -988,6 +1000,7 @@ const collectionActionLoading = ref(false);
 const collectionCoverUploading = ref(false);
 const collectionCleanupPending = ref(false);
 const collectionItemActionId = ref('');
+const collectionPinRequest = shallowRef<{ itemId: string } | null>(null);
 const collectionMultiSelectMode = ref(false);
 const collectionSelectedIds = ref<Set<string>>(new Set());
 const collectionBatchRemoving = ref(false);
@@ -1044,9 +1057,12 @@ function isDefaultCollection(collection: any): boolean {
 }
 function isOwnerCollection(collection: any): boolean {
   if (!collectionId(collection)) return false;
-  const ownerUid = String(firstValue(collection, ['uid', 'userId', 'user_id']) || collection?.userInfo?.uid || '').trim();
+  const ownerUid = collectionOwnerUid(collection);
   const myUid = String(authStore.user?.uid || '').trim();
   return !ownerUid || !myUid || ownerUid === myUid;
+}
+function collectionOwnerUid(collection: any): string {
+  return String(firstValue(collection, ['uid', 'userId', 'user_id']) || collection?.userInfo?.uid || '').trim();
 }
 function canManageCollection(collection: any): boolean {
   if (!collectionId(collection) || isDefaultCollection(collection)) return false;
@@ -1149,18 +1165,72 @@ function toggleAllCollectionItems() {
   );
 }
 
+function collectionItemInfo(item: any) {
+  return item?.collectionItem ?? item?.collection_item_info;
+}
+
 function collectionItemId(item: any): string {
-  return String(
-    item?.collectionItem?.id ||
-    item?.collectionItem?.itemId ||
-    item?.collectionItem?.item_id ||
-    item?.collection_item_info?.id ||
-    item?.collection_item_info?.itemId ||
-    item?.collection_item_info?.item_id ||
-    item?.collectionItemId ||
-    item?.collection_item_id ||
-    ''
-  ).trim();
+  for (const info of [item?.collectionItem, item?.collection_item_info]) {
+    const id = info?.id || info?.itemId || info?.item_id;
+    if (id) return String(id).trim();
+  }
+  return String(item?.collectionItemId || item?.collection_item_id || '').trim();
+}
+
+function isCollectionItemTop(item: any): boolean {
+  const info = collectionItemInfo(item);
+  return toBool(info?.is_top ?? info?.isTop);
+}
+
+function canPinCollectionItem(item: any): boolean {
+  const accountUid = String(authStore.user?.uid ?? '');
+  const ownerUid = collectionOwnerUid(collectionDetail.value) || String(collectionItemInfo(item)?.uid ?? '');
+  return authStore.isLoggedIn && !!accountUid && accountUid === ownerUid && /^[1-9]\d*$/.test(collectionItemId(item));
+}
+
+async function toggleCollectionItemTop(item: any) {
+  if (!canPinCollectionItem(item) || collectionPinRequest.value || collectionItemActionId.value
+    || collectionItemsLoading.value || collectionMultiSelectMode.value) return;
+  const request = { itemId: collectionItemId(item) };
+  const accountUid = String(authStore.user?.uid ?? '');
+  const top = !isCollectionItemTop(item);
+  collectionPinRequest.value = request;
+  // 触屏滚到条目时可能刚好触发翻页。完成置顶后用更新后的游标重发，丢弃旧排序的分页响应。
+  const resumePagination = collectionItemsLoadingMore.value;
+  if (resumePagination) {
+    collectionItemsRequestSequence += 1;
+    collectionItemsLoadingMore.value = false;
+  }
+  const isCurrent = () => collectionPinRequest.value === request && authStore.isLoggedIn && String(authStore.user?.uid ?? '') === accountUid;
+  try {
+    const result = await CoolapkTauriAPI.setCollectionItemTop(request.itemId, top, accountUid);
+    if (result?.code !== 200) throw new Error(result?.message || (top ? '置顶失败' : '取消置顶失败'));
+    if (!isCurrent()) return;
+    const rows = [...collectionItems.value];
+    const index = rows.findIndex(row => collectionItemId(row) === request.itemId);
+    if (index < 0) return;
+    const [row] = rows.splice(index, 1);
+    const firstUnpinned = rows.findIndex(row => !isCollectionItemTop(row));
+    // 官方将新置顶条目放到最前，取消时放在其余置顶条目之后。
+    rows.splice(top ? 0 : firstUnpinned < 0 ? rows.length : firstUnpinned, 0, {
+      ...row,
+      collectionItem: { ...collectionItemInfo(row), is_top: Number(top) },
+    });
+    collectionItems.value = rows;
+    collectionItemsFirstItem.value = favoriteFeedCursorId(rows[0]);
+    if (collectionItemsLastItem.value === favoriteFeedCursorId(row)) {
+      collectionItemsLastItem.value = favoriteFeedCursorId(rows.at(-1));
+    }
+    showToast(top ? '已置顶到收藏单' : '已取消置顶', 'success');
+  } catch (failure) {
+    if (isCurrent()) showToast(getErrorMessage(failure, top ? '置顶失败' : '取消置顶失败'), 'error');
+  } finally {
+    if (collectionPinRequest.value === request) {
+      const shouldResume = resumePagination && isCurrent();
+      collectionPinRequest.value = null;
+      if (shouldResume) void fetchCollectionItems(false);
+    }
+  }
 }
 function responseData(response: any): any { return response?.data?.data ?? response?.data ?? response; }
 
@@ -1335,9 +1405,9 @@ async function removeCollectionItemCore(item: any): Promise<{ ok: boolean; error
 
 async function removeCollectionItem(item: any) {
   const itemId = collectionItemId(item);
-  if (!itemId || collectionItemActionId.value) return;
+  if (!itemId || collectionItemActionId.value || collectionPinRequest.value) return;
   const confirmed = await requestConfirmation({ title: '移除收藏内容', message: '确定只从当前收藏单移除这条内容吗？原内容不会被删除。', confirmText: '移除', danger: true });
-  if (!confirmed) return;
+  if (!confirmed || collectionPinRequest.value) return;
   collectionItemActionId.value = itemId;
   const result = await removeCollectionItemCore(item);
   if (result.ok) showToast('已从收藏单移除', 'success');
@@ -1415,11 +1485,13 @@ function activateCollection(collection: any) {
   collectionItemsLoadingMore.value = false;
   collectionItemActionId.value = '';
   clearCollectionMultiSelect();
+  collectionPinRequest.value = null;
   void fetchCollectionDetail();
   void fetchCollectionItems(true);
 }
 
 function resetCollectionState() {
+  collectionPinRequest.value = null;
   activeCollectionId.value = '';
   activeCollectionTitle.value = '';
   collectionDetail.value = {};
@@ -1567,7 +1639,7 @@ async function toggleLikeCollection() {
 
 async function fetchCollectionItems(isRefresh = false) {
   const collectionIdValue = String(activeCollectionId.value || '');
-  if (!collectionIdValue) return;
+  if (!collectionIdValue || collectionPinRequest.value) return;
 
   if (isRefresh) {
     // 刷新（含切换收藏单）不再被进行中的旧请求阻塞，旧请求的响应会因序号过期被丢弃。
@@ -1643,6 +1715,7 @@ function handleScroll(e: Event) {
 watch(
   () => authStore.user?.uid,
   () => {
+    collectionPinRequest.value = null;
     if (authStore.isLoggedIn) {
       void fetchCollections();
     }
@@ -1660,11 +1733,12 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  collectionPinRequest.value = null;
   if (collectionContentSearchTimer) clearTimeout(collectionContentSearchTimer);
 });
 
 // 移动端下拉刷新复用当前页面的数据加载，保留筛选与页面实例。
-const mobileRefreshBusy = computed(() => collectionItemsLoading.value || collectionItemsLoadingMore.value);
+const mobileRefreshBusy = computed(() => collectionItemsLoading.value || collectionItemsLoadingMore.value || !!collectionPinRequest.value);
 async function refreshMobilePage() { if (activeCollectionId.value) { await fetchCollectionDetail(); await fetchCollectionItems(true); } else await fetchCollections(); }
 </script>
 
@@ -2720,62 +2794,45 @@ async function refreshMobilePage() { if (activeCollectionId.value) { await fetch
   transform: translateY(-6px) scale(0.95);
 }
 
-/* 详情列表与移除操作（浮动在卡片右上角，零占用空间） */
+/* 收藏操作放在卡片下方，窄屏上给头像、昵称和动态菜单留出空间。 */
 .collection-feed-item {
   position: relative;
   width: 100%;
 }
 
 .collection-item-quick-action {
-  position: absolute;
-  top: 14px;
-  right: 52px;
-  z-index: 5;
   display: flex;
   align-items: center;
-  opacity: 0;
-  transform: translateY(-2px);
-  transition: opacity 0.2s cubic-bezier(0.16, 1, 0.3, 1), transform 0.2s cubic-bezier(0.16, 1, 0.3, 1);
-  pointer-events: none;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 0 8px;
 }
 
-.collection-feed-item:hover .collection-item-quick-action,
-.collection-feed-item:focus-within .collection-item-quick-action {
-  opacity: 1;
-  transform: translateY(0);
-  pointer-events: auto;
+.collection-item-top-label {
+  margin-inline-end: auto;
+  padding-inline: 4px;
+  color: var(--text-secondary);
+  font-size: 12px;
 }
 
-@media (hover: none) {
-  .collection-item-quick-action {
-    opacity: 0.8;
-    pointer-events: auto;
-  }
-}
-
-.btn-remove-collection-item {
+.btn-remove-collection-item, .btn-pin-collection-item {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  height: 26px;
-  padding: 0 9px;
-  border-radius: var(--radius-pill);
-  background: var(--surface);
-  border: 1px solid var(--border);
-  color: var(--text-tertiary);
-  font-size: 11.5px;
-  font-weight: 500;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 10px;
+  border-radius: var(--radius-control);
+  color: var(--text-secondary);
+  font-size: 12px;
   cursor: pointer;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.05);
-  transition: all 0.16s ease;
 }
 
-.btn-remove-collection-item:hover {
-  color: var(--danger);
-  background: rgba(240, 68, 68, 0.08);
-  border-color: rgba(240, 68, 68, 0.3);
-  transform: translateY(-1px);
-}
+.btn-pin-collection-item:hover:not(:disabled) { color: var(--text-primary); background: var(--surface-hover); }
+.btn-remove-collection-item:hover:not(:disabled) { color: var(--danger); background: var(--surface-hover); }
+.collection-item-quick-action button:disabled { opacity: 0.55; cursor: default; }
+.collection-item-quick-action button:focus-visible { outline: 2px solid var(--brand-primary); outline-offset: -2px; }
+@media (hover: none) { .collection-item-quick-action button { min-height: 44px; } }
 
 /* 弹窗样式 */
 .collection-form {

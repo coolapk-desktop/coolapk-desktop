@@ -22,6 +22,7 @@ const mocks = vi.hoisted(() => ({
   getCollectionItemList: vi.fn(),
   getCollectionDetail: vi.fn(),
   removeCollectionItem: vi.fn(),
+  setCollectionItemTop: vi.fn(),
   followCollection: vi.fn(),
   showToast: vi.fn(),
   requestConfirmation: vi.fn(),
@@ -56,6 +57,7 @@ vi.mock('../../api/coolapk', () => ({
     getCollectionItemList: mocks.getCollectionItemList,
     getCollectionDetail: mocks.getCollectionDetail,
     removeCollectionItem: mocks.removeCollectionItem,
+    setCollectionItemTop: mocks.setCollectionItemTop,
     followCollection: mocks.followCollection,
   },
 }));
@@ -65,7 +67,7 @@ const FeedCardStub = {
   name: 'FeedCardStub',
   props: ['feed'],
   // 渲染正文，便于断言「留下的是哪一条」。
-  template: '<div class="feed-card-stub">{{ feed && feed.message }}</div>',
+  template: '<div class="feed-card-stub" :data-pinned="feed?.collectionItem?.is_top === 1">{{ feed && feed.message }}</div>',
 };
 
 import FavoritesPage from '../FavoritesPage.vue';
@@ -222,6 +224,72 @@ describe('FavoritesPage 收藏页翻页与联动一致性', () => {
     expect(wrapper.findAll('.collection-feed-item')).toHaveLength(1);
     expect(wrapper.findAll('.stat-value')[0].text()).toBe('19');
     wrapper.unmount();
+  });
+
+  it('按收藏条目置顶，失败时保留顺序，取消置顶后回到其余置顶条目之后', async () => {
+    mocks.getCollectionDetail.mockResolvedValue({ data: { id: 'A', title: '收藏单A', uid: '10001', item_num: 20 } });
+    mocks.setCollectionItemTop.mockResolvedValueOnce({ code: 500, message: '置顶请求失败' }).mockResolvedValue({ code: 200 });
+    const wrapper = mountPage();
+    try {
+      itemRequests[0].resolve({ data: [
+        { entityId: 'e1', message: '原置顶', collectionItem: { id: '101', is_top: 1 } },
+        { entityId: 'e2', message: '第一条', collectionItem: { id: '102' } },
+        { entityId: 'e3', message: '最后一条', collectionItem: { id: '103' } },
+      ] });
+      await flushPromises();
+      const order = () => wrapper.findAll('.feed-card-stub').map(card => card.text());
+      const pinLast = () => wrapper.findAll('.btn-pin-collection-item').at(-1)!.trigger('click');
+      await pinLast();
+      await flushPromises();
+      expect(order()).toEqual(['原置顶', '第一条', '最后一条']);
+      expect(mocks.showToast).toHaveBeenCalledWith('置顶请求失败', 'error');
+      await pinLast();
+      await flushPromises();
+      expect(mocks.setCollectionItemTop).toHaveBeenLastCalledWith('103', true, '10001');
+      expect(order()).toEqual(['最后一条', '原置顶', '第一条']);
+      await wrapper.get('.btn-pin-collection-item').trigger('click');
+      await flushPromises();
+      expect(mocks.setCollectionItemTop).toHaveBeenLastCalledWith('103', false, '10001');
+      expect(order()).toEqual(['原置顶', '最后一条', '第一条']);
+      expect(wrapper.findAll('.feed-card-stub[data-pinned="true"]')).toHaveLength(1);
+      expect(wrapper.find('.stat-value').text()).toBe('20');
+    } finally { wrapper.unmount(); }
+  });
+
+  it('其他账号的收藏单显示置顶状态，无置顶操作入口', async () => {
+    mocks.getCollectionDetail.mockResolvedValue({ data: { id: 'A', uid: '10002' } });
+    const wrapper = mountPage();
+    try {
+      itemRequests[0].resolve({ data: [{ entityId: 'e1', message: '别人置顶的内容', collectionItem: { id: '101', is_top: 1 } }] });
+      await flushPromises();
+      expect(wrapper.get('.feed-card-stub').attributes('data-pinned')).toBe('true');
+      expect(wrapper.find('.btn-pin-collection-item').exists()).toBe(false);
+    } finally { wrapper.unmount(); }
+  });
+
+  it('置顶与分页同时进行时，用新顺序的首尾游标重发分页请求', async () => {
+    mocks.getCollectionDetail.mockResolvedValue({ data: { id: 'A', uid: '10001' } });
+    mocks.setCollectionItemTop.mockResolvedValue({ code: 200 });
+    const stalePage = deferred<any>();
+    mocks.getCollectionItemList.mockImplementationOnce(() => itemRequests[0].promise)
+      .mockImplementationOnce(() => stalePage.promise)
+      .mockImplementationOnce(() => itemRequests[1].promise);
+    const wrapper = mountPage();
+    try {
+      itemRequests[0].resolve({ data: [
+        { entityId: 'e1', message: '第一条', collectionItem: { id: '101' } },
+        { entityId: 'e2', message: '最后一条', collectionItem: { id: '102' } },
+      ] });
+      await flushPromises();
+      await wrapper.trigger('scroll');
+      await wrapper.findAll('.btn-pin-collection-item')[1].trigger('click');
+      await flushPromises();
+      expect(mocks.getCollectionItemList.mock.calls.slice(-2)).toEqual([['A', 2, 'e1', 'e2'], ['A', 2, 'e2', 'e1']]);
+      stalePage.resolve({ data: [{ entityId: 'stale', message: '过期内容' }] });
+      itemRequests[1].resolve({ data: [{ entityId: 'e3', message: '新分页内容' }] });
+      await flushPromises();
+      expect(wrapper.findAll('.feed-card-stub').map(card => card.text())).toEqual(['最后一条', '第一条', '新分页内容']);
+    } finally { wrapper.unmount(); }
   });
 
   it('关注操作失败时用 showToast 提示而非原生 alert', async () => {

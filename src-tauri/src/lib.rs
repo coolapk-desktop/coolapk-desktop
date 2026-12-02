@@ -1658,6 +1658,7 @@ pub fn run() {
             update_collection,
             delete_collection,
             remove_collection_item,
+            coolapk::commands::set_collection_item_top,
             clear_collection_invalid_items,
             get_feed_collection_status,
             get_apk_collection_status,

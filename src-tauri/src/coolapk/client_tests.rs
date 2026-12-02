@@ -1126,12 +1126,15 @@ fn test_clean_feed_preserves_cloud_collection_state() {
         "uid": 456,
         "username": "测试用户",
         "message": "测试正文",
-        "userAction": {"collect": 1, "like": 0}
+        "userAction": {"collect": 1, "like": 0},
+        "collection_item_info": {"id": "789", "is_top": 1}
     });
 
     let cleaned = CoolapkClient::clean_single_feed(&raw, 0).expect("动态应能正常清洗");
     assert_eq!(cleaned["userAction"]["collect"], 1);
     assert_eq!(cleaned["userAction"]["like"], 0);
+    assert_eq!(cleaned["collectionItem"]["id"], "789");
+    assert_eq!(cleaned["collectionItem"]["is_top"], 1);
 }
 
 #[test]

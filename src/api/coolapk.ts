@@ -1076,6 +1076,10 @@ export class CoolapkTauriAPI {
     return await invokeNative('remove_collection_item', { itemId }, { retry: false, kind: 'feed' });
   }
 
+  static async setCollectionItemTop(itemId: string, top: boolean, accountUid: string) {
+    return await invokeNative('set_collection_item_top', { itemId, top, accountUid }, { retry: false, kind: 'feed' });
+  }
+
   static async clearCollectionInvalidItems(collectionId: string) {
     return await invokeNative('clear_collection_invalid_items', { collectionId }, { retry: false, kind: 'feed' });
   }

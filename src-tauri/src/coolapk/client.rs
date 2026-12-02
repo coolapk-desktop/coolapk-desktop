@@ -6258,6 +6258,16 @@ impl CoolapkClient {
         )
     }
 
+    /// 置顶状态属于收藏单条目，提交时绑定发起操作的酷安账号。
+    pub async fn set_collection_item_top(&self, item_id: &str, top: bool, account_uid: &str) -> Result<Value, String> {
+        if !valid_notification_action_id(item_id) || !valid_notification_action_id(account_uid) {
+            return Err("无效的收藏条目或账号 ID".into());
+        }
+        let form = [("itemId", item_id.to_string()), ("top", u8::from(top).to_string())];
+        wrap_api_data(self.request_api_from_with_validation("https://api.coolapk.com", Method::POST,
+            "/v6/collection/topItem", &[], Some(&form), None, Some(account_uid)).await?)
+    }
+
     /// 清理收藏单中的失效内容，服务端会异步处理。
     /// 数据来源: POST /v6/collection/removeUnUseItem
     pub async fn clear_collection_invalid_items(&self, collection_id: &str) -> Result<Value, String> {

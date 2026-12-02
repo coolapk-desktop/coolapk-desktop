@@ -621,6 +621,10 @@ async fn remove_collection_item(state,
     state.client.remove_collection_item(&item_id).await
 }
 
+async fn set_collection_item_top(state, item_id: String, top: bool, account_uid: String) -> Value {
+    state.client.set_collection_item_top(&item_id, top, &account_uid).await
+}
+
 async fn clear_collection_invalid_items(state,
     collection_id: String,
 ) -> Value {
