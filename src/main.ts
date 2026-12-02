@@ -16,6 +16,7 @@ import { normalizeCoolapkDeepLink } from './utils/coolapkRoute';
 import { installDiagnosticLogging, logDiagnostic, logDiagnosticLimited, logWindowErrorDiagnostic, summarizeDiagnosticError } from './utils/diagnosticLogger';
 import { isResizeObserverWarning } from './utils/windowError';
 import { initializeWebViewCompatibility } from './utils/webviewCompatibility';
+import { createEmojiImageFallback } from './utils/emojiImageFallback';
 
 // 在设置、路由及启动检查开始发起请求前补齐旧 WebView 接口。
 initializeWebViewCompatibility();
@@ -33,6 +34,12 @@ const pinia = createPinia();
 app.use(pinia);
 const settingsStore = useSettingsStore(pinia);
 let unregisterDeepLink: (() => void) | null = null;
+
+// 富文本表情由 HTML 渲染，在捕获阶段统一接收不冒泡的图片错误。
+document.addEventListener('error', createEmojiImageFallback(url => CoolapkTauriAPI.getImageDataUrl(url, {
+  cacheDir: settingsStore.settings.cachePath,
+  cacheTtlDays: settingsStore.settings.cacheTtlDays,
+})), true);
 
 // 全局挂载外部链接打开器，供 DOM v-html 中的 <a onclick="..."> 安全调用
 (window as any).__openCoolapkUrl = (url: string) => {
