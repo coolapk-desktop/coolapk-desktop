@@ -56,6 +56,19 @@ describe('MorePage.vue', () => {
     wrapper.unmount();
   });
 
+  it('可从更多服务的快捷入口和搜索结果打开礼包中心', async () => {
+    const wrapper = mount(MorePage);
+    await wrapper.get('.gift-center-link').trigger('click');
+    expect(mockPush).toHaveBeenLastCalledWith('/gifts');
+    await wrapper.get('.hub-search-input').setValue('礼包');
+    const gift = wrapper.findAll('.search-results-section .hub-card-item').find(item => item.text() === '游戏礼包');
+    expect(gift).toBeDefined();
+    await gift!.trigger('click');
+    expect(mockPush).toHaveBeenCalledTimes(2);
+    expect(mockPush).toHaveBeenLastCalledWith('/gifts');
+    wrapper.unmount();
+  });
+
   it.each([
     ['我的数码装备', '我的数码'],
     ['特惠', '好物推荐'],

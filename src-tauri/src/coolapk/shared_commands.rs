@@ -333,8 +333,10 @@ async fn get_product_rating_list(state,
 async fn get_apk_rating_user_list(state,
     apk_id: String,
     page: u32,
+    first_item: Option<String>,
+    last_item: Option<String>,
 ) -> Value {
-    state.client.get_apk_rating_user_list(&apk_id, page).await
+    state.client.get_apk_rating_user_list(&apk_id, page, first_item.as_deref().unwrap_or(""), last_item.as_deref().unwrap_or("")).await
 }
 
 async fn change_rating_status(state,
@@ -996,6 +998,7 @@ async fn search_by_type(state,
     is_strict: u32,
     category: String,
     page_context: String,
+    second_hand_city: Option<String>,
 ) -> Value {
     state
         .client
@@ -1012,6 +1015,7 @@ async fn search_by_type(state,
             is_strict,
             &category,
             &page_context,
+            second_hand_city.as_deref().unwrap_or(""),
         )
         .await
 }
@@ -1561,6 +1565,10 @@ async fn get_fans_user_list(state,
     state.client.get_fans_user_list(&uid, page).await
 }
 
+async fn check_article_to_feed(state, message: String, target_is_apk: bool, account_uid: String) -> Value {
+    state.client.check_article_to_feed(&message, target_is_apk, &account_uid).await
+}
+
 async fn create_feed(state,
     message: String,
     pic: Option<String>,
@@ -1813,13 +1821,27 @@ async fn get_apk_related_apps(state,
         .await
 }
 
+async fn get_my_gift_list(state, account_uid: String, page: u32, first_item: String, last_item: String) -> Value {
+    state.client.get_my_gift_list(&account_uid, page, &first_item, &last_item).await
+}
+
+async fn claim_apk_gift(state, doc_id: String, account_uid: String) -> Value {
+    state.client.claim_apk_gift(&doc_id, &account_uid).await
+}
+
+async fn delete_my_gift(state, doc_id: String, gift: Option<String>, account_uid: String) -> Value {
+    state.client.delete_my_gift(&doc_id, gift.as_deref(), &account_uid).await
+}
+
 async fn get_apk_gift_list(state,
     apk_id: Option<String>,
     page: u32,
+    first_item: Option<String>,
+    last_item: Option<String>,
 ) -> Value {
     state
         .client
-        .get_apk_gift_list(apk_id.as_deref(), page)
+        .get_apk_gift_list(apk_id.as_deref(), page, first_item.as_deref(), last_item.as_deref())
         .await
 }
 

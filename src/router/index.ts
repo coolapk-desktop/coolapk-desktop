@@ -57,6 +57,7 @@ const MyProductsPage = () => import('../pages/MyProductsPage.vue');
 const ProductComparePage = () => import('../pages/ProductComparePage.vue');
 const MorePage = () => import('../pages/MorePage.vue');
 const MyProfilePage = () => import('../pages/MyProfilePage.vue');
+const MyGiftsPage = () => import('../pages/MyGiftsPage.vue');
 const UserPluginsPage = () => import('../pages/UserPluginsPage.vue');
 const SettingsLayout = () => import('../pages/settings/SettingsLayout.vue');
 const ProfileSettingsPage = () => import('../pages/settings/ProfileSettingsPage.vue');
@@ -95,6 +96,8 @@ const routes = [
   { path: '/my-likes', name: 'MyLikes', component: MyLikesPage },
   { path: '/more', name: 'More', component: MorePage },
   { path: '/me', name: 'MyProfile', component: MyProfilePage },
+  { path: '/my-gifts', name: 'MyGifts', component: MyGiftsPage, meta: { title: '我的礼包' } },
+  { path: '/gifts', name: 'GiftCenter', component: MyGiftsPage, props: { publicCatalog: true }, meta: { title: '游戏礼包中心' } },
   { path: '/my-plugins', name: 'UserPlugins', component: UserPluginsPage },
   { path: '/my-plugins/store', name: 'UserPluginStore', component: UserPluginsPage },
   { path: '/my', name: 'My', component: MoreWorkspacePage },

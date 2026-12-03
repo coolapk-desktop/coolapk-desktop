@@ -8,7 +8,7 @@
   >
     <p class="confirm-message">{{ message }}</p>
     <template #footer>
-      <AppButton variant="ghost" :disabled="loading" @click="handleCancel">取消</AppButton>
+      <AppButton variant="ghost" :disabled="loading" @click="handleCancel">{{ cancelText }}</AppButton>
       <AppButton
         class="confirm-dialog-confirm"
         :variant="danger ? 'danger' : 'primary'"
@@ -31,12 +31,14 @@ const props = withDefaults(
     title?: string;
     message: string;
     confirmText?: string;
+    cancelText?: string;
     loading?: boolean;
     danger?: boolean;
   }>(),
   {
     title: '请确认',
     confirmText: '确定',
+    cancelText: '取消',
     loading: false,
     danger: false
   }

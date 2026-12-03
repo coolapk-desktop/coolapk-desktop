@@ -112,6 +112,7 @@ const menu = computed<MenuItem[]>(() => [
   { label: '夜间模式', asset: nightIcon, color: '#a56bff', action: 'theme', public: true },
   { label: '我的图文', asset: textIcon, color: '#ff4039', path: '/my?section=my_feeds' },
   { label: '我的回复', asset: replyIcon, color: '#ff4039', path: '/my?section=my_comments' },
+  { label: '我的礼包', icon: 'fas fa-gift', color: '#e58324', path: '/my-gifts' },
   { label: '我的挂件', asset: avatarPluginIcon, color: '#2196f3', path: '/my-plugins' },
   { label: '更多', asset: moreIcon, color: '#00b8cf', path: '/more', public: true },
 ]);

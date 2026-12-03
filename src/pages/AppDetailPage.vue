@@ -48,11 +48,11 @@
 
           <!-- 核心指标卡片组（评分 + 5 颗星、下载量、分类） -->
           <div class="metrics-cards-row">
-            <!-- 评分卡片（含 5 颗星 ⭐⭐⭐⭐⭐） -->
-            <div class="metric-card rating-card">
-              <div class="metric-card-top">
+            <!-- 应用有正式 ID 时，评分卡进入评分用户明细。 -->
+            <component :is="followersApkId ? 'button' : 'div'" class="metric-card rating-card" v-bind="followersApkId ? { type: 'button', 'aria-label': '查看应用评分明细' } : {}" @click="followersApkId && (ratingUsersOpen = true)">
+              <span class="metric-card-top">
                 <span class="rating-score-num">{{ ratingScore }}</span>
-                <div class="stars-track" :title="`评分 ${ratingScore} 分（5星折算 ${starScore} 星）`">
+                <span v-if="ratingScore !== '—'" class="stars-track" aria-hidden="true">
                   <span
                     v-for="(star, index) in starList"
                     :key="index"
@@ -62,10 +62,10 @@
                     <i v-else-if="star === 'half'" class="fas fa-star-half-stroke"></i>
                     <i v-else class="far fa-star"></i>
                   </span>
-                </div>
-              </div>
-              <span class="metric-card-sub">{{ ratingCount }} 人评分</span>
-            </div>
+                </span>
+              </span>
+              <span class="metric-card-sub rating-card-meta"><span>{{ ratingCount === null ? '评分' : ratingCount + ' 人评分' }}</span><i v-if="followersApkId" class="fas fa-chevron-right" aria-hidden="true"></i></span>
+            </component>
 
             <!-- 下载量卡片 -->
             <div class="metric-card download-card">
@@ -151,6 +151,7 @@
           <p class="qr-hint">使用手机扫码即可下载安装该应用</p>
         </div>
       </AppDialog>
+      <AppRatingUsersDialog v-if="ratingUsersOpen && followersApkId" :key="followAccount ?? ''" :apk-id="followersApkId" :score="ratingScore" :count="ratingCount" :my-rating="myRating" @close="ratingUsersOpen = false" @rated="applyAppRating" />
       <NodeFollowersDialog v-if="followersOpen && followersApkId" kind="apk" :target="followersApkId" @close="followersOpen = false" />
 
       <AddAppToAlbumDialog v-if="albumPickerOpen" :package-name="packageName" :title="appTitle" :logo="logoUrl" @close="albumPickerOpen = false" @saved="refreshRelatedAlbumsAfterSave" />
@@ -332,6 +333,10 @@
 
       <!-- Tab: 礼包 -->
       <template v-if="activeDetailTab === 'gifts'">
+        <nav class="gift-entries" aria-label="礼包入口">
+          <RouterLink class="my-gifts-entry" to="/gifts"><i class="fas fa-gift" aria-hidden="true"></i> 礼包中心</RouterLink>
+          <RouterLink class="my-gifts-entry" to="/my-gifts">我的礼包</RouterLink>
+        </nav>
         <div v-if="giftsLoading && giftsList.length === 0" class="loading-wrapper">
           <LoadingState text="正在加载礼包..." />
         </div>
@@ -351,12 +356,7 @@
               <span class="gift-title">{{ giftTitle(gift) }}</span>
               <span v-if="giftDesc(gift)" class="gift-desc">{{ giftDesc(gift) }}</span>
             </div>
-            <button
-              :class="['gift-btn', { 'is-disabled': !giftLink(gift) }]"
-              @click="handleGiftClaim(gift)"
-            >
-              {{ giftLink(gift) ? '领取' : '已领取' }}
-            </button>
+            <GiftClaimButton :gift="gift" :title="giftTitle(gift)" @claimed="gift.isGet = 1" />
           </div>
 
           <div class="pagination-footer">
@@ -557,6 +557,8 @@ import AppImage from '../components/common/AppImage.vue';
 import AppDialog from '../components/common/AppDialog.vue';
 import NodeFollowersDialog from '../components/user/NodeFollowersDialog.vue';
 import AddAppToAlbumDialog from '../components/app/AddAppToAlbumDialog.vue';
+import AppRatingUsersDialog from '../components/app/AppRatingUsersDialog.vue';
+import GiftClaimButton from '../components/app/GiftClaimButton.vue';
 import PrivateShareDialog from '../components/feed/PrivateShareDialog.vue';
 import { parsePrivateFeedCard } from '../utils/privateFeedCard';
 import FeedCard from '../components/feed/FeedCard.vue';
@@ -584,6 +586,7 @@ const packageName = ref((route.params.packageName as string) || '');
 const loading = ref(false);
 const appInfo = ref<any>(null);
 const followersOpen = ref(false);
+const ratingUsersOpen = ref(false);
 const albumPickerOpen = ref(false);
 const privateShareOpen = ref(false);
 
@@ -601,7 +604,7 @@ function refreshRelatedAlbumsAfterSave() {
   if (activeDetailTab.value === 'relatedAlbums') void loadRelatedAlbums(true);
 }
 const followersApkId = computed(() => String(appInfo.value?.apkId || appInfo.value?.apkid || appInfo.value?.aid || appInfo.value?.id || '').match(/^[1-9]\d*$/)?.[0] || '');
-watch(packageName, () => { followersOpen.value = false; albumPickerOpen.value = false; privateShareOpen.value = false; });
+watch(packageName, () => { followersOpen.value = false; ratingUsersOpen.value = false; albumPickerOpen.value = false; privateShareOpen.value = false; });
 const isFollowed = ref(false);
 const followLoading = ref(false);
 const followAccount = computed(() => authStore.isLoggedIn ? String(authStore.user?.uid ?? '') : null);
@@ -682,6 +685,7 @@ const discoverersError = ref('');
 const giftsList = ref<any[]>([]);
 const giftsPage = ref(1);
 const giftsLoading = ref(false);
+let giftsRequest = 0;
 const giftsNoMore = ref(false);
 const giftsError = ref('');
 
@@ -720,8 +724,26 @@ const updateTime = computed(() => {
   return raw || '近期更新';
 });
 
-const ratingScore = computed(() => appInfo.value?.score || appInfo.value?.rating || '8.5');
-const ratingCount = computed(() => appInfo.value?.votenum || appInfo.value?.score_count || appInfo.value?.rating_count || 1280);
+const ratingScore = computed(() => {
+  const score = String(appInfo.value?.score ?? appInfo.value?.rating ?? '').trim();
+  return score && Number.isFinite(Number(score)) ? score : '—';
+});
+const ratingCount = computed(() => {
+  const count = appInfo.value?.votenum ?? appInfo.value?.score_count ?? appInfo.value?.rating_count;
+  return count !== undefined && count !== null && count !== '' && Number.isFinite(Number(count)) ? Number(count) : null;
+});
+const myRating = computed(() => {
+  const value = Number(appInfo.value?.userAction?.rating);
+  return Number.isInteger(value) && value >= 1 && value <= 5 ? value : 0;
+});
+
+function applyAppRating(value: number, data?: { score?: string; votenum?: string }) {
+  if (!appInfo.value) return;
+  const info = appInfo.value;
+  info.userAction = { ...info.userAction, rating: value };
+  if (data?.score != null) info.score = data.score;
+  if (data?.votenum != null) info.votenum = data.votenum;
+}
 const downloadCount = computed(() => appInfo.value?.downCount || appInfo.value?.downCountFormatted || appInfo.value?.down_count || '10万+');
 
 // 归一化为 5 星制评分 (0.0 ~ 5.0)
@@ -979,11 +1001,13 @@ async function loadGifts(reset: boolean = false) {
   }
 
   giftsLoading.value = true;
+  const request = ++giftsRequest;
 
   try {
     const res = await CoolapkTauriAPI.getApkGiftList(packageName.value, giftsPage.value);
-    const data = res?.data || [];
-    const items = Array.isArray(data) ? data : [];
+    if (request !== giftsRequest) return;
+    if (res?.code !== 200 || !Array.isArray(res.data)) throw new Error(res?.message || '加载礼包失败');
+    const items = res.data;
 
     if (items.length === 0) {
       giftsNoMore.value = true;
@@ -996,9 +1020,9 @@ async function loadGifts(reset: boolean = false) {
       giftsPage.value++;
     }
   } catch (err: any) {
-    giftsError.value = err?.message || '加载礼包失败';
+    if (request === giftsRequest) giftsError.value = err?.message || '加载礼包失败';
   } finally {
-    giftsLoading.value = false;
+    if (request === giftsRequest) giftsLoading.value = false;
   }
 }
 
@@ -1279,6 +1303,10 @@ async function toggleFollow() {
 
 watch(followAccount, () => {
   isFollowed.value = false;
+  giftsRequest++;
+  giftsLoading.value = false;
+  giftsList.value = [];
+  if (activeDetailTab.value === 'gifts') void loadGifts(true);
   void fetchAppDetail();
 });
 
@@ -1393,16 +1421,6 @@ function giftDesc(gift: any): string {
   return gift?.description || gift?.desc || gift?.content || '';
 }
 
-function giftLink(gift: any): string {
-  return gift?.url || gift?.link || gift?.jumpUrl || gift?.apkUrl || '';
-}
-
-function handleGiftClaim(gift: any) {
-  const link = giftLink(gift);
-  if (!link) return;
-  CoolapkTauriAPI.openUrl(link, 'system');
-}
-
 // === 权限（来自应用详情接口返回的 permissions 字段，官方客户端由系统 PackageManager 本地解析，桌面端直接展示原始列表） ===
 const permissionEntries = computed<any[]>(() => {
   const raw = appInfo.value?.permissions || appInfo.value?.permissionList || [];
@@ -1482,6 +1500,8 @@ async function refreshMobilePage() { await fetchAppDetail(); if (activeDetailTab
 </script>
 
 <style scoped>
+.my-gifts-entry { display: inline-flex; align-items: center; min-height: 40px; gap: 8px; margin-bottom: 8px; color: var(--brand-primary); }
+.gift-entries { display: flex; flex-wrap: wrap; gap: 16px; }
 .app-feed-sort {
   display: flex;
   align-items: center;
@@ -1707,6 +1727,10 @@ async function refreshMobilePage() { await fetchAppDetail(); if (activeDetailTab
   border: 1px solid var(--border-light);
   min-width: 100px;
 }
+
+button.rating-card { font: inherit; align-items: stretch; text-align: start; cursor: pointer; }
+button.rating-card:hover { border-color: var(--brand-primary); }
+.rating-card-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 
 .metric-card-top {
   display: flex;
@@ -2269,30 +2293,6 @@ async function refreshMobilePage() { await fetchAppDetail(); if (activeDetailTab
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
-}
-
-.gift-btn {
-  flex-shrink: 0;
-  border: none;
-  padding: 6px 14px;
-  height: 32px;
-  border-radius: var(--radius-pill);
-  background-color: var(--brand-primary);
-  color: var(--text-inverse);
-  font-size: var(--font-size-sub);
-  font-weight: var(--font-weight-semibold);
-  cursor: pointer;
-  transition: all var(--duration-fast) var(--ease-default);
-}
-
-.gift-btn:hover:not(.is-disabled) {
-  background-color: var(--brand-hover);
-}
-
-.gift-btn.is-disabled {
-  background-color: var(--surface-hover);
-  color: var(--text-tertiary);
-  cursor: not-allowed;
 }
 
 .related-apps-wrap {

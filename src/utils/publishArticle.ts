@@ -79,6 +79,7 @@ function articleBlocksForSubmission(blocks: PublishArticleBlock[]): PublishArtic
 export function buildPublishArticleModels(
   state: PublishArticleState,
   uploadedUrls: PublishArticleUploadedUrls = {},
+  allowPendingImages = false,
 ): PublishArticleModel[] {
   // FeedUploader + C10318 exclude Top/Bottom/RelativeInfo from message. The
   // title and cover are sent separately as message_title/message_cover.
@@ -97,7 +98,7 @@ export function buildPublishArticleModels(
     const imageUrl = uploadedImageUrl(uploadedUrls.images, block.id) ?? block.image.url;
     models.push({
       type: 'image',
-      url: requiredImageUrl(imageUrl, '正文图片'),
+      url: allowPendingImages ? imageUrl || '' : requiredImageUrl(imageUrl, '正文图片'),
       description: block.description || '',
     });
   }
@@ -111,6 +112,14 @@ export function buildPublishArticleMessage(
   uploadedUrls: PublishArticleUploadedUrls = {},
 ): string {
   return JSON.stringify(buildPublishArticleModels(state, uploadedUrls));
+}
+
+export function buildArticlePreflightMessage(state: PublishArticleState): string {
+  // 预检保留题图与待上传的图片模型，只发送已有的远程地址。
+  return JSON.stringify([
+    { type: 'top', description: state.title, url: state.cover?.url || '' },
+    ...buildPublishArticleModels(state, {}, true),
+  ]);
 }
 
 /** Parse an official ArticleModel message into the editable text/image blocks. */

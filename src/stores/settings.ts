@@ -9,6 +9,7 @@ import { resolveDeviceIdentity } from '../utils/devicePresets';
 import { resolveDesktopCommentsOnRight } from '../utils/desktopCommentsPreference';
 import { normalizeSearchTabOrder } from '../utils/searchTabOrder';
 import { normalizeLightBackground, buildLightBackground } from '../utils/lightBackground';
+import { buildCustomThemeColors } from '../utils/themeColors';
 import { isLinuxDesktopRuntime, observeLinuxSystemTheme, type SystemTheme } from '../utils/linuxSystemTheme';
 import { isTouchMobilePlatform } from '../utils/platform';
 import { normalizeLikeNotificationMuteUntil } from '../utils/likeNotificationMute';
@@ -168,6 +169,8 @@ const defaultSettings: AppSettings = {
   reduceMotion: false,
   pageTransitionStyle: 'fluid',
   accentColor: 'green',
+  customThemePrimary: '#10b768',
+  customThemeAccent: '#10b768',
   lightBackgroundColor: '',
   collapseLines: 12,
   autoPlayGif: true,
@@ -299,7 +302,9 @@ export function normalizeSettings(value: unknown): AppSettings {
   if (isOneOf(source.density, ['comfortable', 'standard', 'compact'])) result.density = source.density;
   if (isOneOf(source.feedLayout, ['single', 'double'])) result.feedLayout = source.feedLayout;
   result.fontFamily = normalizeFontFamily(source.fontFamily, result.fontFamily);
-  if (isOneOf(source.accentColor, ['green', 'blue', 'violet', 'orange'])) result.accentColor = source.accentColor;
+  if (isOneOf(source.accentColor, ['green', 'blue', 'violet', 'orange', 'custom'])) result.accentColor = source.accentColor;
+  result.customThemePrimary = normalizeLightBackground(source.customThemePrimary) || result.customThemePrimary;
+  result.customThemeAccent = normalizeLightBackground(source.customThemeAccent) || result.customThemeAccent;
   result.lightBackgroundColor = normalizeLightBackground(source.lightBackgroundColor);
   if (isOneOf(source.defaultHomeTab, ['index_v8', 'digest', 'hot', 'latest', 'cool_picture', 'secondhand', 'pictures', 'dyh'])) result.defaultHomeTab = source.defaultHomeTab;
   result.liveTileEnabled = readBoolean(source.liveTileEnabled, result.liveTileEnabled);
@@ -445,7 +450,7 @@ type AccentPalette = {
   softHover: string;
 };
 
-const ACCENT_PALETTES: Record<AccentColor, { light: AccentPalette; dark: AccentPalette }> = {
+const ACCENT_PALETTES: Record<Exclude<AccentColor, 'custom'>, { light: AccentPalette; dark: AccentPalette }> = {
   green: {
     light: { primary: '#10b768', hover: '#079e58', active: '#05844b', soft: '#eaf8f0', softHover: '#ddf4e7' },
     dark: { primary: '#22c875', hover: '#32d984', active: '#16af65', soft: '#173a29', softHover: '#1d4933' },
@@ -647,7 +652,7 @@ export const useSettingsStore = defineStore('settings', () => {
       window.removeEventListener('pageshow', resumeNightSchedule);
     });
   }
-  watch(() => settings.value.accentColor, applyAccent, { immediate: true });
+  watch([() => settings.value.accentColor, () => settings.value.customThemePrimary, () => settings.value.customThemeAccent], ([color]) => applyAccent(color), { immediate: true });
   // 使用根节点标记统一控制独立页面和缓存页面，开关变化立即生效。
   watch(() => settings.value.headerGlass, enabled => document.documentElement.setAttribute('data-header-glass', enabled ? 'on' : 'off'), { immediate: true });
   watch(() => settings.value.lightBackgroundColor, color => {
@@ -828,9 +833,14 @@ export const useSettingsStore = defineStore('settings', () => {
   }
 
   function applyAccent(color: AccentColor) {
-    const palette = ACCENT_PALETTES[color] || ACCENT_PALETTES.green;
     const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
-    const p = isDark ? palette.dark : palette.light;
+    const palette = ACCENT_PALETTES[color === 'custom' ? 'green' : color] || ACCENT_PALETTES.green;
+    const custom = color === 'custom' ? buildCustomThemeColors(
+      normalizeLightBackground(settings.value.customThemePrimary) || defaultSettings.customThemePrimary,
+      normalizeLightBackground(settings.value.customThemeAccent) || defaultSettings.customThemeAccent,
+      isDark,
+    ) : null;
+    const p = custom?.palette || (isDark ? palette.dark : palette.light);
     const root = document.documentElement;
     const vars: Record<string, string> = {
       '--brand-primary': p.primary,
@@ -849,6 +859,10 @@ export const useSettingsStore = defineStore('settings', () => {
     };
     for (const key of Object.keys(vars)) {
       root.style.setProperty(key, vars[key]);
+    }
+    for (const key of ['fill', 'hover', 'active', 'text'] as const) {
+      if (custom) root.style.setProperty(`--brand-action-${key}`, custom.action[key]);
+      else root.style.removeProperty(`--brand-action-${key}`);
     }
   }
 

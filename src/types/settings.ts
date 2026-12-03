@@ -9,7 +9,7 @@ export type TopicDiscussionSortPreference = 'default' | 'latest' | 'hot';
 /** 空字符串表示使用应用原有的系统回退字体栈，否则保存 Windows 返回的字体族名称。 */
 export type FontFamily = string;
 export type ImageQuality = 'standard' | 'hd' | 'raw';
-export type AccentColor = 'green' | 'blue' | 'violet' | 'orange';
+export type AccentColor = 'green' | 'blue' | 'violet' | 'orange' | 'custom';
 export type HomeTabKey = string;
 export type ExternalLinkMode = 'internal' | 'system';
 export type TimeDisplayMode = 'relative' | 'absolute';
@@ -161,6 +161,8 @@ export interface AppSettings {
   /** 页面切换与卡片展开收起动效风格：fluid 为流畅共享容器，native 为官方原生详情过渡。 */
   pageTransitionStyle: PageTransitionStyle;
   accentColor: AccentColor;
+  customThemePrimary: string;
+  customThemeAccent: string;
   /** 浅色界面的自定义底色；空字符串沿用默认主题。 */
   lightBackgroundColor: string;
   collapseLines: number;

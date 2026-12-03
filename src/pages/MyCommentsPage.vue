@@ -104,21 +104,7 @@
       <div v-else :key="activeList" class="entity-list">
         <p v-if="!visibleItems.length" class="no-more">已加载的评论中暂无符合条件的内容</p>
         <template v-if="apkComments">
-          <article v-for="(item, index) in visibleItems" :key="dedupeKey(item) || index" class="apk-comment-row">
-            <header class="apk-comment-header">
-              <RouterLink v-if="item.appRoute" class="apk-comment-app-link" :to="{ path: item.appRoute, query: { tab: 'comments' } }">
-                <i class="fas fa-cube" aria-hidden="true"></i>
-                <span>{{ item.appTitle }}</span>
-                <i class="fas fa-chevron-right apk-comment-chevron" aria-hidden="true"></i>
-              </RouterLink>
-              <span v-else class="apk-comment-app-name">
-                <i class="fas fa-cube" aria-hidden="true"></i>
-                <span>{{ item.appTitle }}</span>
-              </span>
-              <time v-if="item.time" class="apk-comment-time">{{ item.time }}</time>
-            </header>
-            <p class="apk-comment-body" v-html="highlightApkComment(item.message)"></p>
-          </article>
+          <AppCommentHistoryRow v-for="(item, index) in visibleItems" :key="dedupeKey(item) || index" :item="item" :highlight-keyword="filterKeyword" />
         </template>
         <template v-else>
           <UserEntityCard v-for="(item, index) in visibleItems" :key="dedupeKey(item) || index" :entity="item" tab="reply" :highlight-keyword="filterKeyword" @deleted="removeItem" />
@@ -147,10 +133,9 @@ import { CoolapkTauriAPI } from '../api/coolapk';
 import { useAuthStore } from '../stores/auth';
 import { normalizeCoolapkFeedLink } from '../utils/coolapkRoute';
 import { getErrorMessage } from '../utils/errors';
-import { getAppEntityRoute } from '../utils/searchEntities';
+import AppCommentHistoryRow from '../components/app/AppCommentHistoryRow.vue';
+import { normalizeApkCommentHistory } from '../utils/apkCommentHistory';
 import { htmlToPlainText } from '../utils/htmlText';
-import { highlightRenderedHtml } from '../utils/sanitizeHtml';
-import { formatFeedInteractionDate } from '../utils/feedInteractions';
 
 const authStore = useAuthStore();
 const props = withDefaults(defineProps<{ embedded?: boolean; filterOpen?: boolean }>(), {
@@ -213,11 +198,6 @@ const visibleItems = computed(() => {
 
 function resetFilters() { filterKeyword.value = ''; fromDate.value = ''; untilDate.value = ''; }
 
-function highlightApkComment(text: string) {
-  const node = document.createElement('span');
-  node.textContent = text;
-  return highlightRenderedHtml(node.innerHTML, [filterKeyword.value]);
-}
 const loading = computed(() => currentList.value.loading);
 const loadingMore = computed(() => currentList.value.loadingMore);
 const noMore = computed(() => currentList.value.noMore);
@@ -284,23 +264,8 @@ function requestComments(kind: CommentListKind, uid: string, page: number, first
 
 function normalizeRow(kind: CommentListKind, item: any) {
   if (kind === 'received') return normalizeReceivedReply(item);
-  if (kind === 'apk') return normalizeApkComment(item);
+  if (kind === 'apk') return normalizeApkCommentHistory(item);
   return normalizeComment(item);
-}
-
-function normalizeApkComment(item: any) {
-  const id = String(item?.id ?? item?.entityId ?? '');
-  if (!/^[1-9]\d*$/.test(id) || String(item?.entityType ?? '').startsWith('card')) return null;
-  const app = item.apk ?? item.app ?? item.targetRow ?? {};
-  const appRoute = getAppEntityRoute(app) ?? getAppEntityRoute(item);
-  return {
-    id,
-    appRoute,
-    appTitle: String(app.title || app.appName || item.appName || item.apkTitle || '应用详情'),
-    message: htmlToPlainText(String(item.message ?? item.content ?? ''), true),
-    dateline: item.dateline ?? item.created_at,
-    time: formatFeedInteractionDate(item.dateline ?? item.created_at),
-  };
 }
 
 function normalizeComment(item: any) {
@@ -584,64 +549,6 @@ async function refreshMobilePage() { await load(true); }
 .active-filter-btn.is-reset:hover {
   background: var(--surface-hover);
   color: var(--text-primary);
-}
-.apk-comment-row {
-  padding: 14px 16px;
-  border: 1px solid var(--border-light, var(--border));
-  border-radius: var(--radius-card);
-  background: var(--surface);
-  overflow-wrap: anywhere;
-  transition: border-color var(--duration-fast) var(--ease-default);
-}
-.apk-comment-row:hover {
-  border-color: var(--border);
-}
-.apk-comment-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 6px 10px;
-}
-.apk-comment-app-link,
-.apk-comment-app-name {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 13.5px;
-  font-weight: 600;
-  text-decoration: none;
-}
-.apk-comment-app-link {
-  color: var(--brand-primary);
-}
-.apk-comment-app-link:hover {
-  text-decoration: underline;
-}
-.apk-comment-app-name {
-  color: var(--text-primary);
-}
-.apk-comment-chevron {
-  font-size: 10px;
-  opacity: 0.72;
-}
-.apk-comment-time {
-  color: var(--text-tertiary);
-  font-size: 12px;
-  font-weight: 400;
-}
-.apk-comment-body {
-  margin: 8px 0 0;
-  color: var(--text-primary);
-  font-size: 14px;
-  line-height: 1.55;
-  white-space: pre-wrap;
-}
-.apk-comment-body :deep(mark) {
-  background: var(--brand-soft, rgba(15, 157, 88, 0.18));
-  color: inherit;
-  border-radius: 3px;
-  padding: 0 2px;
 }
 .page-container { width: 100%; height: 100%; overflow-y: auto; padding: var(--space-5); box-sizing: border-box; }
 .page-container.is-embedded { height: auto; overflow: visible; padding: 0; }

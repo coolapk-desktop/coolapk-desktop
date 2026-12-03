@@ -394,16 +394,16 @@ export class CoolapkTauriAPI {
     return await invokeNative('get_product_rating_list', { productId, star, isOwner, page });
   }
 
-  static async getApkRatingUserList(apkId: string, page: number = 1) {
-    return await invokeNative('get_apk_rating_user_list', { apkId, page });
+  static async getApkRatingUserList(apkId: string, page: number = 1, firstItem = '', lastItem = '') {
+    return await invokeNative('get_apk_rating_user_list', { apkId, page, firstItem, lastItem });
   }
 
-  // 旧应用星级接口，仅保留调用兼容；产品点评使用 createProductRating。
+  // 应用星级评分，传 0 撤回。
   static async changeRatingStatus(productId: string, value: number, uid: string, buyStatus?: number, isOwner?: number) {
     const args: any = { productId, value, uid };
     if (buyStatus !== undefined) args.buyStatus = buyStatus;
     if (isOwner !== undefined) args.isOwner = isOwner;
-    return await invokeNative('change_rating_status', args);
+    return await invokeNative('change_rating_status', args, { retry: false });
   }
 
   // 1.5 看看号（官方号）详情与动态
@@ -577,6 +577,7 @@ export class CoolapkTauriAPI {
     isStrict?: number;
     category?: string;
     pageContext?: string;
+    secondHandCity?: string;
   }) {
     return await invokeNative('search_by_type', {
       searchType: options.searchType,
@@ -591,6 +592,7 @@ export class CoolapkTauriAPI {
       isStrict: options.isStrict ?? 0,
       category: options.category || '',
       pageContext: options.pageContext || '',
+      ...(options.secondHandCity ? { secondHandCity: options.secondHandCity } : {}),
     }, { retry: true, kind: 'feed' });
   }
 
@@ -1626,6 +1628,10 @@ export class CoolapkTauriAPI {
   }
 
   // 10. 离线/在线发布动态
+  static async checkArticleToFeed(message: string, targetIsApk: boolean, accountUid: string) {
+    return await invokeNative('check_article_to_feed', { message, targetIsApk, accountUid }, { retry: false });
+  }
+
   static async createFeed(message: string, pic?: string, postToken?: string, options?: PublishOptions) {
     const args: any = { message, options };
     if (pic) args.pic = pic;
@@ -2106,8 +2112,20 @@ export class CoolapkTauriAPI {
     return await invokeNative('get_apk_recommend_list', { apkType, title, page })
   }
 
-  static async getApkGiftList(apkId: string | null = null, page: number = 1) {
-    return await invokeNative('get_apk_gift_list', { apkId, page })
+  static async getMyGiftList(accountUid: string, page = 1, firstItem = '', lastItem = '') {
+    return await invokeNative('get_my_gift_list', { accountUid, page, firstItem, lastItem });
+  }
+
+  static async getApkGiftList(apkId: string | null = null, page = 1, firstItem = '', lastItem = '') {
+    return await invokeNative('get_apk_gift_list', { apkId, page, firstItem, lastItem });
+  }
+
+  static async claimApkGift(docId: string, accountUid: string) {
+    return await invokeNative('claim_apk_gift', { docId, accountUid }, { retry: false });
+  }
+
+  static async deleteMyGift(docId: string, gift: string | undefined, accountUid: string) {
+    return await invokeNative('delete_my_gift', { docId, gift, accountUid }, { retry: false });
   }
 
   static async getApkRelatedApps(packageName: string, page: number = 1) {

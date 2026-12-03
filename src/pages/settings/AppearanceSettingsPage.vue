@@ -87,16 +87,22 @@
       <h4 class="group-title">主题强调色</h4>
       <p class="group-sub">全局品牌主色调，侧边栏、按钮与链接等统一换色</p>
       <div class="accent-options">
-        <div
+        <button
           v-for="c in accentColors"
           :key="c.key"
+          type="button"
           :class="['accent-swatch', { 'is-active': settingsStore.settings.accentColor === c.key }]"
+          :aria-pressed="settingsStore.settings.accentColor === c.key"
           :style="{ '--swatch-color': c.color }"
           @click="settingsStore.setAccent(c.key)"
         >
           <span class="swatch-dot"></span>
           <span>{{ c.label }}</span>
-        </div>
+        </button>
+      </div>
+      <div v-if="settingsStore.settings.accentColor === 'custom'" class="custom-theme-colors">
+        <label class="light-background-custom">主色<input v-model="settingsStore.settings.customThemePrimary" type="color" aria-label="自定义主题主色" /></label>
+        <label class="light-background-custom">强调色<input v-model="settingsStore.settings.customThemeAccent" type="color" aria-label="自定义主题强调色" /></label>
       </div>
     </div>
 
@@ -409,12 +415,13 @@ const isAndroidTauri = isTauri() && typeof navigator !== 'undefined' && /android
 const showDesktopLayoutSwitch = !isTouchMobilePlatform();
 const selectedFontLabel = computed(() => settingsStore.settings.fontFamily || '系统默认');
 
-const accentColors: { key: AccentColor; label: string; color: string }[] = [
+const accentColors = computed<{ key: AccentColor; label: string; color: string }[]>(() => [
   { key: 'green', label: '酷安绿', color: '#10b768' },
   { key: 'blue', label: '活力蓝', color: '#2f7bff' },
   { key: 'violet', label: '优雅紫', color: '#7c5cff' },
   { key: 'orange', label: '暖橙', color: '#f58220' },
-];
+  { key: 'custom', label: '自定义', color: settingsStore.settings.customThemeAccent },
+]);
 
 const densityOptions: { key: FeedDensity; label: string; icon: string }[] = [
   { key: 'comfortable', label: '舒适', icon: '▨' },
@@ -886,6 +893,8 @@ function toggleNav(key: string) {
   margin-top: var(--space-2);
 }
 
+.custom-theme-colors { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+
 .accent-swatch {
   display: flex;
   align-items: center;
@@ -895,6 +904,7 @@ function toggleNav(key: string) {
   border: 1px solid var(--border);
   border-radius: var(--radius-pill);
   cursor: pointer;
+  font: inherit;
   font-size: var(--font-size-sub);
   color: var(--text-secondary);
   transition: all var(--duration-fast) var(--ease-default);

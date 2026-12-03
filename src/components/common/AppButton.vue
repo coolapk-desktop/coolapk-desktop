@@ -68,16 +68,16 @@ withDefaults(
 }
 
 .variant-primary {
-  background-color: var(--brand-primary);
-  color: var(--text-inverse);
+  background-color: var(--brand-action-fill, var(--brand-primary));
+  color: var(--brand-action-text, var(--text-inverse));
 }
 
 .variant-primary:hover:not(:disabled) {
-  background-color: var(--brand-hover);
+  background-color: var(--brand-action-hover, var(--brand-hover));
 }
 
 .variant-primary:active:not(:disabled) {
-  background-color: var(--brand-active);
+  background-color: var(--brand-action-active, var(--brand-active));
 }
 
 .variant-secondary {

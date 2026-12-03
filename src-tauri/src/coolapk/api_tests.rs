@@ -73,7 +73,7 @@ async fn probe_exact_feed_search_sort_parameter() {
         if page_type == "search" && include_empty_sort { official_ids = ids; }
     }
     // 验证实际客户端调用也保留空 sort，而不只是探测请求携带该字段。
-    let actual = client.search_by_type("feed", "伪回锁", 1, "", "", "search", "", "all", "", 1, "", "").await.expect("客户端精确搜索应成功");
+    let actual = client.search_by_type("feed", "伪回锁", 1, "", "", "search", "", "all", "", 1, "", "", "").await.expect("客户端精确搜索应成功");
     let actual_ids: Vec<_> = actual["data"].as_array().unwrap().iter().filter_map(|item| item["id"].as_str().map(str::to_string)).collect();
     assert_eq!(actual_ids, official_ids, "客户端精确搜索应与官方空 sort 参数的响应一致");
 }

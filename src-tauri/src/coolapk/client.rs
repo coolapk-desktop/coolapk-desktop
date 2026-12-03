@@ -3927,6 +3927,7 @@ impl CoolapkClient {
         is_strict: u32,
         category: &str,
         page_context: &str,
+        second_hand_city: &str,
     ) -> Result<Value, String> {
         let mut params = vec![
             ("type", search_type.to_string()),
@@ -3950,7 +3951,7 @@ impl CoolapkClient {
                 ("searchValue", query.to_string()),
                 ("status", "1".to_string()),
                 ("deal_type", "all".to_string()),
-                ("city_code", String::new()),
+                ("city_code", second_hand_city.to_string()),
                 ("is_link", String::new()),
                 ("ershou_type", page_type.to_string()),
                 ("product_id", page_param.to_string()),
@@ -5796,6 +5797,8 @@ impl CoolapkClient {
                 self.api_get("/v6/user/feedList", &query).await?
             }
             "reply" => self.api_get("/v6/user/replyList", &query).await?,
+            // 应用短评有独立的公开列表，保留账号可见范围和接口错误。
+            "apk_comment" => return wrap_api_data(self.api_get("/v6/user/apkCommentList", &query).await?),
             "collection" => self.api_get("/v6/collection/list", &query).await?,
             "goods_store" => self.api_get("/v6/goods/goodsStoreItemList", &query).await?,
             "goods_rank" => self.api_get("/v6/goodsList/list", &query).await?,
@@ -8708,6 +8711,15 @@ impl CoolapkClient {
         .await
     }
 
+    /// 检查图文是否会被服务端转为普通动态。
+    pub async fn check_article_to_feed(&self, message: &str, target_is_apk: bool, account_uid: &str) -> Result<Value, String> {
+        if message.trim().is_empty() { return Err("图文正文不能为空".into()); }
+        let feed_type = if target_is_apk { "comment" } else { "feed" };
+        let form = [("is_html_article", "1".to_string()), ("type", feed_type.to_string()), ("message", message.to_string())];
+        wrap_api_data(self.request_api_from_with_validation("https://api.coolapk.com", Method::POST,
+            "/v6/feed/checkArticleToFeed", &[], Some(&form), None, Some(account_uid)).await?)
+    }
+
     /// 普通动态扩展选项使用同一个官方表单接口，应用板块按 APK 提交 comment 类型。
     pub async fn create_feed_with_options(&self, message: &str, pic: Option<&str>, post_token: Option<&str>, options: Option<&PublishOptions>) -> Result<Value, String> {
         let mut form = build_create_feed_form(message, pic, post_token);
@@ -9595,31 +9607,34 @@ impl CoolapkClient {
     }
 
     /// 应用评分用户列表
-    /// 数据来源: GET /v6/apk/ratingUserList?id={id}
-    pub async fn get_apk_rating_user_list(&self, apk_id: &str, page: u32) -> Result<Value, String> {
-        let raw = self
-            .api_get(
-                "/v6/apk/ratingUserList",
-                &[("id", apk_id.to_string()), ("page", page.to_string())],
-            )
-            .await?;
-        Ok(json!({ "code": 200, "data": Self::extract_cleaned_list(&raw) }))
+    /// 评分用户列表使用 RelatedData 记录，保留独立的记录 ID 与用户 UID。
+    pub async fn get_apk_rating_user_list(&self, apk_id: &str, page: u32, first_item: &str, last_item: &str) -> Result<Value, String> {
+        let mut query = vec![("id", apk_id.to_string()), ("page", page.max(1).to_string())];
+        if !first_item.is_empty() { query.push(("firstItem", first_item.to_string())); }
+        if !last_item.is_empty() { query.push(("lastItem", last_item.to_string())); }
+        wrap_api_data(self.api_get("/v6/apk/ratingUserList", &query).await?)
     }
 
-    /// 提交/取消产品评分（需登录；value=0 表示取消评分）。
-    ///
-    /// 产品评分与动态评分使用不同接口。APK 使用 GET /v6/apk/rating，
-    /// 仅传产品 ID 和评分值；动态评分接口会将产品评分误判为无权限操作。
+    /// 应用评分使用 1–5 星，撤回时走独立接口。
     pub async fn change_rating_status(
         &self,
         product_id: &str,
         value: i32,
-        _uid: &str,
+        uid: &str,
         _buy_status: Option<i32>,
         _is_owner: Option<i32>,
     ) -> Result<Value, String> {
-        let query = build_product_rating_query(product_id, value);
-        wrap_api_data(self.api_get("/v6/apk/rating", &query).await?)
+        if !(0..=5).contains(&value) {
+            return Err("应用评分须为 1–5 星".to_string());
+        }
+        let (path, query) = if value == 0 {
+            ("/v6/apk/unrating", vec![("id", product_id.to_string())])
+        } else {
+            ("/v6/apk/rating", build_product_rating_query(product_id, value))
+        };
+        // 切号期间仍绑定点击评分时的账号。
+        wrap_api_data(self.request_api_from_with_validation("https://api.coolapk.com", Method::GET,
+            path, &query, None, None, Some(uid)).await?)
     }
 
     /// 看看号（官方号）详情
@@ -10213,16 +10228,48 @@ impl CoolapkClient {
 
     /// 应用礼品列表
     /// 数据来源: GET /v6/apk/giftList
+    /// 已领取礼包包含兑换码，仅在当前账号与请求账号一致时查询。
+    pub async fn get_my_gift_list(&self, account_uid: &str, page: u32, first_item: &str, last_item: &str) -> Result<Value, String> {
+        if !valid_notification_action_id(account_uid) { return Err("酷安账号尚未登录".into()); }
+        let mut query = vec![("uid", account_uid.to_string()), ("page", page.max(1).to_string())];
+        if !first_item.is_empty() { query.push(("firstItem", first_item.to_string())); }
+        if !last_item.is_empty() { query.push(("lastItem", last_item.to_string())); }
+        wrap_api_data(self.request_api_from_with_validation("https://api.coolapk.com", Method::GET,
+            "/v6/user/giftList", &query, None, None, Some(account_uid)).await?)
+    }
+
     pub async fn get_apk_gift_list(
         &self,
         apk_id: Option<&str>,
         page: u32,
+        first_item: Option<&str>,
+        last_item: Option<&str>,
     ) -> Result<Value, String> {
         let mut params: Vec<(&str, String)> = vec![("page", page.to_string())];
         if let Some(apk_id) = apk_id {
             params.push(("apkId", apk_id.to_string()));
         }
+        if let Some(first_item) = first_item.filter(|value| !value.is_empty()) {
+            params.push(("firstItem", first_item.to_string()));
+        }
+        if let Some(last_item) = last_item.filter(|value| !value.is_empty()) {
+            params.push(("lastItem", last_item.to_string()));
+        }
         wrap_api_data(self.api_get("/v6/apk/giftList", &params).await?)
+    }
+
+    pub async fn claim_apk_gift(&self, doc_id: &str, account_uid: &str) -> Result<Value, String> {
+        if !valid_notification_action_id(doc_id) { return Err("礼包 ID 无效".into()); }
+        wrap_api_data(self.request_api_from_with_validation("https://api.coolapk.com", Method::GET,
+            "/v6/apk/getGift", &[("docId", doc_id.to_string())], None, None, Some(account_uid)).await?)
+    }
+
+    pub async fn delete_my_gift(&self, doc_id: &str, gift: Option<&str>, account_uid: &str) -> Result<Value, String> {
+        if !valid_notification_action_id(doc_id) { return Err("礼包 ID 无效".into()); }
+        let mut query = vec![("docId", doc_id.to_string())];
+        if let Some(gift) = gift { query.push(("gift", gift.to_string())); }
+        wrap_api_data(self.request_api_from_with_validation("https://api.coolapk.com", Method::GET,
+            "/v6/user/delGift", &query, None, None, Some(account_uid)).await?)
     }
 
     /// 下载版本列表
