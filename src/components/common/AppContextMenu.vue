@@ -399,10 +399,10 @@ function createItems(state: ContextState): MenuItem[] {
       }
       items.push(separator('chat-message-sep'));
       items.push(
-        item('search-selection-app', '在酷安内搜索', 'fas fa-search', () => searchInApp(state.selectedText))
+        item('search-selection-app', '酷安内搜索', 'fas fa-search', () => searchInApp(state.selectedText))
       );
       items.push(
-        item('search-selection-system', '在浏览器中搜索', 'fas fa-globe', () => searchInSystem(state.selectedText))
+        item('search-selection-system', '浏览器搜索', 'fas fa-globe', () => searchInSystem(state.selectedText))
       );
     } else {
       items.push(
@@ -426,7 +426,7 @@ function createItems(state: ContextState): MenuItem[] {
         ? [
             item(
               'like-comment',
-              liked ? '取消点赞' : '点赞评论',
+              liked ? '取消点赞' : '点赞',
               liked ? 'fas fa-thumbs-up' : 'far fa-thumbs-up',
               () => {
                 comment.dispatchEvent(new Event('coolapk-like-reply'));
@@ -434,8 +434,8 @@ function createItems(state: ContextState): MenuItem[] {
             ),
           ]
         : []),
-      item('reply-comment', '回复评论', 'fas fa-reply', () => replyComment(state)),
-      item('copy-comment', '复制评论', 'far fa-copy', () => copyText(state.commentText)),
+      item('reply-comment', '评论', 'fas fa-reply', () => replyComment(state)),
+      item('copy-comment', '复制', 'far fa-copy', () => copyText(state.commentText)),
     ];
     if (comment?.dataset.canShareReply === 'true' && /^[1-9]\d*$/.test(state.commentId) && /^[1-9]\d*$/.test(state.feedId)) {
       items.push(item('view-reply-conversation', '查看会话', 'far fa-comments', () => router.push({ name: 'ReplyConversation', params: { feedId: state.feedId, replyId: state.commentId } })));
@@ -496,9 +496,9 @@ function createItems(state: ContextState): MenuItem[] {
 
   if (state.kind === 'selection') {
     return [
-      item('copy-selection', '复制选中文字', 'far fa-copy', () => copyText(state.selectedText), { shortcut: formatShortcut('Ctrl+C') }),
-      item('search-selection-app', '在酷安内搜索', 'fas fa-search', () => searchInApp(state.selectedText)),
-      item('search-selection-system', '在浏览器中搜索', 'fas fa-globe', () => searchInSystem(state.selectedText)),
+      item('copy-selection', '复制', 'far fa-copy', () => copyText(state.selectedText), { shortcut: formatShortcut('Ctrl+C') }),
+      item('search-selection-app', '酷安内搜索', 'fas fa-search', () => searchInApp(state.selectedText)),
+      item('search-selection-system', '浏览器搜索', 'fas fa-globe', () => searchInSystem(state.selectedText)),
       item('copy-selection-markdown', '复制为 Markdown', 'fab fa-markdown', () => copyText(state.selectedText)),
     ];
   }
