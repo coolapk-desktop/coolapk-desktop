@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   router: { push: vi.fn() },
   getUserAlbumList: vi.fn(),
   getAlbumDetail: vi.fn(),
+  getAlbumAppsForOrder: vi.fn(),
   editAlbum: vi.fn(),
   createAlbum: vi.fn(),
   addAlbumApk: vi.fn(),
@@ -21,6 +22,7 @@ vi.mock('../../api/coolapk', () => ({
   CoolapkTauriAPI: {
     getUserAlbumList: mocks.getUserAlbumList,
     getAlbumDetail: mocks.getAlbumDetail,
+    getAlbumAppsForOrder: mocks.getAlbumAppsForOrder,
     editAlbum: mocks.editAlbum,
     createAlbum: mocks.createAlbum,
     addAlbumApk: mocks.addAlbumApk,
@@ -109,5 +111,32 @@ describe('MyAlbumsPage 写操作失败可见性', () => {
 
     expect(mocks.showToast).toHaveBeenCalledWith(expect.stringContaining('添加失败'), 'error');
     expect((wrapper.vm as any).$.setupState.addApkOpen).toBe(true);
+  });
+
+  it('兼容酷安 allApkList 返回 apkname 字段，并补齐专辑详情应用列表与排序', async () => {
+    const wrapper = await mountPage();
+    mocks.getAlbumDetail.mockResolvedValue({ code: 200, data: { id: 'a1', title: '专辑A', apknum: 2 } });
+    mocks.getAlbumAppsForOrder.mockResolvedValue({
+      code: 200,
+      data: [
+        { aid: 4599, apkname: 'com.coolapk.market', title: '酷安' },
+        { aid: 3454, apkname: 'com.tencent.mm', title: '微信' },
+      ],
+    });
+    await wrapper.find('.album-card').trigger('click');
+    await flushPromises();
+
+    const titles = wrapper.findAll('.detail-panel .apk-title').map(el => el.text());
+    const pkgs = wrapper.findAll('.detail-panel .apk-pkg').map(el => el.text());
+    expect(titles).toEqual(['酷安', '微信']);
+    expect(pkgs).toEqual(['com.coolapk.market', 'com.tencent.mm']);
+
+    await wrapper.find('.album-detail-actions > *:first-child').trigger('click');
+    await flushPromises();
+    expect((wrapper.vm as any).$.setupState.orderLoadError).toBe('');
+    expect((wrapper.vm as any).$.setupState.orderItems.map((i: any) => i.id)).toEqual([
+      'com.coolapk.market',
+      'com.tencent.mm',
+    ]);
   });
 });

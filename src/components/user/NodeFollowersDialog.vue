@@ -7,14 +7,20 @@
       <li v-for="user in users" :key="user.uid">
         <button type="button" class="node-follower" @click="openUser(user.uid)">
           <AppAvatar :src="user.avatar" size="sm" :alt="''" />
-          <span>{{ user.name }}</span>
-          <i class="fas fa-chevron-right" aria-hidden="true"></i>
+          <div class="node-follower-copy">
+            <div class="node-follower-head">
+              <span class="node-follower-name">{{ user.name }}</span>
+              <span v-if="user.level > 0" class="node-follower-level">LV{{ user.level }}</span>
+            </div>
+            <span v-if="user.subtitle" class="node-follower-sub">{{ user.subtitle }}</span>
+          </div>
+          <i class="fas fa-chevron-right node-follower-arrow" aria-hidden="true"></i>
         </button>
       </li>
     </ul>
     <div v-if="users.length && (more || error)" class="node-followers-more">
-      <span v-if="error" role="alert">{{ error }}</span>
-      <AppButton size="sm" variant="ghost" :loading="loading" @click="load">{{ error ? '重试' : '加载更多' }}</AppButton>
+      <span v-if="error" role="alert" class="node-followers-error">{{ error }}</span>
+      <AppButton size="sm" variant="secondary" :loading="loading" @click="load">{{ error ? '重试' : '加载更多' }}</AppButton>
     </div>
   </AppDialog>
 </template>
@@ -32,7 +38,7 @@ import LoadingState from '../common/LoadingState.vue';
 import EmptyState from '../common/EmptyState.vue';
 import ErrorState from '../common/ErrorState.vue';
 
-interface Follower { uid: string; name: string; avatar: string }
+interface Follower { uid: string; name: string; avatar: string; level: number; subtitle: string }
 const props = defineProps<{ kind: 'apk' | 'topic'; target: string }>();
 const emit = defineEmits<{ close: [] }>();
 const router = useRouter();
@@ -56,7 +62,17 @@ async function load() {
     for (const item of result.data) {
       const person = item?.userInfo || item;
       const uid = getUserUid(person);
-      if (uid && (!item?.entityType || item.entityType === 'user')) incoming.push({ uid, name: String(person.username || person.userName || '酷友'), avatar: String(person.userAvatar || person.avatar || '') });
+      if (uid && (!item?.entityType || item.entityType === 'user')) {
+        const verifyTitle = String(person.verify_title || person.verifyTitle || '').trim();
+        const bio = String(person.bio || person.sign || '').trim();
+        incoming.push({
+          uid,
+          name: String(person.username || person.userName || '酷友'),
+          avatar: String(person.userAvatar || person.avatar || ''),
+          level: Math.max(0, Number(person.level || person.userLevel || 0) || 0),
+          subtitle: verifyTitle || bio,
+        });
+      }
     }
     const merged = new Map(users.value.map(user => [user.uid, user]));
     const count = merged.size;
@@ -87,11 +103,110 @@ onBeforeUnmount(() => { ++revision; });
 </script>
 
 <style scoped>
-.node-follower-list { list-style: none; margin: 0; padding: 0; }
-.node-follower { width: 100%; min-height: 54px; display: flex; align-items: center; gap: 12px; padding: 6px 8px; text-align: left; border-bottom: 1px solid var(--border-light); color: var(--text-primary); cursor: pointer; }
-.node-follower:hover { background: var(--surface-hover); }
-.node-follower:focus-visible { outline: 2px solid var(--brand-primary); outline-offset: -2px; }
-.node-follower span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.node-follower > i { color: var(--text-secondary); }
-.node-followers-more { display: flex; justify-content: center; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; color: var(--text-secondary); }
+.node-follower-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.node-follower {
+  width: 100%;
+  min-height: 52px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  text-align: left;
+  color: var(--text-primary);
+  cursor: pointer;
+  transition: background-color var(--duration-fast) var(--ease-default);
+}
+
+.node-follower:hover {
+  background: var(--surface-hover);
+}
+
+.node-follower:focus-visible {
+  outline: 2px solid var(--brand-primary);
+  outline-offset: -2px;
+}
+
+.node-follower-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.node-follower-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.node-follower-name {
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.35;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.node-follower-level {
+  flex-shrink: 0;
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+  background: var(--brand-soft);
+  color: var(--brand-primary);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.node-follower-sub {
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--text-tertiary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.node-follower-arrow {
+  flex-shrink: 0;
+  font-size: 11px;
+  color: var(--text-tertiary);
+  transition: transform var(--duration-fast) var(--ease-default), color var(--duration-fast) var(--ease-default);
+}
+
+.node-follower:hover .node-follower-arrow {
+  color: var(--brand-primary);
+  transform: translateX(2px);
+}
+
+.node-followers-more {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-light);
+}
+
+.node-followers-error {
+  color: var(--danger);
+  font-size: 12px;
+}
 </style>

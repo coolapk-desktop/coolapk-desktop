@@ -33,8 +33,9 @@
         <div v-if="onlineGroups.length" class="online-emoji-groups" aria-label="在线表情包分组">
           <button v-for="group in onlineGroups" :key="group.id" type="button" :aria-pressed="activeGroup === group.id" @click="loadOnlineGroup(group.id)">{{ group.title }}</button>
         </div>
+        <p v-if="!account && onlinePictures.length" class="online-emoji-login-hint">登录后可发送在线表情</p>
         <p v-if="onlineLoading" class="emoji-state" role="status">正在加载在线表情…</p>
-        <div v-else-if="onlineError" class="emoji-state" role="alert">{{ onlineError }} <button type="button" @click="retryOnline">重试</button></div>
+        <div v-else-if="onlineError" class="emoji-state emoji-state-error" role="alert"><span>{{ onlineError }}</span><button type="button" @click="retryOnline">重试</button></div>
         <p v-else-if="!onlinePictures.length" class="emoji-state">暂无在线表情</p>
         <div v-else class="emoji-grid emoji-favorite-grid">
           <button v-for="picture in onlinePictures" :key="picture.id" type="button" class="emoji-item-btn online-emoji-picture" :title="picture.title" :aria-label="picture.title" :disabled="disabled || !account" @mousedown.prevent @click="selectPicture({ id: 'online-' + picture.id, url: picture.url })">
@@ -306,7 +307,8 @@ onUnmounted(() => {
 <style scoped>
 .categorized-emoji-panel { width: 100%; min-width: 0; display: flex; flex-direction: column; height: 320px; }
 .emoji-category-tabs { display: flex; flex-shrink: 0; overflow-x: auto; gap: 4px; padding: 4px; border-bottom: 1px solid var(--border); }
-.emoji-category-tabs button { display: flex; align-items: center; justify-content: center; border: 0; background: transparent; color: var(--text-primary); flex: 0 0 42px; height: 38px; border-radius: 8px; font-size: 23px; cursor: pointer; }
+.emoji-category-tabs button { display: flex; align-items: center; justify-content: center; border: 0; background: transparent; color: var(--text-secondary); flex: 0 0 42px; height: 38px; border-radius: 8px; font-size: 21px; cursor: pointer; transition: background-color var(--duration-fast) var(--ease-default), color var(--duration-fast) var(--ease-default); }
+.emoji-category-tabs button:hover:not(:disabled):not(.active) { background: var(--surface-hover); color: var(--text-primary); }
 .emoji-category-tabs button.active { background: var(--brand-soft); color: var(--brand-primary); }
 .emoji-category-tabs img { width: 28px; height: 28px; object-fit: contain; }
 .coolb-category-icon { width: 28px; height: 28px; vertical-align: middle; }
@@ -322,10 +324,19 @@ onUnmounted(() => {
 .emoji-favorite-grid :deep(.app-image-container) { width: 100%; height: 64px; }
 .emoji-selection-status { flex-shrink: 0; margin: 0; padding: 8px; color: var(--text-secondary); font-size: 12px; overflow-wrap: anywhere; max-height: 72px; overflow-y: auto; }
 .emoji-state { color: var(--text-secondary); font-size: 13px; padding: 8px; }
+.emoji-state-error { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; color: var(--danger); }
+.emoji-state-error button { border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface); color: var(--text-primary); font-size: 12px; padding: 3px 10px; cursor: pointer; }
+.emoji-state-error button:hover { border-color: var(--brand-primary); color: var(--brand-primary); }
 .emoji-manager-heading { display: flex; align-items: center; gap: 8px; }
-.online-emoji-groups { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 8px; }
-.online-emoji-groups button { min-height: 36px; padding: 0 10px; border-radius: var(--radius-control); color: var(--text-secondary); cursor: pointer; }
-.online-emoji-groups button[aria-pressed="true"] { background: var(--brand-soft); color: var(--text-primary); font-weight: 600; }
+.online-emoji-groups { display: flex; flex-wrap: nowrap; overflow-x: auto; gap: 6px; padding-bottom: 4px; margin-bottom: 8px; scrollbar-width: none; }
+.online-emoji-groups::-webkit-scrollbar { display: none; }
+.online-emoji-groups button { flex: 0 0 auto; min-height: 30px; padding: 0 11px; border: 1px solid var(--border-light); border-radius: var(--radius-pill); background: var(--background); color: var(--text-secondary); font-size: 12px; line-height: 1; white-space: nowrap; cursor: pointer; transition: background-color var(--duration-fast) var(--ease-default), border-color var(--duration-fast) var(--ease-default), color var(--duration-fast) var(--ease-default); }
+.online-emoji-groups button:hover { background: var(--surface-hover); color: var(--text-primary); }
+.online-emoji-groups button[aria-pressed="true"] { background: var(--brand-soft); border-color: var(--brand-primary); color: var(--brand-primary); font-weight: 600; }
+.online-emoji-groups button:focus-visible { outline: 2px solid var(--brand-primary); outline-offset: 1px; }
+.online-emoji-login-hint { margin: 0 0 8px; padding: 6px 10px; border-radius: var(--radius-control); background: var(--background); color: var(--text-tertiary); font-size: 12px; }
+.online-emoji-picture { border: 1px solid transparent; border-radius: 8px; padding: 5px; transition: background-color var(--duration-fast) var(--ease-default), border-color var(--duration-fast) var(--ease-default), transform var(--duration-fast) var(--ease-default); }
+.online-emoji-picture:hover:not(:disabled) { background: var(--brand-soft); border-color: var(--brand-primary); transform: scale(1.03); }
 .emoji-manager-heading > button:last-child { margin-left: auto; }
 .emoji-manager-heading button, .emoji-manager-actions button { border: 0; background: transparent; color: var(--brand-primary); cursor: pointer; padding: 4px; }
 .emoji-add-button { height: 72px; border: 2px dashed var(--border); border-radius: 8px; background: transparent; color: var(--text-tertiary); font-size: 36px; cursor: pointer; }

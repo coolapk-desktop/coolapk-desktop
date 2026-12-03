@@ -31,7 +31,7 @@
             <span class="dot">·</span>
             <span>{{ formatNumber(commentCount) }}讨论</span>
             <span class="dot">·</span>
-            <button type="button" class="topic-followers-button" aria-label="查看话题关注者" @click="followersOpen = true">{{ formatNumber(followerCount) }}关注</button>
+            <button type="button" class="topic-followers-button" aria-label="查看话题关注者" @click="followersOpen = true"><span>{{ formatNumber(followerCount) }}关注</span><i class="fas fa-chevron-right topic-followers-chevron" aria-hidden="true"></i></button>
           </div>
         </div>
 
@@ -1012,9 +1012,10 @@ async function refreshMobilePage() { page.value = 1; noMore.value = false; await
   align-items: center;
   gap: 6px;
 }
-.topic-followers-button { color: inherit; font: inherit; padding: 4px; margin-inline-start: -4px; cursor: pointer; }
-.topic-followers-button:hover { text-decoration: underline; text-underline-offset: 2px; }
-.topic-followers-button:focus-visible { outline: 2px solid currentColor; border-radius: 4px; }
+.topic-followers-button { display: inline-flex; align-items: center; gap: 4px; border: 0; border-radius: var(--radius-pill); background: transparent; color: inherit; font: inherit; padding: 2px 7px; margin-left: -4px; cursor: pointer; transition: background-color var(--duration-fast) var(--ease-default), color var(--duration-fast) var(--ease-default); }
+.topic-followers-button:hover { background: var(--surface-hover); color: var(--brand-primary); }
+.topic-followers-button:focus-visible { outline: 2px solid var(--brand-primary); outline-offset: 1px; }
+.topic-followers-chevron { font-size: 9px; opacity: 0.72; }
 
 .dot {
   opacity: 0.5;

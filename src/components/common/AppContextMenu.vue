@@ -14,6 +14,10 @@
         @contextmenu.prevent
         @mousedown.stop
       >
+        <div v-if="menu.commentSheet" class="comment-sheet-chrome" aria-hidden="true">
+          <span class="comment-sheet-handle"></span>
+          <span class="comment-sheet-title">{{ menu.commentUsername ? `${menu.commentUsername} 的评论` : '评论操作' }}</span>
+        </div>
         <template v-for="(item, index) in menu.items" :key="item.id">
           <div v-if="item.separator" class="context-menu-separator"></div>
           <button
@@ -1039,23 +1043,71 @@ async function run(itemToRun: MenuItem) {
 .comment-menu-backdrop {
   position: fixed;
   z-index: 19999;
-  inset: 0;
-  background: rgb(0 0 0 / 35%);
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  background: rgba(0, 0, 0, 0.42);
   touch-action: none;
 }
 
 .app-context-menu.is-comment-sheet {
-  inset: auto 0 0;
-  width: min(100%, 460px);
+  top: auto;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  max-width: 460px;
+  max-height: 70vh;
   max-height: min(480px, 70dvh);
-  margin-inline: auto;
-  padding: 8px 12px calc(8px + var(--app-safe-area-bottom, 0px));
+  margin-left: auto;
+  margin-right: auto;
+  padding: 10px 12px calc(12px + var(--app-safe-area-bottom, 0px));
   border: 0;
-  border-radius: 16px 16px 0 0;
+  border-top: 1px solid var(--border-light);
+  border-radius: 18px 18px 0 0;
   overscroll-behavior: contain;
 }
 
-.is-comment-sheet .context-menu-item { min-height: 44px; font-size: 15px; }
+.comment-sheet-chrome {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 0 8px 10px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--border-light);
+}
+
+.comment-sheet-handle {
+  width: 36px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--border);
+}
+
+.comment-sheet-title {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-tertiary);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.is-comment-sheet .context-menu-item {
+  min-height: 46px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  font-size: 15px;
+}
+
+.is-comment-sheet .context-menu-item i {
+  width: 20px;
+  font-size: 15px;
+}
+
 .is-comment-sheet.context-menu-pop-enter-from,
 .is-comment-sheet.context-menu-pop-leave-to { transform: translateY(18px); }
 

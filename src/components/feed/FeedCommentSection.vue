@@ -25,7 +25,7 @@
         </div>
       </div>
       <div v-if="feedId || (!officialDetail && !hideCollapseButton)" class="comment-toolbar-actions">
-        <button v-if="canManageReplies" type="button" class="comment-toolbar-action" @click.stop="openHiddenReplies">
+        <button v-if="canManageReplies" type="button" class="comment-toolbar-action comment-hidden-trigger" title="隐藏的回复" aria-label="隐藏的回复" @click.stop="openHiddenReplies">
           <i class="far fa-eye-slash" aria-hidden="true"></i><span>隐藏的回复</span>
         </button>
         <button v-if="feedId" type="button" class="comment-toolbar-action comment-search-trigger" title="搜索评论" aria-label="搜索评论" :aria-expanded="commentSearchOpen" @click.stop="toggleCommentSearch">
@@ -2576,10 +2576,16 @@ async function handleSend() {
   font-weight: 600;
 }
 .official-detail-comments .comment-toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   padding: 0;
   border: 0;
   background: transparent;
   box-shadow: none;
+}
+.official-detail-comments .comment-hidden-trigger > span {
+  display: none;
 }
 .official-detail-comments .comment-toolbar-action {
   width: 28px;

@@ -127,40 +127,111 @@
     </template>
 
     <AppDialog :is-open="coverLibraryOpen" title="更换主页背景" :width="540" @close="closeCoverLibrary">
-      <div v-if="coverLibraryLoading" class="profile-loading" role="status">正在读取背景图库…</div>
-      <div v-else-if="coverLibraryError" role="alert" class="cover-library-status">{{ coverLibraryError }} <AppButton variant="ghost" size="sm" @click="openCoverLibrary">重试</AppButton></div>
+      <div v-if="coverLibraryLoading" class="dialog-loading" role="status">
+        <i class="fas fa-spinner fa-spin" aria-hidden="true"></i>
+        <span>正在读取背景图库…</span>
+      </div>
+      <div v-else-if="coverLibraryError" role="alert" class="dialog-alert is-danger">
+        <i class="fas fa-circle-exclamation" aria-hidden="true"></i>
+        <span class="dialog-alert-text">{{ coverLibraryError }}</span>
+        <AppButton variant="secondary" size="sm" @click="openCoverLibrary">重试</AppButton>
+      </div>
       <template v-else>
-        <section v-for="group in coverGroups" :key="group.title" class="cover-library-group">
-          <h4>{{ group.title }}</h4>
-          <div class="cover-library-grid">
-            <button v-for="(cover, index) in group.items" :key="cover.url" type="button" :aria-label="group.title + ' ' + (index + 1)" :aria-pressed="selectedCoverUrl === cover.url" :disabled="savingField === 'cover'" @click="selectedCoverUrl = cover.url">
-              <AppImage :src="cover.url" alt="" fit="cover" />
-              <i v-if="selectedCoverUrl === cover.url" class="fas fa-check" aria-hidden="true"></i>
-            </button>
-          </div>
-        </section>
-        <p v-if="!coverGroups.length" class="cover-library-status">暂无可选背景</p>
+        <div v-if="coverGroups.length" class="cover-library-sections">
+          <section v-for="group in coverGroups" :key="group.title" class="cover-library-group">
+            <div class="cover-library-group-head">
+              <h4>{{ group.title }}</h4>
+              <span class="cover-library-count">{{ group.items.length }}</span>
+            </div>
+            <div class="cover-library-grid">
+              <button
+                v-for="(cover, index) in group.items"
+                :key="cover.url"
+                type="button"
+                class="cover-tile"
+                :aria-label="group.title + ' ' + (index + 1)"
+                :aria-pressed="selectedCoverUrl === cover.url"
+                :disabled="savingField === 'cover'"
+                @click="selectedCoverUrl = cover.url"
+              >
+                <AppImage :src="cover.url" alt="" fit="cover" />
+                <span v-if="cover.url === profile.cover" class="cover-current-tag">当前</span>
+                <i v-if="selectedCoverUrl === cover.url" class="fas fa-check cover-selected-mark" aria-hidden="true"></i>
+              </button>
+            </div>
+          </section>
+        </div>
+        <p v-else class="cover-library-status">暂无可选背景，可直接上传自定义图片</p>
       </template>
-      <p v-if="coverSaveError" class="cover-library-status" role="alert">{{ coverSaveError }}</p>
+      <div v-if="coverSaveError" class="dialog-alert is-danger" role="alert">
+        <i class="fas fa-circle-exclamation" aria-hidden="true"></i>
+        <span class="dialog-alert-text">{{ coverSaveError }}</span>
+      </div>
       <template #footer>
-        <AppButton variant="secondary" :disabled="savingField === 'cover'" @click="selectCover">上传图片</AppButton>
+        <AppButton variant="secondary" icon="fas fa-upload" :disabled="savingField === 'cover'" @click="selectCover">上传图片</AppButton>
         <AppButton :disabled="!selectedCoverUrl || selectedCoverUrl === profile.cover" :loading="savingField === 'cover'" @click="saveCoverFromLibrary">使用此背景</AppButton>
       </template>
     </AppDialog>
 
     <AppDialog :is-open="usernameDialogOpen" title="修改用户名" :width="440" :close-on-backdrop="savingField !== 'username'" @close="closeUsernameDialog">
-      <p v-if="usernameChecking" class="profile-loading" role="status">正在查询改名资格…</p>
-      <div v-else-if="usernameCheckError" class="dialog-form" role="alert">
-        <span>{{ usernameCheckError }}</span><AppButton variant="secondary" size="sm" @click="checkUsernameStatus">重新查询</AppButton>
+      <div v-if="usernameChecking" class="dialog-loading" role="status">
+        <i class="fas fa-spinner fa-spin" aria-hidden="true"></i>
+        <span>正在查询改名资格…</span>
       </div>
-      <form v-else-if="usernameRemaining > 0" class="dialog-form" @submit.prevent="saveUsername">
-        <label class="dialog-field">新用户名<input v-model.trim="usernameDraft" class="signature-input" autocomplete="off" maxlength="19" :disabled="savingField === 'username'" /></label>
-        <span class="username-detail">剩余 {{ usernameRemaining }} 次。请使用 6 至 19 个字符，开头不能是数字，且不能包含空白。</span>
+      <div v-else-if="usernameCheckError" class="dialog-alert is-danger" role="alert">
+        <i class="fas fa-circle-exclamation" aria-hidden="true"></i>
+        <span class="dialog-alert-text">{{ usernameCheckError }}</span>
+        <AppButton variant="secondary" size="sm" @click="checkUsernameStatus">重新查询</AppButton>
+      </div>
+      <form v-else-if="usernameRemaining > 0" class="dialog-form username-form" @submit.prevent="saveUsername">
+        <div class="username-status-bar">
+          <span class="username-current">当前：<strong>{{ profile.username || '未设置' }}</strong></span>
+          <span class="username-quota-pill">剩余 {{ usernameRemaining }} 次</span>
+        </div>
+        <label class="dialog-field">
+          <div class="dialog-field-head">
+            <span>新用户名</span>
+            <span class="username-counter">{{ usernameDraft.length }}/19</span>
+          </div>
+          <input
+            v-model.trim="usernameDraft"
+            type="text"
+            class="field-input username-input"
+            placeholder="请输入 6 至 19 位新用户名"
+            autocomplete="off"
+            maxlength="19"
+            :disabled="savingField === 'username'"
+          />
+        </label>
+        <ul class="username-rules" aria-label="用户名规则">
+          <li :class="{ 'is-pass': usernameDraft.length >= 6 && usernameDraft.length <= 19 }">
+            <i :class="usernameDraft.length >= 6 && usernameDraft.length <= 19 ? 'fas fa-check-circle' : 'far fa-circle'" aria-hidden="true"></i>
+            <span>长度为 6 至 19 个字符</span>
+          </li>
+          <li :class="{ 'is-pass': Boolean(usernameDraft) && !/^\d/.test(usernameDraft) }">
+            <i :class="Boolean(usernameDraft) && !/^\d/.test(usernameDraft) ? 'fas fa-check-circle' : 'far fa-circle'" aria-hidden="true"></i>
+            <span>开头不能是数字</span>
+          </li>
+          <li :class="{ 'is-pass': Boolean(usernameDraft) && !/\s/.test(usernameDraft) }">
+            <i :class="Boolean(usernameDraft) && !/\s/.test(usernameDraft) ? 'fas fa-check-circle' : 'far fa-circle'" aria-hidden="true"></i>
+            <span>不能包含空格或空白字符</span>
+          </li>
+          <li :class="{ 'is-pass': Boolean(usernameDraft) && usernameDraft !== profile.username }">
+            <i :class="Boolean(usernameDraft) && usernameDraft !== profile.username ? 'fas fa-check-circle' : 'far fa-circle'" aria-hidden="true"></i>
+            <span>不能与当前用户名相同</span>
+          </li>
+        </ul>
       </form>
-      <p v-else class="username-detail">{{ usernameUsedMessage }}</p>
-      <p v-if="usernameSaveError" class="username-error" role="alert">{{ usernameSaveError }}</p>
+      <div v-else class="dialog-alert is-info">
+        <i class="fas fa-circle-info" aria-hidden="true"></i>
+        <span class="dialog-alert-text">{{ usernameUsedMessage }}</span>
+      </div>
+      <div v-if="usernameSaveError" class="dialog-alert is-danger username-error" role="alert">
+        <i class="fas fa-circle-exclamation" aria-hidden="true"></i>
+        <span class="dialog-alert-text">{{ usernameSaveError }}</span>
+      </div>
       <template #footer>
-        <AppButton variant="ghost" :disabled="savingField === 'username'" @click="openUsernameAccountCenter">打开账号中心</AppButton>
+        <AppButton variant="ghost" icon="fas fa-arrow-up-right-from-square" class="username-center-btn" :disabled="savingField === 'username'" @click="openUsernameAccountCenter">打开账号中心</AppButton>
         <AppButton :disabled="!canSaveUsername" :loading="savingField === 'username'" @click="saveUsername">修改用户名</AppButton>
       </template>
     </AppDialog>
@@ -804,16 +875,265 @@ watch(() => authStore.isLoggedIn ? String(authStore.user?.uid || '') : '', (uid)
   container-type: inline-size;
   container-name: profile-settings;
 }
-.cover-library-group + .cover-library-group { margin-top: 14px; }
-.cover-library-group h4 { margin: 0 0 8px; color: var(--text-primary); font-size: 14px; }
-.cover-library-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-.cover-library-grid button { position: relative; aspect-ratio: 2 / 1; border-radius: var(--radius-control); overflow: hidden; background: var(--background); cursor: pointer; }
-.cover-library-grid button[aria-pressed="true"] { outline: 2px solid var(--brand-primary); outline-offset: -2px; }
-.cover-library-grid button :deep(.app-image-container) { height: 100%; }
-.cover-library-grid button i { position: absolute; inset: 6px 6px auto auto; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; color: white; background: var(--brand-primary); }
-.cover-library-status { font-size: 13px; color: var(--text-secondary); }
-.username-detail, .username-error { font-size: 13px; color: var(--text-secondary); }
-.username-error { color: var(--danger); overflow-wrap: anywhere; }
+.dialog-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 96px;
+  color: var(--text-secondary);
+  font-size: 14px;
+}
+
+.dialog-alert {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: var(--radius-control);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.dialog-alert > i {
+  flex-shrink: 0;
+  font-size: 15px;
+}
+
+.dialog-alert-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.dialog-alert.is-danger {
+  border: 1px solid rgba(239, 68, 68, 0.24);
+  background: rgba(239, 68, 68, 0.08);
+  color: var(--danger);
+}
+
+.dialog-alert.is-info {
+  border: 1px solid var(--border-light);
+  background: var(--background);
+  color: var(--text-secondary);
+}
+
+.dialog-alert.is-info > i {
+  color: var(--text-tertiary);
+}
+
+.cover-library-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.cover-library-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.cover-library-group h4 {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.cover-library-count {
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  background: var(--background);
+  color: var(--text-tertiary);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cover-library-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.cover-tile {
+  position: relative;
+  display: block;
+  width: 100%;
+  padding: 0;
+  aspect-ratio: 2 / 1;
+  border: 2px solid transparent;
+  border-radius: var(--radius-control);
+  overflow: hidden;
+  background: var(--background);
+  cursor: pointer;
+  transition: border-color var(--duration-fast) var(--ease-default), box-shadow var(--duration-fast) var(--ease-default);
+}
+
+.cover-tile:hover:not(:disabled) {
+  border-color: var(--border);
+}
+
+.cover-tile:hover:not(:disabled) :deep(img) {
+  transform: scale(1.03);
+}
+
+.cover-tile[aria-pressed="true"] {
+  border-color: var(--brand-primary);
+  box-shadow: 0 0 0 2px var(--brand-soft);
+}
+
+.cover-tile:focus-visible {
+  outline: 2px solid var(--brand-primary);
+  outline-offset: 2px;
+}
+
+.cover-tile:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.cover-tile :deep(.app-image-container) {
+  width: 100%;
+  height: 100%;
+}
+
+.cover-tile :deep(img) {
+  transition: transform 0.22s var(--ease-default);
+}
+
+.cover-current-tag {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  padding: 2px 7px;
+  border-radius: var(--radius-pill);
+  background: rgba(15, 23, 42, 0.62);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.cover-selected-mark {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  color: #ffffff;
+  background: var(--brand-primary);
+  font-size: 11px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.22);
+}
+
+.cover-library-status {
+  margin: 0;
+  padding: 20px 0;
+  text-align: center;
+  font-size: 13px;
+  color: var(--text-tertiary);
+}
+
+.username-form {
+  gap: 14px;
+}
+
+.username-status-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-control);
+  background: var(--background);
+  font-size: 13px;
+}
+
+.username-current {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-secondary);
+}
+
+.username-current strong {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.username-quota-pill {
+  flex-shrink: 0;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--brand-soft);
+  color: var(--brand-primary);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.dialog-field-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.username-counter {
+  color: var(--text-tertiary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.username-input {
+  height: 42px;
+  padding: 0 12px;
+  font-size: 14px;
+}
+
+.username-rules {
+  list-style: none;
+  margin: 0;
+  padding: 10px 12px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 12px;
+  border-radius: var(--radius-control);
+  background: var(--background);
+  font-size: 12px;
+  color: var(--text-tertiary);
+}
+
+.username-rules li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.username-rules li.is-pass {
+  color: var(--brand-primary);
+}
+
+.username-rules li i {
+  font-size: 11px;
+  flex-shrink: 0;
+}
+
+.username-error {
+  margin-top: 12px;
+}
+
+.username-center-btn {
+  margin-right: auto;
+}
 
 .section-heading {
   display: flex;

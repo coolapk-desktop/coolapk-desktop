@@ -23,16 +23,35 @@
         <article v-for="album in albums" :key="albumId(album)" class="album-card" :class="{ active: selectedId === albumId(album) }" @click="selectAlbum(album)">
           <AppImage v-if="albumCover(album)" :src="albumCover(album)" class="album-cover" fit="cover" :alt="albumTitle(album)" />
           <div v-else class="album-cover album-cover-fallback"><i class="fas fa-layer-group"></i></div>
-          <div class="album-info"><strong>{{ albumTitle(album) }}</strong><span>{{ album.intro || album.description || '暂无简介' }}</span><small>{{ Number(album.apkCount || album.apk_count || album.itemNum || 0) }} 个应用</small></div>
+          <div class="album-info"><strong>{{ albumTitle(album) }}</strong><span>{{ album.intro || album.description || '暂无简介' }}</span><small>{{ Number(album.apknum ?? album.apkCount ?? album.apk_count ?? album.itemNum ?? 0) }} 个应用</small></div>
           <button type="button" class="edit-button" title="编辑专辑" @click.stop="openEdit(album)"><i class="fas fa-pen"></i></button>
         </article>
       </div>
 
       <section v-if="selectedAlbum" class="detail-panel">
-        <div class="detail-header"><div><h3>{{ albumTitle(selectedAlbum) }}</h3><p>{{ selectedAlbum.intro || selectedAlbum.description || '暂无简介' }}</p></div><div class="album-detail-actions"><AppButton variant="ghost" size="sm" :disabled="detailLoading || actionLoading" @click="openOrder">调整顺序</AppButton><AppButton variant="secondary" size="sm" icon="fas fa-plus" :disabled="detailLoading || actionLoading" @click="openAppPicker">添加应用</AppButton></div></div>
+        <div class="detail-header">
+          <div class="detail-header-copy">
+            <h3>{{ albumTitle(selectedAlbum) }}</h3>
+            <p>{{ selectedAlbum.intro || selectedAlbum.description || '暂无简介' }}</p>
+          </div>
+          <div class="album-detail-actions">
+            <AppButton variant="secondary" size="sm" icon="fas fa-arrow-up-wide-short" :disabled="detailLoading || actionLoading" @click="openOrder">调整顺序</AppButton>
+            <AppButton variant="soft" size="sm" icon="fas fa-plus" :disabled="detailLoading || actionLoading" @click="openAppPicker">添加应用</AppButton>
+          </div>
+        </div>
         <LoadingState v-if="detailLoading" text="正在读取专辑应用..." />
         <EmptyState v-else-if="!albumItems.length" title="专辑暂无应用" />
-        <div v-else class="apk-list"><div v-for="item in albumItems" :key="String(item.packageName || item.package_name || item.id)" class="apk-row"><AppImage :src="item.logo || item.icon" class="apk-logo" fit="contain" alt="" /><span>{{ item.title || item.name || item.packageName }}</span><button type="button" class="remove-button" :disabled="actionLoading" @click="removeApk(item)"><i class="fas fa-trash"></i></button></div></div>
+        <div v-else class="apk-list">
+          <div v-for="item in albumItems" :key="appPackage(item) || String(item.id || item.aid)" class="apk-row">
+            <AppImage v-if="item.logo || item.icon || item.pic" :src="item.logo || item.icon || item.pic" class="apk-logo" fit="contain" alt="" />
+            <div v-else class="apk-logo apk-logo-fallback" aria-hidden="true"><i class="fas fa-cube"></i></div>
+            <div class="apk-copy">
+              <span class="apk-title">{{ appTitle(item) }}</span>
+              <small v-if="appPackage(item)" class="apk-pkg">{{ appPackage(item) }}</small>
+            </div>
+            <button type="button" class="remove-button" title="从专辑移除" aria-label="从专辑移除" :disabled="actionLoading" @click="removeApk(item)"><i class="fas fa-trash"></i></button>
+          </div>
+        </div>
       </section>
     </template>
 
@@ -41,18 +60,46 @@
     </AppDialog>
 
     <AppDialog :is-open="addApkOpen" title="添加应用到专辑" :width="480" @close="!actionLoading && (addApkOpen = false)">
-      <div class="album-search"><input v-model="apkQuery" aria-label="搜索应用名称或包名" placeholder="搜索应用名称或包名" @keydown.enter.prevent="searchApps(true)" /><AppButton size="sm" :disabled="!apkQuery.trim()" @click="searchApps(true)">搜索</AppButton></div>
-      <LoadingState v-if="searchingApps" text="正在搜索应用…" />
-      <p v-if="searchAppsError" role="alert" class="form-error">{{ searchAppsError }}</p>
-      <p v-else-if="searchedApps && !searchingApps && !apkMatches.length" class="form-hint">未找到相关应用</p>
-      <div v-if="apkMatches.length" class="apk-list">
-        <button v-for="item in apkMatches" :key="item.packageName" type="button" class="apk-row album-search-result" :disabled="actionLoading || albumItems.some(app => appPackage(app) === item.packageName)" @click="addApk(item)">
-          <AppImage v-if="item.logo" :src="item.logo" class="apk-logo" fit="contain" alt="" /><span>{{ item.title }}</span><i class="fas fa-plus" aria-hidden="true"></i>
-        </button>
-        <AppButton v-if="moreApps && !searchingApps" variant="ghost" size="sm" @click="searchApps(false)">加载更多</AppButton>
+      <div class="album-search">
+        <div class="album-search-field">
+          <i class="fas fa-search album-search-icon" aria-hidden="true"></i>
+          <input v-model="apkQuery" aria-label="搜索应用名称或包名" placeholder="搜索应用名称或包名" @keydown.enter.prevent="searchApps(true)" />
+          <button v-if="apkQuery" type="button" class="album-search-clear" aria-label="清空搜索" @click="apkQuery = ''"><i class="fas fa-times" aria-hidden="true"></i></button>
+        </div>
+        <AppButton size="sm" :disabled="!apkQuery.trim()" :loading="searchingApps" @click="searchApps(true)">搜索</AppButton>
       </div>
-      <details class="album-manual"><summary>手动填写</summary>
-        <form class="album-form" @submit.prevent="addApk()"><label>包名<input v-model.trim="apkForm.packageName" required placeholder="com.example.app" /></label><label>应用名称<input v-model.trim="apkForm.title" required /></label><label>应用链接<input v-model.trim="apkForm.url" placeholder="https://www.coolapk.com/apk/..." /></label><div class="dialog-actions"><AppButton variant="primary" type="submit" :loading="actionLoading">添加</AppButton></div></form>
+      <LoadingState v-if="searchingApps && !apkMatches.length" text="正在搜索应用…" />
+      <p v-if="searchAppsError" role="alert" class="form-error">{{ searchAppsError }}</p>
+      <p v-else-if="searchedApps && !searchingApps && !apkMatches.length" class="search-empty-hint">未找到相关应用，可尝试更换关键词或手动填写</p>
+      <div v-if="apkMatches.length" class="apk-list album-search-results custom-scrollbar">
+        <button
+          v-for="item in apkMatches"
+          :key="item.packageName"
+          type="button"
+          class="apk-row album-search-result"
+          :disabled="actionLoading || albumItems.some(app => appPackage(app) === item.packageName)"
+          @click="addApk(item)"
+        >
+          <AppImage v-if="item.logo" :src="item.logo" class="apk-logo" fit="contain" alt="" />
+          <div v-else class="apk-logo apk-logo-fallback" aria-hidden="true"><i class="fas fa-cube"></i></div>
+          <div class="apk-copy">
+            <span class="apk-title">{{ item.title }}</span>
+            <small class="apk-pkg">{{ item.packageName }}</small>
+          </div>
+          <span v-if="albumItems.some(app => appPackage(app) === item.packageName)" class="search-result-badge is-added">
+            <i class="fas fa-check" aria-hidden="true"></i>已添加
+          </span>
+          <span v-else class="search-result-badge is-add">
+            <i class="fas fa-plus" aria-hidden="true"></i>添加
+          </span>
+        </button>
+        <div v-if="moreApps && !searchingApps" class="search-load-more">
+          <AppButton variant="ghost" size="sm" @click="searchApps(false)">加载更多</AppButton>
+        </div>
+      </div>
+      <details class="album-manual">
+        <summary><i class="fas fa-pen-to-square" aria-hidden="true"></i><span>手动填写包名添加</span></summary>
+        <form class="album-form" @submit.prevent="addApk()"><label>包名<input v-model.trim="apkForm.packageName" required placeholder="com.example.app" /></label><label>应用名称<input v-model.trim="apkForm.title" required placeholder="输入应用名称" /></label><label>应用链接<input v-model.trim="apkForm.url" placeholder="https://www.coolapk.com/apk/..." /></label><div class="dialog-actions"><AppButton variant="primary" size="sm" type="submit" :loading="actionLoading">添加</AppButton></div></form>
       </details>
     </AppDialog>
 
@@ -112,14 +159,14 @@ const orderLoading = ref(false);
 const orderSaving = ref(false);
 const orderLoadError = ref('');
 const orderSaveError = ref('');
-const orderItems = ref<{ id: string; title: string }[]>([]);
+const orderItems = ref<{ id: string; title: string; subtitle?: string; icon?: string }[]>([]);
 let originalOrder: string[] = [];
 const orderChanged = computed(() => orderItems.value.some((item, index) => item.id !== originalOrder[index]));
 
 function albumId(album: any) { return String(album?.id || album?.albumId || album?.album_id || album?.entityId || ''); }
 function albumTitle(album: any) { return album?.title || album?.name || '未命名专辑'; }
 function albumCover(album: any) { return album?.cover || album?.pic || album?.logo || ''; }
-function appPackage(app: any) { return String(app?.packageName || app?.package_name || '').trim(); }
+function appPackage(app: any) { return String(app?.packageName || app?.package_name || app?.apkname || app?.apkName || '').trim(); }
 function appTitle(app: any) { return String(app?.appName || app?.title || app?.name || appPackage(app)); }
 
 async function loadAlbums() {
@@ -140,7 +187,28 @@ async function selectAlbum(album: any) {
   addApkOpen.value = false;
   orderOpen.value = false;
   selectedAlbum.value = album; detailLoading.value = true; albumItems.value = [];
-  try { const res = await CoolapkTauriAPI.getAlbumDetail(albumId(album)); if (sequence !== selectSequence) return; const detail = res?.data || {}; selectedAlbum.value = { ...album, ...detail }; albumItems.value = Array.isArray(detail.apkList) ? detail.apkList : (Array.isArray(detail.data) ? detail.data : []); }
+  try {
+    const id = albumId(album);
+    const res = await CoolapkTauriAPI.getAlbumDetail(id);
+    if (sequence !== selectSequence) return;
+    const detail = res?.data || {};
+    selectedAlbum.value = { ...album, ...detail };
+    let list: any[] = Array.isArray(detail.apkList) ? detail.apkList : (Array.isArray(detail.apkRows) ? detail.apkRows : (Array.isArray(detail.data) ? detail.data : []));
+    // 酷安 /v6/album/detail 不返回应用清单，改用 /v6/album/allApkList 补齐完整应用列表。
+    const uid = String(authStore.user?.uid || '');
+    if (!list.length && uid && typeof CoolapkTauriAPI.getAlbumAppsForOrder === 'function') {
+      try {
+        const full = await CoolapkTauriAPI.getAlbumAppsForOrder(id, uid);
+        if (sequence !== selectSequence) return;
+        if (full?.code === 200 && Array.isArray(full.data)) {
+          list = full.data.filter((item: any) => !item?.entityType || /^(?:albumItem|apk|app)$/i.test(item.entityType));
+        }
+      } catch { /* 回退接口失败时保留详情已有数据 */ }
+    }
+    albumItems.value = list;
+    const card = albums.value.find(item => albumId(item) === id);
+    if (card) card.apknum = list.length;
+  }
   // 专辑详情读取失败不写入列表级 error：列表级 error 仅表达「专辑列表加载失败」。
   catch (err: any) { if (sequence === selectSequence) showToast(err?.message || '读取专辑详情失败', 'error'); }
   finally { if (sequence === selectSequence) detailLoading.value = false; }
@@ -225,7 +293,7 @@ async function openOrder() {
     if (sequence !== selectSequence || !orderOpen.value) return;
     if (result?.code !== 200 || !Array.isArray(result.data)) throw new Error(result?.message || '读取完整应用列表失败');
     const items = (result.data as any[]).filter(item => !item.entityType || /^(?:albumItem|apk|app)$/i.test(item.entityType));
-    const entries = items.map(item => ({ id: appPackage(item), title: appTitle(item) }));
+    const entries = items.map(item => ({ id: appPackage(item), title: appTitle(item), subtitle: appPackage(item), icon: item.logo || item.icon || item.pic || '' }));
     if (entries.some(item => !item.id) || new Set(entries.map(item => item.id)).size !== entries.length) throw new Error('应用列表包含无效或重复的包名');
     originalOrder = entries.map(item => item.id);
     orderItems.value = entries;
@@ -270,7 +338,7 @@ async function addApk(app = apkForm.value) {
 
 async function removeApk(item: any) {
   if (!selectedAlbum.value) return;
-  const packageName = String(item?.packageName || item?.package_name || ''); if (!packageName) return;
+  const packageName = appPackage(item); if (!packageName) return;
   // 云端写操作加一次确认，避免误触垃圾桶直接把应用移出专辑（R3-2.6）。
   const confirmed = await requestConfirmation({
     title: '移除应用',
@@ -319,28 +387,52 @@ async function refreshMobilePage() { await loadAlbums(); }
 .album-info { display: flex; flex-direction: column; gap: 6px; padding: var(--space-3); }
 .album-info strong { color: var(--text-primary); }
 .album-info span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.edit-button, .remove-button { border: 0; background: transparent; color: var(--text-tertiary); cursor: pointer; }
-.edit-button { position: absolute; top: 10px; right: 10px; }
-.edit-button:hover, .remove-button:hover { color: var(--danger); }
+.edit-button, .remove-button { display: inline-flex; align-items: center; justify-content: center; border: 0; cursor: pointer; transition: background-color var(--duration-fast) var(--ease-default), color var(--duration-fast) var(--ease-default); }
+.edit-button { position: absolute; top: 10px; right: 10px; width: 30px; height: 30px; border-radius: 50%; background: rgba(15, 23, 42, 0.5); color: #ffffff; font-size: 12px; }
+.edit-button:hover { background: var(--brand-primary); color: #ffffff; }
+.remove-button { width: 32px; height: 32px; flex-shrink: 0; border-radius: var(--radius-control); background: transparent; color: var(--text-tertiary); font-size: 13px; }
+.remove-button:hover { background: rgba(239, 68, 68, 0.1); color: var(--danger); }
 .detail-panel { margin-top: var(--space-5); padding: var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface); }
-.detail-header h3, .detail-header p { margin: 0; }
-.detail-header p { margin-top: 4px; }
+.detail-header { flex-wrap: wrap; gap: 12px; }
+.detail-header-copy { min-width: 0; flex: 1 1 200px; }
+.detail-header h3 { margin: 0; font-size: 16px; color: var(--text-primary); }
+.detail-header p { margin: 4px 0 0; }
 .album-detail-actions, .album-search { display: flex; align-items: center; gap: 8px; }
 .album-detail-actions { justify-content: flex-end; flex-wrap: wrap; flex-shrink: 0; }
-.album-search input { min-width: 0; width: 100%; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius-control); color: var(--text-primary); }
-.album-search-result { width: 100%; text-align: left; cursor: pointer; }
-.album-search-result:hover { background: var(--surface-hover); }
-.album-search-result:disabled { opacity: .55; }
-.album-manual { margin-top: 14px; color: var(--text-secondary); }
-.album-manual summary { cursor: pointer; margin-bottom: 8px; }
-.form-error { color: var(--danger); font-size: 13px; }
-.apk-list { display: flex; flex-direction: column; gap: var(--space-2); margin-top: var(--space-4); }
-.apk-row { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-3); border-radius: var(--radius-control); background: var(--background); color: var(--text-primary); }
-.apk-logo { width: 32px; height: 32px; }
-.apk-row span { flex: 1; }
-.album-form { display: flex; flex-direction: column; gap: var(--space-4); }
-.album-form label { display: flex; flex-direction: column; gap: var(--space-2); color: var(--text-secondary); font-size: var(--font-size-sub); }
-.album-form input, .album-form textarea { padding: 9px 10px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--background); color: var(--text-primary); font: inherit; }
+.album-search-field { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 10px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--background); transition: border-color var(--duration-fast) var(--ease-default), box-shadow var(--duration-fast) var(--ease-default); }
+.album-search-field:focus-within { border-color: var(--brand-primary); box-shadow: 0 0 0 3px var(--brand-soft); }
+.album-search-icon { color: var(--text-tertiary); font-size: 13px; flex-shrink: 0; }
+.album-search input { min-width: 0; width: 100%; padding: 0; border: 0; background: transparent; color: var(--text-primary); font-size: 14px; outline: none; }
+.album-search-clear { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border: 0; border-radius: 50%; background: var(--surface-hover); color: var(--text-tertiary); font-size: 11px; cursor: pointer; }
+.album-search-clear:hover { color: var(--text-primary); }
+.album-search-results { max-height: 272px; overflow-y: auto; padding-right: 2px; }
+.album-search-result { width: 100%; text-align: left; border: 1px solid var(--border-light); cursor: pointer; transition: background-color var(--duration-fast) var(--ease-default), border-color var(--duration-fast) var(--ease-default); }
+.album-search-result:hover:not(:disabled) { background: var(--surface-hover); border-color: var(--brand-primary); }
+.album-search-result:disabled { opacity: 0.68; cursor: default; }
+.search-result-badge { flex-shrink: 0; display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px; border-radius: var(--radius-pill); font-size: 12px; font-weight: 500; }
+.search-result-badge.is-add { background: var(--brand-soft); color: var(--brand-primary); }
+.search-result-badge.is-added { background: var(--surface-hover); color: var(--text-tertiary); }
+.search-result-badge i { font-size: 10px; }
+.search-load-more { display: flex; justify-content: center; padding-top: 4px; }
+.search-empty-hint { margin: 14px 0 0; text-align: center; color: var(--text-tertiary); font-size: 13px; }
+.album-manual { margin-top: 14px; padding: 10px 12px; border: 1px solid var(--border-light); border-radius: var(--radius-control); background: var(--background); color: var(--text-secondary); }
+.album-manual summary { display: flex; align-items: center; gap: 8px; cursor: pointer; font-size: 13px; font-weight: 500; color: var(--text-secondary); list-style: none; }
+.album-manual summary::-webkit-details-marker { display: none; }
+.album-manual summary::after { content: '\f078'; font-family: 'Font Awesome 6 Free', 'Font Awesome 7 Free'; font-weight: 900; margin-left: auto; font-size: 11px; color: var(--text-tertiary); transition: transform var(--duration-fast) var(--ease-default); }
+.album-manual[open] summary { margin-bottom: 12px; color: var(--text-primary); }
+.album-manual[open] summary::after { transform: rotate(180deg); }
+.form-error { margin: 10px 0 0; padding: 8px 12px; border-radius: var(--radius-control); background: rgba(239, 68, 68, 0.08); color: var(--danger); font-size: 13px; }
+.apk-list { display: flex; flex-direction: column; gap: 8px; margin-top: var(--space-4); }
+.apk-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: var(--radius-control); background: var(--background); color: var(--text-primary); }
+.apk-logo { width: 34px; height: 34px; flex-shrink: 0; border-radius: 8px; overflow: hidden; }
+.apk-logo-fallback { display: flex; align-items: center; justify-content: center; background: var(--surface-hover); color: var(--text-tertiary); font-size: 15px; }
+.apk-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.apk-title { color: var(--text-primary); font-size: 14px; font-weight: 500; line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.apk-pkg { color: var(--text-tertiary); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.album-form { display: flex; flex-direction: column; gap: 12px; }
+.album-form label { display: flex; flex-direction: column; gap: 6px; color: var(--text-secondary); font-size: 13px; }
+.album-form input, .album-form textarea { padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface); color: var(--text-primary); font-size: 14px; font-family: inherit; outline: none; }
+.album-form input:focus, .album-form textarea:focus { border-color: var(--brand-primary); box-shadow: 0 0 0 3px var(--brand-soft); }
 .dialog-actions { justify-content: flex-end; }
 .empty-wrapper { display: flex; flex-direction: column; align-items: center; gap: var(--space-4); padding: var(--space-10) 0; }
 </style>

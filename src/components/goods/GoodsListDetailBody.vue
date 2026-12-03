@@ -61,7 +61,9 @@
               <AppButton v-if="isOwner" size="sm" variant="soft" icon="fas fa-plus" @click="pickerOpen = true">
                 添加好物
               </AppButton>
-            <AppButton v-if="canOrder" size="sm" variant="ghost" :disabled="loading" @click="openOrder">调整顺序</AppButton>
+              <AppButton v-if="canOrder" size="sm" variant="secondary" icon="fas fa-arrow-up-wide-short" :disabled="loading" @click="openOrder">
+                调整顺序
+              </AppButton>
               <AppButton v-if="kind === 'ranking'" size="sm" variant="secondary" icon="fas fa-user-plus" @click="openInvite">
                 邀请推荐
               </AppButton>
@@ -388,13 +390,23 @@ const openVote = computed(() => {
 });
 
 const isOwner = computed(() => Boolean(accountUid.value) && String(feedUid.value) === accountUid.value);
-const orderableItems = computed(() => items.value.map(item => ({ id: String(item?.id ?? ''), title: getRankingProduct(item).title || item?.goods_title || '未知商品' })));
+const orderableItems = computed(() => items.value.map(item => {
+  const product = getRankingProduct(item);
+  const price = String(item?.price || product.price || '').trim();
+  const icon = String(item?.cover || item?.pic || product.cover || '').trim();
+  return {
+    id: String(item?.id ?? ''),
+    title: product.title || item?.goods_title || '未知商品',
+    subtitle: price ? (/^[¥￥]/.test(price) ? price : `¥${price}`) : '',
+    icon,
+  };
+}));
 const canOrder = computed(() => {
   const ids = orderableItems.value.map(item => item.id);
   return isOwner.value && props.kind === 'lists' && ids.length > 1 && ids.every(id => /^[1-9]\d*$/.test(id)) && new Set(ids).size === ids.length;
 });
 const orderOpen = ref(false);
-const orderDraft = ref<{ id: string; title: string }[]>([]);
+const orderDraft = ref<{ id: string; title: string; subtitle?: string; icon?: string }[]>([]);
 const originalOrder = ref<string[]>([]);
 const orderSaving = ref(false);
 const orderError = ref('');
@@ -845,7 +857,7 @@ async function refreshMobilePage() { await loadFeed(); await loadComments(true);
   flex-wrap: wrap;
   gap: var(--space-2);
 }
-.goods-order-error { color: var(--danger); font-size: 13px; }
+.goods-order-error { margin: 10px 0 0; padding: 8px 12px; border-radius: var(--radius-control); background: rgba(239, 68, 68, 0.08); color: var(--danger); font-size: 13px; }
 
 .items-section,
 .replies-section {

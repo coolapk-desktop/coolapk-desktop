@@ -355,8 +355,10 @@
                   {{ getHistoryDiffBadge(item, index)?.text }}
                 </span>
               </div>
-              <time class="history-time">{{ formatHistoryDate(item) }}</time>
-              <AppButton v-if="!isCurrentHistory(item, index) && historyVersionId(item)" size="sm" variant="ghost" class="history-version-open" @click.stop="openHistoryVersion(item, index)">查看此版本</AppButton>
+              <div class="history-version-right">
+                <time class="history-time">{{ formatHistoryDate(item) }}</time>
+                <AppButton v-if="!isCurrentHistory(item, index) && historyVersionId(item)" size="sm" variant="secondary" class="history-version-open" @click.stop="openHistoryVersion(item, index)">查看此版本</AppButton>
+              </div>
             </div>
             <h4 v-if="getHistoryTitle(item)" class="history-title">{{ getHistoryTitle(item) }}</h4>
             <div class="history-text diff-content-container" v-html="getHistoryDiffHtml(item, index)"></div>
@@ -369,7 +371,10 @@
       <LoadingState v-if="historyVersionLoading" text="正在加载历史版本…" />
       <ErrorState v-else-if="historyVersionError" title="历史版本加载失败" :message="historyVersionError" @retry="loadHistoryVersion" />
       <article v-else-if="historyVersion" class="history-version-detail">
-        <time v-if="historyVersionTarget?.date" class="history-time">{{ historyVersionTarget.date }}</time>
+        <div class="history-version-meta">
+          <time v-if="historyVersionTarget?.date" class="history-time"><i class="far fa-clock" aria-hidden="true"></i> {{ historyVersionTarget.date }}</time>
+          <span class="history-snapshot-badge">历史快照 · 只读</span>
+        </div>
         <h3 v-if="getHistoryTitle(historyVersion)" class="history-title">{{ getHistoryTitle(historyVersion) }}</h3>
         <div class="history-text" v-html="formatHistoryHtml(historyVersion)" @click="handleAnchorClick(router, $event)"></div>
         <FeedImageGrid :images="extractFeedImageInputs(historyVersion)" />
@@ -2609,8 +2614,12 @@ defineExpose({
   border-radius: var(--radius-control);
   background-color: var(--background-secondary);
 }
-.history-version-detail { display: grid; gap: 12px; }
-.history-version-detail .history-text { margin: 0; }
+.history-version-detail { display: flex; flex-direction: column; gap: 12px; }
+.history-version-meta { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding: 8px 12px; border: 1px solid var(--border-light); border-radius: var(--radius-control); background-color: var(--background-secondary); }
+.history-version-meta .history-time { display: inline-flex; align-items: center; gap: 6px; }
+.history-snapshot-badge { padding: 2px 8px; border-radius: var(--radius-pill); background: var(--surface-hover); color: var(--text-tertiary); font-size: 11px; font-weight: 500; }
+.history-version-detail .history-title { margin: 0; font-size: 16px; font-weight: 600; line-height: 1.45; }
+.history-version-detail .history-text { margin: 0; font-size: var(--font-size-body, 15px); line-height: 1.75; }
 .history-version-open { flex-shrink: 0; }
 
 .history-item::before {
@@ -2632,16 +2641,26 @@ defineExpose({
 
 .history-version-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 6px 12px;
   margin-bottom: 9px;
+}
+
+.history-version-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+  margin-left: auto;
 }
 
 .history-version {
   color: var(--text-secondary);
   font-size: var(--font-size-caption);
   font-weight: var(--font-weight-semibold);
+  white-space: nowrap;
 }
 
 .history-version.is-current {
@@ -2654,6 +2673,8 @@ defineExpose({
 .history-time {
   color: var(--text-tertiary);
   font-size: var(--font-size-caption);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
 .history-title {
