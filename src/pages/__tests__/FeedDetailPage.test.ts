@@ -4,9 +4,10 @@ import { defineComponent, inject, ref } from 'vue';
 import { mobileDetailActionsHiddenKey } from '../../composables/useMobileReadingNavigation';
 import { routeNavigationIsHistory } from '../../utils/routeScroll';
 import { feedPageVisibleKey } from '../../utils/feedPageVisibility';
+import { clearFeedRelatedCache } from '../../utils/relatedLinks';
 
-const mocks = vi.hoisted(() => ({ routeFullPath: { value: '/feed/42' }, routeParams: { value: { feedId: '42' } as Record<string, string> }, detail: vi.fn(), context: vi.fn(), save: vi.fn(), back: vi.fn(), replace: vi.fn(), query: { replyId: '123' } as Record<string, string>, history: { back: '/' as string | null }, mobile: { value: true } as { value: boolean } }));
-vi.mock('../../api/coolapk', () => ({ CoolapkTauriAPI: { getFeedDetail: mocks.detail } }));
+const mocks = vi.hoisted(() => ({ routeFullPath: { value: '/feed/42' }, routeParams: { value: { feedId: '42' } as Record<string, string> }, detail: vi.fn(), related: vi.fn(), context: vi.fn(), save: vi.fn(), back: vi.fn(), replace: vi.fn(), query: { replyId: '123' } as Record<string, string>, history: { back: '/' as string | null }, mobile: { value: true } as { value: boolean } }));
+vi.mock('../../api/coolapk', () => ({ CoolapkTauriAPI: { getFeedDetail: mocks.detail, getFeedRelatedRecommendations: mocks.related } }));
 vi.mock('../../stores/app', () => ({ useAppStore: () => ({ getFeedDetailContext: mocks.context, setFeedDetailContext: mocks.save }) }));
 // 实例归属改看「路径 + 动态 id」，因此路由 mock 需要可变的 path 与 params（不再是纯 fullPath 比对）。
 vi.mock('vue-router', async () => {
@@ -92,6 +93,8 @@ describe('官方详情评论加载', () => {
     } finally { wrapper.unmount(); }
   });
   beforeEach(() => {
+    clearFeedRelatedCache();
+    mocks.related.mockResolvedValue({ code: 200, data: [] });
     mocks.routeFullPath.value = '/feed/42';
     mocks.routeParams.value = { feedId: '42' };
     routeNavigationIsHistory.value = false;
@@ -308,6 +311,8 @@ describe('详情页在桌面布局下按开关切换分栏', () => {
   };
 
   beforeEach(() => {
+    clearFeedRelatedCache();
+    mocks.related.mockResolvedValue({ code: 200, data: [] });
     // jsdom 默认 1024：>= 1000，属桌面分栏区间
     Object.defineProperty(window, 'innerWidth', { value: 1200, configurable: true, writable: true });
     // 分栏只在非官方移动详情下生效，把文件层 mock 的官方移动详情关掉。
@@ -378,5 +383,78 @@ describe('详情页在桌面布局下按开关切换分栏', () => {
     await flushPromises();
     expect(wrapper.find('.split-stub').exists()).toBe(false);
     wrapper.unmount();
+  });
+});
+
+describe('动态详情相关阅读渲染与缓存', () => {
+  beforeEach(() => {
+    clearFeedRelatedCache();
+    mocks.routeFullPath.value = '/feed/75394260';
+    mocks.routeParams.value = { feedId: '75394260' };
+    mocks.query = {};
+    mocks.context.mockReturnValue(null);
+    mocks.mobile.value = true;
+    useSettingsStore().settings.desktopCommentsOnRight = false;
+    mocks.detail.mockResolvedValue({ data: { id: '75394260', uid: '1', username: '作者', message: '原动态正文' } });
+    mocks.related.mockReset();
+  });
+
+  it('在移动单栏与桌面分栏的 #after-content 插槽中渲染相关阅读，重开同一动态时保留已缓存条目', async () => {
+    mocks.related.mockResolvedValueOnce({
+      code: 200,
+      data: [
+        {
+          entityType: 'card',
+          entities: [
+            {
+              id: 75400212,
+              entityType: 'feed',
+              title: 'x游魂混的动态',
+              message_title: '',
+              message: '#酷安夜话# 一条真实的相关动态正文',
+              username: 'x游魂混',
+              likenum: 66,
+              replynum: 19,
+            },
+          ],
+        },
+      ],
+    });
+
+    const slotCard = { template: '<article class="card-host"><slot name="after-content" /></article>' };
+    const routerLinkStub = { props: ['to'], template: '<a :href="to" class="related-link-item"><slot /></a>' };
+
+    const first = mount(FeedDetailPage, {
+      props: { feedId: '75394260' },
+      global: { stubs: { FeedCard: slotCard, FeedDetailSplitLayout: slotCard, RouterLink: routerLinkStub } },
+    });
+    try {
+      await flushPromises();
+      expect(mocks.related).toHaveBeenCalledTimes(1);
+      expect(first.find('.feed-related-links').exists()).toBe(true);
+      expect(first.text()).toContain('#酷安夜话# 一条真实的相关动态正文');
+      expect(first.text()).toContain('x游魂混');
+      expect(first.text()).toContain('66 赞 · 19 评论');
+    } finally {
+      first.unmount();
+    }
+
+    // 重开同一动态（即使切换到桌面分栏且服务端不再返回重复推荐），直接复用已缓存的相关阅读。
+    mocks.related.mockResolvedValueOnce({ code: 200, data: [] });
+    mocks.mobile.value = false;
+    Object.defineProperty(window, 'innerWidth', { value: 1280, configurable: true, writable: true });
+    useSettingsStore().settings.desktopCommentsOnRight = true;
+    const second = mount(FeedDetailPage, {
+      props: { feedId: '75394260' },
+      global: { stubs: { FeedCard: slotCard, FeedDetailSplitLayout: slotCard, RouterLink: routerLinkStub } },
+    });
+    try {
+      await flushPromises();
+      expect(mocks.related).toHaveBeenCalledTimes(1);
+      expect(second.find('.feed-related-links').exists()).toBe(true);
+      expect(second.text()).toContain('#酷安夜话# 一条真实的相关动态正文');
+    } finally {
+      second.unmount();
+    }
   });
 });

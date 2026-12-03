@@ -62,9 +62,14 @@ import QuestionAnswerCard from '../components/question/QuestionAnswerCard.vue';
 import LoadingState from '../components/common/LoadingState.vue';
 import ErrorState from '../components/common/ErrorState.vue';
 import EmptyState from '../components/common/EmptyState.vue';
-import { getSearchEntityKind, getSearchEntityRoute, isAnswerSearchEntity, isSponsorSearchEntity } from '../utils/searchEntities';
-import { htmlToPlainText } from '../utils/htmlText';
-import { filterCloudBlockedFeeds } from '../utils/cloudBlockedKeywords';
+import { isAnswerSearchEntity } from '../utils/searchEntities';
+import {
+  buildFeedRelatedLinks,
+  extractRelatedEntities,
+  readCachedFeedRelatedEntities,
+  writeCachedFeedRelatedEntities,
+} from '../utils/relatedLinks';
+import { logDiagnostic, summarizeDiagnosticError } from '../utils/diagnosticLogger';
 import FeedRelatedLinks from '../components/feed/FeedRelatedLinks.vue';
 import { useMobileLayout, useOfficialMobileFeedDetail, useWideSplitLayout } from '../composables/useOfficialMobileFeedDetail';
 import { usePageTabTitle } from '../composables/usePageTabTitle';
@@ -101,17 +106,7 @@ const commentHeaderJoined = ref(false);
 const refreshFeedCard = ref<InstanceType<typeof FeedCard> | null>(null);
 const refreshAnswerCard = ref<InstanceType<typeof QuestionAnswerCard> | null>(null);
 const relatedEntities = ref<Record<string, unknown>[]>([]);
-const relatedLinks = computed(() => {
-  const links = new Map<string, { to: string; title: string }>();
-  for (const item of filterCloudBlockedFeeds(relatedEntities.value)) {
-    if (isSponsorSearchEntity(item) || !['feed', 'question', 'answer'].includes(getSearchEntityKind(item))) continue;
-    const to = getSearchEntityRoute(item);
-    if (!to || !/^\/(?:feed|question)\/[1-9]\d*$/.test(to) || to === '/feed/' + props.feedId || links.has(to)) continue;
-    const title = htmlToPlainText(String(item.message_title || item.title || item.message || item.description || '')).trim();
-    if (title) links.set(to, { to, title });
-  }
-  return [...links.values()].slice(0, 5);
-});
+const relatedLinks = computed(() => buildFeedRelatedLinks(relatedEntities.value, props.feedId));
 let entryPositionApplied = false;
 // onActivated 在首次挂载时也会触发（晚于 onMounted），首次激活不重复请求详情。
 let activatedOnce = false;
@@ -388,21 +383,48 @@ watch(feedId, (nextFeedId) => {
 
 // 移动端下拉刷新复用当前页面的数据加载，保留筛选与页面实例。
 const mobileRefreshBusy = computed(() => loading.value);
-async function refreshMobilePage() { await fetchDetail(); await refreshFeedCard.value?.refreshComments?.(); await refreshAnswerCard.value?.refreshComments?.(); }
-// 相关推荐是可选内容，空列表和请求失败都不影响正文或评论。
-watch(() => feedDetail.value && !isAnswerDetail.value ? String(feedDetail.value.id || '') : '', async (id, _, onCleanup) => {
-  let active = true;
-  onCleanup(() => { active = false; });
-  relatedEntities.value = [];
-  if (!/^[1-9]\d*$/.test(id)) return;
+const relatedTargetFeedId = computed(() => feedDetail.value && !isAnswerDetail.value ? String(feedDetail.value.id || '') : '');
+let relatedRequestVersion = 0;
+
+async function loadRelatedRecommendations(id: string, force = false) {
+  const requestId = ++relatedRequestVersion;
+  if (!/^[1-9]\d*$/.test(id)) {
+    relatedEntities.value = [];
+    return;
+  }
+  const cached = readCachedFeedRelatedEntities(id);
+  if (cached.length) {
+    relatedEntities.value = cached;
+    if (!force) return;
+  } else if (!force) {
+    relatedEntities.value = [];
+  }
   try {
     const response = await CoolapkTauriAPI.getFeedRelatedRecommendations(id);
-    if (!active || response?.code !== 200 || !Array.isArray(response.data)) return;
-    relatedEntities.value = response.data.flatMap((row: Record<string, unknown>) => {
-      if (!row || typeof row !== 'object' || isSponsorSearchEntity(row)) return [];
-      return Array.isArray(row.entities) ? row.entities.filter(item => item && typeof item === 'object') : [row];
-    });
-  } catch { /* 正文已可独立使用 */ }
+    if (requestId !== relatedRequestVersion || relatedTargetFeedId.value !== id) return;
+    if (response?.code !== 200 || !Array.isArray(response.data)) return;
+    const entities = extractRelatedEntities(response.data);
+    if (buildFeedRelatedLinks(entities, id).length) {
+      relatedEntities.value = entities;
+      writeCachedFeedRelatedEntities(id, entities);
+    }
+  } catch (requestError) {
+    logDiagnostic('warn', 'feed', 'related_recommend_failed', `feed_id=${id} reason=${summarizeDiagnosticError(requestError)}`);
+  }
+}
+
+async function refreshMobilePage() {
+  await fetchDetail();
+  await Promise.all([
+    refreshFeedCard.value?.refreshComments?.(),
+    refreshAnswerCard.value?.refreshComments?.(),
+    relatedTargetFeedId.value ? loadRelatedRecommendations(relatedTargetFeedId.value, true) : Promise.resolve(),
+  ]);
+}
+// 相关推荐是可选内容，空列表和请求失败都不影响正文或评论。
+watch(relatedTargetFeedId, (id, _, onCleanup) => {
+  onCleanup(() => { relatedRequestVersion += 1; });
+  void loadRelatedRecommendations(id);
 }, { immediate: true });
 </script>
 
