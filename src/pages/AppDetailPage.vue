@@ -1403,6 +1403,7 @@ function goAlbum(item: any) {
 }
 
 onMounted(() => {
+  if (route.query.tab === 'comments') selectDetailTab('comments');
   if (!isWebBuild) void downloadStore.initialize();
   void fetchAppDetail();
 });

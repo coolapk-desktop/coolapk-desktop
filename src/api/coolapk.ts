@@ -1999,6 +1999,10 @@ export class CoolapkTauriAPI {
     return await this.getUserFeeds(uid, page, 'reply');
   }
 
+  static async getMyApkComments(accountUid: string, page = 1, firstItem = '', lastItem = '') {
+    return await invokeNative('get_my_apk_comments', { accountUid, page, firstItem, lastItem });
+  }
+
   static async getReceivedReplies(accountUid: string, page: number, firstItem = '', lastItem = '') {
     return await invokeNative('get_received_replies', { accountUid, page, firstItem, lastItem });
   }

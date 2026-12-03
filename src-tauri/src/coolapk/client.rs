@@ -7416,6 +7416,15 @@ impl CoolapkClient {
     }
 
     /// 官方「收到的回复」按回复 ID 翻页，账号取自当前登录会话。
+    /// 读取当前账号在应用详情发表的短评，独立于动态回复列表。
+    pub async fn get_my_apk_comments(&self, page: u32, first_item: &str, last_item: &str, account_uid: &str) -> Result<Value, String> {
+        let mut query = vec![("uid", account_uid.to_string()), ("page", page.max(1).to_string())];
+        if !first_item.is_empty() { query.push(("firstItem", first_item.to_string())); }
+        if !last_item.is_empty() { query.push(("lastItem", last_item.to_string())); }
+        wrap_api_data(self.request_api_from_with_validation("https://api.coolapk.com", Method::GET,
+            "/v6/user/apkCommentList", &query, None, None, Some(account_uid)).await?)
+    }
+
     pub async fn get_received_replies(&self, page: u32, first_item: &str, last_item: &str, account_uid: &str) -> Result<Value, String> {
         let mut query = vec![("page", page.max(1).to_string())];
         if !first_item.is_empty() { query.push(("firstItem", first_item.to_string())); }
