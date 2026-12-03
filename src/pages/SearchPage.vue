@@ -27,6 +27,7 @@
               </button>
             </div>
           </div>
+          <SavedSearches :query="searchPresetQuery" />
         </div>
 
         <div v-if="queryStr && !isScopedSearch" class="search-tabs custom-scrollbar" @wheel="handleSearchTabsWheel">
@@ -107,6 +108,7 @@ import EntityFilterBar from '../components/common/EntityFilterBar.vue';
 import LoadingState from '../components/common/LoadingState.vue';
 import SearchHotListCard from '../components/search/SearchHotListCard.vue';
 import SearchResultItem from '../components/search/SearchResultItem.vue';
+import SavedSearches from '../components/search/SavedSearches.vue';
 import { useAuthStore } from '../stores/auth';
 import { useSettingsStore } from '../stores/settings';
 import { useUserRelationsStore } from '../stores/userRelations';
@@ -498,6 +500,14 @@ function selectSuggestion(item: SearchEntity) {
 
 // 同条件再按回车不会改变路由，watch 不触发；这里主动重置页签数据并重新搜索。
 const SEARCH_ROUTE_QUERY_KEYS = ['q', 'tab', 'pageType', 'pageParam', 'feedType', 'sort'] as const;
+const searchPresetQuery = computed(() => ({
+  q: queryStr.value,
+  tab: activeTab.value,
+  pageType: readQueryString(route.query.pageType),
+  pageParam: readQueryString(route.query.pageParam),
+  sort: ['feed', 'all'].includes(activeTab.value) ? feedSearchSort.value : '',
+  feedType: isAskTab.value ? askFeedType.value : '',
+}));
 
 function searchRouteSignature(query: Record<string, string>): string {
   return JSON.stringify(SEARCH_ROUTE_QUERY_KEYS.map((key) => String(query[key] ?? '')));

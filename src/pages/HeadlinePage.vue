@@ -53,6 +53,7 @@ import EmptyState from '../components/common/EmptyState.vue';
 import ErrorState from '../components/common/ErrorState.vue';
 import { useSettingsStore } from '../stores/settings';
 import { useHomeBlockedNodesStore } from '../stores/homeBlockedNodes';
+import { filterCloudBlockedFeeds } from '../utils/cloudBlockedKeywords';
 import { hasFeedRenderableContent, shouldHideFeed } from '../utils/feedFilter';
 
 const settingsStore = useSettingsStore();
@@ -67,7 +68,7 @@ const tabs = [
 const page = ref(1);
 const feeds = ref<any[]>([]);
 const blockedNodes = useHomeBlockedNodesStore();
-const visibleFeeds = computed(() => activeTab.value === 'headline' ? feeds.value.filter(item => !blockedNodes.shouldHide(item)) : feeds.value);
+const visibleFeeds = computed(() => filterCloudBlockedFeeds(activeTab.value === 'headline' ? feeds.value.filter(item => !blockedNodes.shouldHide(item)) : feeds.value));
 const loading = ref(false);
 const loadingMore = ref(false);
 const noMore = ref(false);

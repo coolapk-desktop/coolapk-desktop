@@ -5007,7 +5007,7 @@ impl CoolapkClient {
         request_hash: &str,
         pictures: &[String],
     ) -> Result<Value, String> {
-        if id.is_empty() || !id.bytes().all(|b| b.is_ascii_digit()) || !["feed", "reply"].contains(&report_type)
+        if id.is_empty() || !id.bytes().all(|b| b.is_ascii_digit()) || !["feed", "reply", "feed_reply"].contains(&report_type)
             || reason.trim().is_empty() || reason.len() > 1000 || request_hash.is_empty()
             || request_hash.len() > 128 || custom_reason.len() > 4000 || pictures.len() > 9 {
             return Err("举报参数无效".to_string());
@@ -6873,6 +6873,39 @@ impl CoolapkClient {
         Ok(json!({ "code": 200, "data": nodes }))
     }
 
+    /// 账号屏蔽词与屏蔽节点保存在同一配置中，只返回 word 条目。
+    pub async fn get_cloud_blocked_keywords(&self, account_uid: &str) -> Result<Value, String> {
+        let response = wrap_api_data(self.request_api_from_with_validation("https://api.coolapk.com", Method::GET,
+            "/v6/user/spamWordList", &[], None, None, Some(account_uid)).await?)?;
+        let data = response.get("data").unwrap_or(&Value::Null);
+        let config = data.get("spam_word_config").unwrap_or(data);
+        let decoded;
+        let config = match config.as_str() {
+            Some(value) if value.trim().is_empty() => &Value::Null,
+            Some(value) => {
+                decoded = serde_json::from_str::<Value>(value).map_err(|_| "屏蔽词配置格式无效")?;
+                &decoded
+            }
+            None => config,
+        };
+        if !config.is_null() && !config.is_object() { return Err("屏蔽词配置格式无效".into()); }
+        let words: Vec<&str> = config.get("word").and_then(Value::as_array).into_iter().flatten()
+            .filter_map(|row| row.as_str().or_else(|| row.get("title").and_then(Value::as_str)))
+            .map(str::trim).filter(|word| !word.is_empty()).collect();
+        Ok(json!({ "code": 200, "data": words }))
+    }
+
+    pub async fn set_cloud_blocked_keyword(&self, word: &str, blocked: bool, account_uid: &str) -> Result<Value, String> {
+        let word = word.trim();
+        if word.is_empty() || word.encode_utf16().count() > 50 || word.chars().any(char::is_control) {
+            return Err("屏蔽关键词须为 1 至 50 个字符".into());
+        }
+        let action = if blocked { "add" } else { "cancel" };
+        let form = [("key", "spam_word_config".to_string()), ("value", json!({ "word": { (action): word } }).to_string())];
+        wrap_api_data(self.request_api_from_with_validation("https://api.coolapk.com", Method::POST,
+            "/v6/account/updateConfig", &[], Some(&form), None, Some(account_uid)).await?)
+    }
+
     /// 只提交节点的增删项，保留官方客户端中的屏蔽关键词和用户。
     pub async fn set_home_blocked_node(&self, full_id: &str, title: &str, blocked: bool) -> Result<Value, String> {
         let full_id = full_id.trim();
@@ -7456,6 +7489,21 @@ impl CoolapkClient {
     }
 
     pub(super) async fn send_private_message_for_account(&self, uid: &str, message: &str, expected_uid: Option<&str>) -> Result<Value, String> {
+        self.send_private_message_payload(uid, message, expected_uid, None).await
+    }
+
+    pub async fn send_private_feed_card(&self, uid: &str, message: &str, card: Value, account_uid: &str) -> Result<Value, String> {
+        let path = card.get("url").and_then(Value::as_str).unwrap_or_default();
+        let valid_path = path.strip_prefix("/feed/").is_some_and(|id| !id.is_empty() && id.bytes().all(|part| part.is_ascii_digit()));
+        let valid_link = reqwest::Url::parse(message).is_ok_and(|link| link.scheme() == "https" && matches!(link.host_str(), Some("www.coolapk.com" | "coolapk.com" | "m.coolapk.com")) && link.path() == path && link.username().is_empty() && link.password().is_none());
+        let payload = card.to_string();
+        if !valid_path || !valid_link || card.get("type").and_then(Value::as_str) != Some("feed") || payload.len() > 8192 || account_uid.trim().is_empty() {
+            return Err("分享卡片资料无效".to_string());
+        }
+        self.send_private_message_payload(uid, message, Some(account_uid), Some(payload)).await
+    }
+
+    async fn send_private_message_payload(&self, uid: &str, message: &str, expected_uid: Option<&str>, card: Option<String>) -> Result<Value, String> {
         let uid = uid.trim();
         if uid.is_empty() || !uid.chars().all(|ch| ch.is_ascii_digit()) {
             return Err("目标用户 UID 格式无效".to_string());
@@ -7467,13 +7515,16 @@ impl CoolapkClient {
         let token = self.get_token()?;
         let mut url = reqwest::Url::parse("https://api.coolapk.com/v6/message/send")
             .map_err(|e| format!("私信接口地址无效: {e}"))?;
-        url.query_pairs_mut()
-            .append_pair("uid", uid)
-            .append_pair("quick_reply", "1");
-        let form = reqwest::multipart::Form::new()
+        url.query_pairs_mut().append_pair("uid", uid);
+        let mut form = reqwest::multipart::Form::new()
             .text("message", message.to_string())
             .text("message_pic", "")
             .text("message_extra", "");
+        if let Some(card) = card {
+            form = form.text("message_card", card);
+        } else {
+            url.query_pairs_mut().append_pair("quick_reply", "1");
+        }
 
         let mut request = self.apply_device_profile(
             self.api_client()?
@@ -10299,6 +10350,26 @@ impl CoolapkClient {
         }
         let raw = self.api_get("/v6/goodsList/list", &query).await?;
         Ok(json!({ "code": 200, "data": Self::extract_entity_rows(&raw) }))
+    }
+
+    /// 店铺编辑复用官方个人资料返回的 goods_store_row。
+    pub async fn edit_goods_store(&self, store_name: &str, cover: &str, description: &str, top_ids: &[String], account_uid: &str) -> Result<Value, String> {
+        let store_name = store_name.trim();
+        if store_name.is_empty() || store_name.encode_utf16().count() > 30 || description.encode_utf16().count() > 200
+            || top_ids.len() > 100 || top_ids.iter().any(|id| id.is_empty() || id.len() > 20 || !id.bytes().all(|ch| ch.is_ascii_digit())) {
+            return Err("店铺资料格式无效".into());
+        }
+        if !cover.is_empty() {
+            let url = reqwest::Url::parse(cover).map_err(|_| "店铺封面地址无效")?;
+            if !matches!(url.scheme(), "http" | "https") || !url.username().is_empty() || url.password().is_some()
+                || !url.host_str().is_some_and(|host| host == "coolapk.com" || host.ends_with(".coolapk.com")) {
+                return Err("店铺封面须使用酷安图片地址".into());
+            }
+        }
+        let form = [("store_name", store_name.to_string()), ("cover", cover.to_string()),
+            ("description", description.trim().to_string()), ("top_ids", top_ids.join(","))];
+        wrap_api_data(self.request_api_from_with_validation("https://api.coolapk.com", Method::POST,
+            "/v6/goods/editGoodsStoreInfo", &[], Some(&form), None, Some(account_uid)).await?)
     }
 
     /// 用户商品店铺条目列表

@@ -945,6 +945,14 @@ export class CoolapkTauriAPI {
     return await invokeNative('list_chat_history', { ukey, page, firstItem, lastItem });
   }
 
+  static async getCloudBlockedKeywords(accountUid: string) {
+    return await invokeNative('get_cloud_blocked_keywords', { accountUid });
+  }
+
+  static async setCloudBlockedKeyword(word: string, blocked: boolean, accountUid: string) {
+    return await invokeNative('set_cloud_blocked_keyword', { word, blocked, accountUid }, { retry: false });
+  }
+
   static async getHomeBlockedNodes() {
     return await invokeNative('get_home_blocked_nodes');
   }
@@ -967,6 +975,10 @@ export class CoolapkTauriAPI {
 
   static async deleteMessageChat(ukey: string) {
     return await invokeNative('delete_message_chat', { ukey });
+  }
+
+  static async sendPrivateFeedCard(uid: string, message: string, card: import('../utils/privateFeedCard').PrivateFeedCard, accountUid: string) {
+    return await invokeNative('send_private_feed_card', { uid, message, card, accountUid }, { retry: false });
   }
 
   static async sendPrivateMessage(uid: string, message: string, options?: { retry: boolean }) {
@@ -2148,6 +2160,10 @@ export class CoolapkTauriAPI {
       goodsId: options.goodsId || '',
       page: options.page || 1,
     }, { retry: true, kind: 'feed' });
+  }
+
+  static async editGoodsStore(storeName: string, cover: string, description: string, topIds: string[], accountUid: string) {
+    return await invokeNative('edit_goods_store', { storeName, cover, description, topIds, accountUid }, { retry: false });
   }
 
   static async getGoodsStoreItems(uid: string, page: number = 1) {

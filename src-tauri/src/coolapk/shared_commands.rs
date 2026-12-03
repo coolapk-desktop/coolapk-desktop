@@ -847,6 +847,14 @@ async fn get_product_detail_by_name(state,
     state.client.get_product_detail_by_name(&name).await
 }
 
+async fn get_cloud_blocked_keywords(state, account_uid: String) -> Value {
+    state.client.get_cloud_blocked_keywords(&account_uid).await
+}
+
+async fn set_cloud_blocked_keyword(state, word: String, blocked: bool, account_uid: String) -> Value {
+    state.client.set_cloud_blocked_keyword(&word, blocked, &account_uid).await
+}
+
 async fn get_home_blocked_nodes(state) -> Value {
     state.client.get_home_blocked_nodes().await
 }
@@ -1307,6 +1315,10 @@ async fn delete_message_chat(state,
     ukey: String,
 ) -> Value {
     state.client.delete_message_chat(&ukey).await
+}
+
+async fn send_private_feed_card(state, uid: String, message: String, card: Value, account_uid: String) -> Value {
+    state.client.send_private_feed_card(&uid, &message, card, &account_uid).await
 }
 
 async fn send_private_message(state,
@@ -1868,6 +1880,10 @@ async fn get_goods_list(state,
     page: u32,
 ) -> Value {
     state.client.get_goods_list(&uid, &goods_id, page).await
+}
+
+async fn edit_goods_store(state, store_name: String, cover: String, description: String, top_ids: Vec<String>, account_uid: String) -> Value {
+    state.client.edit_goods_store(&store_name, &cover, &description, &top_ids, &account_uid).await
 }
 
 async fn get_goods_store_items(state,

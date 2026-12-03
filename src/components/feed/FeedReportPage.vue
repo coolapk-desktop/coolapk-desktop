@@ -1,10 +1,10 @@
 <template>
   <section class="feed-report-page custom-scrollbar">
-    <header class="report-header"><button aria-label="返回" @click="goBack"><i class="fas fa-arrow-left"></i></button><h1>举报{{ report?.type === 'reply' ? '回复' : '动态' }}</h1></header>
+    <header class="report-header"><button aria-label="返回" @click="goBack"><i class="fas fa-arrow-left"></i></button><h1>举报{{ isReplyReport ? '回复' : '动态' }}</h1></header>
     <div v-if="loading" class="report-state"><LoadingState text="正在加载举报表单…" /></div>
     <div v-else-if="loadError" class="report-state"><ErrorState :message="loadError" @retry="load" /></div>
     <template v-else-if="report">
-      <h2 class="report-section-title">举报{{ report.type === 'reply' ? '回复' : '动态' }}</h2>
+      <h2 class="report-section-title">举报{{ isReplyReport ? '回复' : '动态' }}</h2>
       <div class="report-target">
         <div class="report-author"><AppAvatar :src="report.avatar" :size="28" /><span>{{ report.author }}</span></div>
         <div class="report-content" v-html="report.content" @click="handleAnchorClick(router, $event)"></div>
@@ -32,7 +32,7 @@
 </template>
 
 <script setup lang="ts">
-import { onBeforeUnmount, ref } from 'vue';
+import { computed, onBeforeUnmount, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { CoolapkTauriAPI } from '../../api/coolapk';
 import { parseFeedReport } from '../../utils/feedReport';
@@ -44,6 +44,7 @@ import LoadingState from '../common/LoadingState.vue';
 import ErrorState from '../common/ErrorState.vue';
 const props = defineProps<{ url: string }>();
 const router = useRouter();
+const isReplyReport = computed(() => /type=(?:feed_)?reply(?:&|$)/.test(props.url));
 const report = ref<ReturnType<typeof parseFeedReport> | null>(null);
 const loading = ref(false), loadError = ref(''), reason = ref(''), customReason = ref('');
 const submitting = ref(false), submitted = ref(false), submitError = ref(''), successMessage = ref('');

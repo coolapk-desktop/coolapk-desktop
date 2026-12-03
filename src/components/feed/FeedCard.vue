@@ -306,7 +306,7 @@
     </div>
 
     <FeedDyhShareDialog :is-open="dyhShareOpen" :feed-id="String(feed.id)" @close="dyhShareOpen = false" />
-    <PrivateShareDialog v-if="privateShareOpen" :open="privateShareOpen" :title="replyMode ? '分享回复到私信' : '分享动态到私信'" :link="privateShareLink" @close="privateShareOpen = false" />
+    <PrivateShareDialog v-if="privateShareOpen" :open="privateShareOpen" :title="replyMode ? '分享回复到私信' : '分享动态到私信'" :link="privateShareLink" :card="replyMode ? null : createPrivateFeedCard(feed, feedImages)" @close="privateShareOpen = false" />
     <SecondHandPriceDialog
       v-if="secondHandPriceOpen && secondHandInfo"
       :key="feed.id"
@@ -396,6 +396,7 @@
 </template>
 
 <script setup lang="ts">
+import { createPrivateFeedCard } from '../../utils/privateFeedCard';
 import { htmlToPlainText } from '../../utils/htmlText';
 import { isFeedEdited } from '../../utils/feedEditStatus';
 import { handleAnchorClick } from '../../utils/anchorClick';
