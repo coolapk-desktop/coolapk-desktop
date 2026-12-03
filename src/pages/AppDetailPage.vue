@@ -246,6 +246,9 @@
         </div>
 
         <div v-else class="versions-list">
+          <div v-if="versionsList.length > 1" class="version-compare-toolbar">
+            <AppButton size="sm" variant="secondary" icon="fas fa-code-compare" @click="openVersionCompare">对比版本</AppButton>
+          </div>
           <div v-for="(ver, idx) in versionsList" :key="idx" class="version-card">
             <div class="version-card-main">
               <span class="version-name">{{ versionName(ver) }}</span>
@@ -266,6 +269,27 @@
           </div>
         </div>
       </template>
+
+      <AppDialog v-if="versionCompareOpen && versionsList.length > 1" :is-open="true" title="对比应用版本" :width="740" @close="versionCompareOpen = false">
+        <div class="version-comparison">
+          <section v-for="(selected, column) in comparisonSelection" :key="column" class="version-comparison-column">
+            <label>{{ column === 0 ? '版本一' : '版本二' }}
+              <select v-model.number="comparisonSelection[column]" :aria-label="column === 0 ? '选择版本一' : '选择版本二'">
+                <option v-for="(item, index) in versionsList" :key="index" :value="index" :disabled="index === comparisonSelection[1 - column]">{{ versionName(item) }}{{ versionCodeOf(item) ? ' · ' + versionCodeOf(item) : '' }}</option>
+              </select>
+            </label>
+            <template v-if="versionsList[selected]">
+              <dl>
+                <dt>版本号</dt><dd>{{ versionCodeOf(versionsList[selected]) || '—' }}</dd>
+                <dt>发布日期</dt><dd>{{ versionDate(versionsList[selected]) || '—' }}</dd>
+                <dt>包体大小</dt><dd>{{ versionSize(versionsList[selected]) || '—' }}</dd>
+              </dl>
+              <h4>更新说明</h4>
+              <p>{{ versionLog(versionsList[selected]) || '暂无更新说明' }}</p>
+            </template>
+          </section>
+        </div>
+      </AppDialog>
 
       <!-- Tab: 发现者 -->
       <template v-if="activeDetailTab === 'discoverers'">
@@ -621,6 +645,15 @@ const discussionsNoMore = ref(false);
 const discussionsError = ref('');
 
 const versionsList = ref<any[]>([]);
+const versionCompareOpen = ref(false);
+const comparisonSelection = ref([0, 1]);
+
+function openVersionCompare() {
+  // 沿用版本历史里的条目，按索引区分同名但版本号不同的更新包。
+  comparisonSelection.value = [0, 1];
+  versionCompareOpen.value = true;
+}
+watch(versionsList, () => { versionCompareOpen.value = false; });
 const versionsLoading = ref(false);
 const versionsError = ref('');
 
@@ -1983,6 +2016,18 @@ async function refreshMobilePage() { await fetchAppDetail(); if (activeDetailTab
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+.version-compare-toolbar { display: flex; justify-content: flex-end; }
+.version-comparison { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.version-comparison-column { min-width: 0; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-card); }
+.version-comparison-column label { display: grid; gap: 6px; }
+.version-comparison-column select { min-width: 0; width: 100%; min-height: 40px; padding: 6px; border: 1px solid var(--border); border-radius: var(--radius-control); color: var(--text-primary); background: var(--surface); font: inherit; }
+.version-comparison-column dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 10px; margin: 12px 0; }
+.version-comparison-column dt { color: var(--text-secondary); }
+.version-comparison-column dd { margin: 0; overflow-wrap: anywhere; }
+.version-comparison-column h4 { margin: 12px 0 6px; }
+.version-comparison-column p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 720px) { .version-comparison { grid-template-columns: minmax(0, 1fr); } }
 
 .versions-list {
   display: flex;
