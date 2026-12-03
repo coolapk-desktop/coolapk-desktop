@@ -186,8 +186,26 @@ function normalizeCoolapkNestedTopicRoute(href: string): string | null {
   return normalizeCoolapkTopicFeedRoute(nestedUrl) || normalizeCoolapkTopicListRoute(nestedPath) || normalizeCoolapkTopicRoute(nestedPath);
 }
 
+/**
+ * 识别酷安 APK 专用的原生广告 SDK 路由（如 `/clickUrl/csjMallFeedList?posId=...`）。
+ * 这类入口在官方 APK 中由穿山甲等原生广告 SDK 承接，没有对应的 `/v6/page/dataList` 列表接口。
+ */
+export function isCoolapkNativeAdClickUrl(href: unknown): boolean {
+  const raw = String(href || '').trim();
+  if (!raw) return false;
+  const path = extractCoolapkPath(raw) || raw.replace(/^#/, '');
+  if (/^\/clickurl(?:\/|\?|#|$)/i.test(path)) return true;
+  const pageMatch = path.match(/^\/page\?(.+)$/i);
+  if (!pageMatch) return false;
+  const nested = new URLSearchParams(pageMatch[1]).get('url')?.trim() || '';
+  if (!nested) return false;
+  const nestedPath = extractCoolapkPath(nested) || nested.replace(/^#/, '');
+  return /^\/clickurl(?:\/|\?|#|$)/i.test(nestedPath);
+}
+
 /** 将酷安服务端动态列表页转换为桌面端的通用列表路由。 */
 export function normalizeCoolapkPageRoute(href: string): string | null {
+  if (isCoolapkNativeAdClickUrl(href)) return null;
   const path = extractCoolapkPath(href);
   if (!path) return null;
 
@@ -284,6 +302,7 @@ function decodeDiscoverySegment(value: string): string {
 
 /** 将酷安站内 URL、Hash 页面和桌面端已有页面统一转换为本地路由。 */
 export function normalizeCoolapkRoute(href: string): string | null {
+  if (isCoolapkNativeAdClickUrl(href)) return null;
   const path = extractCoolapkPath(href);
   if (!path) return null;
 

@@ -36,7 +36,6 @@
         </div>
 
         <div class="topic-actions">
-          <button v-if="privateTopicCard" type="button" class="topic-share-btn" aria-label="分享话题到私信" title="分享话题到私信" @click="openPrivateShare"><i class="far fa-envelope" aria-hidden="true"></i></button>
           <button v-if="showTopicPublish && !mobileLayout" class="topic-publish-inline" type="button" :aria-haspopup="publishRestricted ? undefined : 'dialog'" @click="openTopicPublish">
             {{ publishRestricted ? '申请发布权限' : '发布' }}
           </button>
@@ -58,7 +57,6 @@
     </div>
     <TopicRatingSummary v-if="ratingAvailable" :detail="topicDetail" @detail="openRatings" />
     <NodeFollowersDialog v-if="followersOpen" kind="topic" :target="tag" @close="followersOpen = false" />
-    <PrivateShareDialog v-if="privateShareOpen && privateTopicCard" :open="true" title="分享话题到私信" :link="'https://www.coolapk.com' + privateTopicCard.url" :card="privateTopicCard" @close="privateShareOpen = false" />
     </div>
 
     <!-- 保留「正在加载话题概况...」大白框转圈 -->
@@ -152,8 +150,6 @@
 </template>
 
 <script setup lang="ts">
-import PrivateShareDialog from '../components/feed/PrivateShareDialog.vue';
-import { parsePrivateFeedCard } from '../utils/privateFeedCard';
 import { vPullRefresh } from '../directives/pullRefresh';
 import { ref, computed, onMounted, onActivated, onDeactivated, nextTick, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
@@ -177,7 +173,7 @@ import TopicRatingSummary from '../components/topic/TopicRatingSummary.vue';
 import TopicMyRatingCard from '../components/topic/TopicMyRatingCard.vue';
 import { hasTopicRating } from '../utils/topicRating';
 import { showToast } from '../utils/toast';
-import { normalizeCoolapkPageRoute, normalizeCoolapkRoute } from '../utils/coolapkRoute';
+import { isCoolapkNativeAdClickUrl, normalizeCoolapkPageRoute, normalizeCoolapkRoute } from '../utils/coolapkRoute';
 import { resolveDiscoveryRoute } from '../utils/discovery';
 import {
   FEED_SEARCH_SORT_OPTIONS,
@@ -239,14 +235,7 @@ function decodeTopicTag(raw: string): string {
 // 固定当前缓存页面的话题参数，返回时恢复原页面实例。
 const tag = ref(props.tagParam || decodeTopicTag((route?.params?.tag as string) || ''));
 const followersOpen = ref(false);
-const privateShareOpen = ref(false);
-const privateTopicCard = computed(() => parsePrivateFeedCard({ type: 'topic', url: '/t/' + encodeURIComponent(tag.value), pic: topicLogo.value, title: tag.value, sub_title: '酷安话题' }));
-watch(tag, () => { followersOpen.value = false; privateShareOpen.value = false; });
-
-function openPrivateShare() {
-  if (!authStore.isLoggedIn) { authStore.openLoginModal(); return; }
-  privateShareOpen.value = true;
-}
+watch(tag, () => { followersOpen.value = false; });
 
 const currentActiveFeedId = computed(() => props.activeFeedId);
 
@@ -276,7 +265,7 @@ const topicPublishOpen = ref(false);
 const showTopicPublish = computed(() => !headerLoading.value && !isRatingView.value && Boolean(topicDetail.value?.id));
 const publishRestricted = computed(() => Number(topicDetail.value?.publishLimit ?? topicDetail.value?.publish_limit) === 1);
 watch(showTopicPublish, (visible) => { if (!visible) topicPublishOpen.value = false; });
-onDeactivated(() => { topicPublishOpen.value = false; followersOpen.value = false; privateShareOpen.value = false; });
+onDeactivated(() => { topicPublishOpen.value = false; followersOpen.value = false; });
 
 function openTopicPublish() {
   if (publishRestricted.value) {
@@ -474,7 +463,7 @@ function normalizeTopicTabs(detail: any): TopicTab[] {
       && item.status !== 0 && item.status !== '0' && item.status !== false
       && item.hidden !== true && item.hide !== true && item.isShow !== false && item.is_show !== false
       && item.visible !== false && item.enabled !== false;
-    if (!visible || !label) return null;
+    if (!visible || !label || isCoolapkNativeAdClickUrl(url)) return null;
     const baseKey = pageName || url || `tab-${index}`;
     const key = seen.has(baseKey) ? `${baseKey}-${index}` : baseKey;
     seen.add(key);
@@ -916,8 +905,6 @@ async function refreshMobilePage() { page.value = 1; noMore.value = false; await
   .topic-official-hero.has-rating .topic-header-card { position: relative; margin-bottom: 12px; background: color-mix(in srgb, var(--topic-color) 88%, black); border: 0; color: white; }
   /* 简介有独立的主题底色，不跟随头部标题使用白字。 */
   .topic-official-hero.has-rating .topic-title,.topic-official-hero.has-rating .topic-stats-text { color: #fffc; }
-  .topic-official-hero.has-rating .topic-share-btn { border-color: rgba(255, 255, 255, 0.28); background: rgba(255, 255, 255, 0.14); color: #fff; }
-  .topic-official-hero.has-rating .topic-share-btn:hover { background: rgba(255, 255, 255, 0.24); border-color: rgba(255, 255, 255, 0.45); color: #fff; }
   .topic-official-hero.has-rating :deep(.topic-official-summary) { background: #0002; color: white; }
   .topic-official-hero.has-rating :deep(.topic-official-summary header button),.topic-official-hero.has-rating :deep(.topic-official-summary .score small),.topic-official-hero.has-rating :deep(.topic-official-summary .dimensions > div),.topic-official-hero.has-rating :deep(.topic-official-summary footer) { color: #fffc; }
   .topic-official-hero.has-rating :deep(.topic-official-summary .dimensions b) { background: #ffffff15; }
@@ -930,8 +917,6 @@ async function refreshMobilePage() { page.value = 1; noMore.value = false; await
   .topic-official-hero :deep(.topic-cover) { height: 160px; max-height: 24vh; margin: 0 -12px -40px; width: calc(100% + 24px); border-radius: 0; }
   .topic-official-hero .topic-header-card { position: relative; background: color-mix(in srgb, var(--topic-color) 88%, black); color: white; border: 0; margin-bottom: 12px; }
   .topic-official-hero .topic-title,.topic-official-hero .topic-stats-text { color: #fffc; }
-  .topic-official-hero .topic-share-btn { border-color: rgba(255, 255, 255, 0.28); background: rgba(255, 255, 255, 0.14); color: #fff; }
-  .topic-official-hero .topic-share-btn:hover { background: rgba(255, 255, 255, 0.24); border-color: rgba(255, 255, 255, 0.45); color: #fff; }
   .topic-official-hero .topic-icon-wrapper { width: 56px; height: 56px; }
   .topic-official-hero .header-content { gap: 10px; }
   .topic-official-hero .btn-follow { padding: 6px 14px; }
@@ -1045,31 +1030,6 @@ async function refreshMobilePage() { page.value = 1; noMore.value = false; await
 }
 
 .topic-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
-.topic-share-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 34px;
-  height: 34px;
-  padding: 0;
-  flex-shrink: 0;
-  border: 1px solid var(--border);
-  border-radius: 50%;
-  background: var(--surface);
-  color: var(--text-secondary);
-  font-size: 14px;
-  cursor: pointer;
-  transition: background-color var(--duration-fast) var(--ease-default), border-color var(--duration-fast) var(--ease-default), color var(--duration-fast) var(--ease-default);
-}
-.topic-share-btn:hover {
-  border-color: var(--brand-primary);
-  background: var(--brand-soft, rgba(15, 157, 88, 0.1));
-  color: var(--brand-primary);
-}
-.topic-share-btn:focus-visible {
-  outline: 2px solid var(--brand-primary);
-  outline-offset: 2px;
-}
 .topic-publish-inline {
   border: 1px solid currentColor;
   border-radius: 18px;

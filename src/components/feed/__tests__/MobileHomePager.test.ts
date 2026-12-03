@@ -333,6 +333,17 @@ describe('移动首页一体滑动', () => {
     expect(w.findAll('.pager-page')).toHaveLength(1);
     w.unmount();
   });
+  it('自动过滤神券等穿山甲原生广告 SDK 首页栏目', async () => {
+    api.config.mockResolvedValueOnce({ data: [{ entityId: '6390', entities: [
+      { title: '话题', page_name: 'V11_VERTICAL_TOPIC', url: '/page?url=V11_VERTICAL_TOPIC' },
+      { title: '头条', page_name: 'V9_HOME_TAB_HEADLINE', url: '/main/headline' },
+      { title: '热榜', page_name: 'V9_HOME_TAB_RANKING', url: '/page?url=V9_HOME_TAB_RANKING' },
+      { title: '神券', page_name: 'V16_SHENQUAN', url: '/clickUrl/csjMallFeedList?posId=103115081' },
+    ] }] });
+    const w = await render();
+    expect(w.findComponent({ name: 'FeedTabs' }).props('tabs').map((tab: any) => tab.title)).toEqual(['头条', '热榜']);
+    w.unmount();
+  });
   it('配置请求异常时显示基础频道而非空白错误页', async () => {
     api.config.mockRejectedValueOnce(new Error('网络不可用'));
     const w = await render();

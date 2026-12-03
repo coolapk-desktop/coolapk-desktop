@@ -448,6 +448,11 @@ async function refreshMobilePage() { await load(true); }
 .comment-filter-search-box input[type="search"]::placeholder {
   color: var(--text-tertiary);
 }
+.comment-filter-search-box input[type="search"]::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
+  display: none;
+}
 .comment-filter-search-box input[type="search"]:focus {
   border-color: var(--brand-primary);
   background: var(--surface);

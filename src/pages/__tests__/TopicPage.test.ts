@@ -342,4 +342,46 @@ describe('话题排序按钮', () => {
     expect(wrapper.find('.entity-card-stub').text()).toBe('moto g100');
     wrapper.unmount();
   });
+
+  it('过滤搜神券等穿山甲广告标签并移除话题头部私信分享按钮', async () => {
+    const pinia = createPinia();
+    setActivePinia(pinia);
+    mocks.getTopicDetail.mockResolvedValue({
+      data: {
+        id: 23257,
+        title: '薅羊毛小分队',
+        tabList: [
+          { title: '搜神券', url: '/clickUrl/csjMallFeedList?posId=103115081' },
+          { title: '讨论', url: '#/topic/tagFeedList?type=feed&id=23257' },
+          { title: '精选', url: '#/feed/multiTagFeedList?tag=晒羊毛大队部' },
+        ],
+      },
+    });
+    mocks.getTopicDetailV7.mockResolvedValue({ data: {} });
+    mocks.getTopicFeeds.mockReset().mockResolvedValue({ code: 200, data: [] });
+
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [{ path: '/topic/:tag', component: TopicPage }],
+    });
+    await router.push('/topic/薅羊毛小分队');
+    await router.isReady();
+    const wrapper = mount(TopicPage, {
+      global: {
+        plugins: [pinia, router],
+        stubs: {
+          FeedCard: true,
+          DiscoveryEntityCard: true,
+          AppImage: true,
+          LoadingState: true,
+          EmptyState: true,
+        },
+      },
+    });
+
+    await flushPromises();
+    expect(wrapper.findAll('.topic-tab-item').map((item) => item.text())).toEqual(['讨论', '精选']);
+    expect(wrapper.find('.topic-share-btn').exists()).toBe(false);
+    wrapper.unmount();
+  });
 });

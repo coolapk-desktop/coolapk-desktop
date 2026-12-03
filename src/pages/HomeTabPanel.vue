@@ -381,10 +381,10 @@ import { filterCloudBlockedFeeds } from '../utils/cloudBlockedKeywords';
 import { hasFeedRenderableContent, shouldHideFeed } from '../utils/feedFilter';
 import { describeApiError } from '../utils/apiErrorMessage';
 import { decodeDiscoveryRouteSegment, getEntityImage, getEntityKey, parseDiscoveryPage, resolveDiscoveryRoute } from '../utils/discovery';
-import { normalizeCoolapkRoute } from '../utils/coolapkRoute';
+import { isCoolapkNativeAdClickUrl, normalizeCoolapkRoute } from '../utils/coolapkRoute';
 import type { FeedLayout, ConfigPageTab } from '../types/settings';
 import type { DiscoveryEntity } from '../types/discovery';
-import { getHomeSubChannels, isFollowingHomeTab, resolvePreferredHomeTab, type HomeSubChannel, type HomeSubChannelSelection } from '../utils/homeTabs';
+import { getHomeSubChannels, isFollowingHomeTab, isHiddenHomeConfigTab, resolvePreferredHomeTab, type HomeSubChannel, type HomeSubChannelSelection } from '../utils/homeTabs';
 import { HOME_TAB_REFRESH_EVENT, HOME_TAB_SCROLL_TOP_EVENT } from '../utils/homeTab';
 import { desktopFeedCommentsOpenKey } from '../utils/desktopFeedComments';
 import { isAnswerSearchEntity } from '../utils/searchEntities';
@@ -709,7 +709,7 @@ const headlineRankingRows = computed(() => Math.max(1, Math.ceil(headlineUserIte
 const serverTabs = ref<ConfigPageTab[]>([]);
 const selectedFollowSubChannelKey = ref('');
 const pendingFollowSubChannelKey = ref('');
-const visibleServerTabs = computed<ConfigPageTab[]>(() => serverTabs.value.filter((tab) => !isHomeTopicConfigTab(tab)));
+const visibleServerTabs = computed<ConfigPageTab[]>(() => serverTabs.value.filter((tab) => !isHiddenHomeConfigTab(tab)));
 
 const orderedDynamicTabs = computed<ConfigPageTab[]>(() => {
   const source = visibleServerTabs.value;
@@ -830,7 +830,7 @@ const headlineSubChannels = computed(() => {
     .map((entity, index) => {
       const title = String(entity.title || '').trim();
       const url = String(entity.url || '').trim();
-      if (!title || !url) return null;
+      if (!title || !url || isCoolapkNativeAdClickUrl(url)) return null;
       return {
         key: String(entity.entityId ?? entity.entity_id ?? entity.id ?? url ?? index),
         title,
@@ -919,7 +919,7 @@ function updateHeadlineNestedSubChannels(items: any[]) {
     .map((entity: any, index: number) => {
       const title = String(entity?.title || '').trim();
       const url = String(entity?.url || '').trim();
-      if (!title || !url) return null;
+      if (!title || !url || isCoolapkNativeAdClickUrl(url)) return null;
       return {
         key: String(entity?.entityId ?? entity?.entity_id ?? entity?.id ?? url ?? index),
         title,
@@ -976,9 +976,6 @@ function openHotHeaderEntity(entity: DiscoveryEntity) {
 function getTabKey(tab: ConfigPageTab): string {
   return tab.page_name || tab.url || String(tab.id || tab.title);
 }
-
-// 首页及频道管理都隐藏服务端下发的独立话题入口。
-function isHomeTopicConfigTab(tab: ConfigPageTab): boolean { return String(tab.page_name || '').trim() === 'V9_HOME_TAB_TOPIC' || String(tab.url || '').trim().includes('V9_HOME_TAB_TOPIC') || String(tab.title || '').trim() === '话题'; }
 
 function isHeadlineConfigTab(tab: ConfigPageTab): boolean {
   return tab.page_name === 'V9_HOME_TAB_HEADLINE' || tab.url === '/main/headline' || tab.title === '头条';

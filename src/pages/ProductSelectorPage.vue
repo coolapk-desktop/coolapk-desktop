@@ -531,6 +531,12 @@ async function refreshMobilePage() { await loadModels(true); }
   color: var(--text-tertiary);
 }
 
+.search-input::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
+  display: none;
+}
+
 .clear-search-btn {
   border: 0;
   background: transparent;

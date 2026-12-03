@@ -1,4 +1,5 @@
 import type { DiscoveryEntity } from '../types/discovery';
+import { isCoolapkNativeAdClickUrl } from './coolapkRoute';
 
 export interface DigitalTab {
   key: string;
@@ -166,7 +167,7 @@ export function parseDigitalConfig(response: unknown): DigitalConfig {
       rawEntities,
       raw: entity,
     };
-  }).filter((tab) => tab.visible && Boolean(tab.url || tab.webUrl)).sort((a, b) => a.order - b.order);
+  }).filter((tab) => tab.visible && Boolean(tab.url || tab.webUrl) && !isCoolapkNativeAdClickUrl(tab.url)).sort((a, b) => a.order - b.order);
   const selectedValue = findSelectedHomeTab(response);
   const selectedKey = tabs.find((tab) => tab.key === selectedValue || tab.pageName === selectedValue || tab.url === selectedValue || tab.webUrl === selectedValue)?.key || tabs[0]?.key || '';
   return { tabs, selectedKey };

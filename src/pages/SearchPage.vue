@@ -27,7 +27,6 @@
               </button>
             </div>
           </div>
-          <SavedSearches :query="searchPresetQuery" />
         </div>
 
         <div v-if="queryStr && !isScopedSearch" class="search-tabs custom-scrollbar" @wheel="handleSearchTabsWheel">
@@ -108,7 +107,6 @@ import EntityFilterBar from '../components/common/EntityFilterBar.vue';
 import LoadingState from '../components/common/LoadingState.vue';
 import SearchHotListCard from '../components/search/SearchHotListCard.vue';
 import SearchResultItem from '../components/search/SearchResultItem.vue';
-import SavedSearches from '../components/search/SavedSearches.vue';
 import { useAuthStore } from '../stores/auth';
 import { useSettingsStore } from '../stores/settings';
 import { useUserRelationsStore } from '../stores/userRelations';
@@ -500,14 +498,6 @@ function selectSuggestion(item: SearchEntity) {
 
 // 同条件再按回车不会改变路由，watch 不触发；这里主动重置页签数据并重新搜索。
 const SEARCH_ROUTE_QUERY_KEYS = ['q', 'tab', 'pageType', 'pageParam', 'feedType', 'sort'] as const;
-const searchPresetQuery = computed(() => ({
-  q: queryStr.value,
-  tab: activeTab.value,
-  pageType: readQueryString(route.query.pageType),
-  pageParam: readQueryString(route.query.pageParam),
-  sort: ['feed', 'all'].includes(activeTab.value) ? feedSearchSort.value : '',
-  feedType: isAskTab.value ? askFeedType.value : '',
-}));
 
 function searchRouteSignature(query: Record<string, string>): string {
   return JSON.stringify(SEARCH_ROUTE_QUERY_KEYS.map((key) => String(query[key] ?? '')));
@@ -778,8 +768,6 @@ async function refreshMobilePage() { if (queryStr.value) await fetchTab(activeTa
 .is-mobile-search .search-toolbar-frame { position: absolute; top: 0; left: 0; right: 0; z-index: 20; display: block; }
 .is-mobile-search .search-toolbar { will-change: transform; transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1); }
 .is-mobile-search .search-toolbar-content { gap: 8px; padding: 6px 16px; }
-.is-mobile-search :deep(.saved-search-button) { width: 36px; height: 36px; padding: 0; border: 0; border-radius: 8px; background: var(--surface-hover); }
-.is-mobile-search :deep(.saved-search-button span) { display: none; }
 .is-mobile-search .search-input-wrapper { height: 36px; gap: 0; padding: 0 2px; border: 0; border-radius: 8px; background: var(--surface-hover); }
 .is-mobile-search .search-field { height: 100%; font-size: 14px; }
 .is-mobile-search .clear-btn { display: none; }

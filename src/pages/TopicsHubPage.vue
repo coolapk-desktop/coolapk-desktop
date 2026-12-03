@@ -20,7 +20,7 @@
     <div v-if="viewMode === 'grid'" class="topics-main-column grid-mode-layout">
       <!-- 顶栏工具条：动态栏目 -->
       <div class="topics-toolbar-bar">
-        <div class="topics-tabs-wrapper custom-scrollbar">
+        <div class="topics-tabs-wrapper" @wheel.passive="handleTabsWheel">
           <button
             v-for="cat in categories"
             :key="cat.key"
@@ -30,8 +30,29 @@
           >
             {{ cat.title }}
           </button>
+          <button
+            v-if="!authStore.isWebDemo"
+            type="button"
+            class="create-topic-mobile-item"
+            title="创建话题"
+            aria-label="创建话题"
+            @click="openCreateTopic"
+          >
+            创建话题
+          </button>
         </div>
-        <AppButton v-if="!authStore.isWebDemo" variant="soft" size="sm" icon="fas fa-plus" class="create-topic-action" @click="openCreateTopic">创建话题</AppButton>
+        <div v-if="!authStore.isWebDemo" class="topics-toolbar-trailing">
+          <button
+            type="button"
+            class="create-topic-action"
+            title="创建话题"
+            aria-label="创建话题"
+            @click="openCreateTopic"
+          >
+            <i class="fas fa-plus create-topic-icon" aria-hidden="true"></i>
+            <span>创建话题</span>
+          </button>
+        </div>
       </div>
 
       <div class="topics-scroll-container custom-scrollbar" data-resource-scroll-root @scroll.passive="handleScroll">
@@ -297,7 +318,6 @@ import { useSettingsStore } from '../stores/settings';
 import { useAppStore } from '../stores/app';
 import { useAuthStore } from '../stores/auth';
 import CreateTopicDialog from '../components/topic/CreateTopicDialog.vue';
-import AppButton from '../components/common/AppButton.vue';
 import { useTopicHubStore, type CategoryItem } from '../stores/topicHub';
 import { navigateBack } from '../utils/navigation';
 import TopicCard from '../components/topic/TopicCard.vue';
@@ -315,6 +335,14 @@ onDeactivated(() => { createTopicOpen.value = false; });
 function openCreateTopic() {
   if (!authStore.isLoggedIn) { authStore.openLoginModal(); return; }
   createTopicOpen.value = true;
+}
+
+function handleTabsWheel(e: WheelEvent) {
+  const el = e.currentTarget as HTMLElement | null;
+  if (!el || el.scrollWidth <= el.clientWidth + 1) return;
+  if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+    el.scrollLeft += e.deltaY;
+  }
 }
 const settingsStore = useSettingsStore();
 const appStore = useAppStore();
@@ -1055,25 +1083,92 @@ async function refreshMobilePage() { await fetchTopicData(activeCategoryUrl.valu
 }
 
 .topics-toolbar-bar {
+  position: relative;
   display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  height: auto;
+  flex-direction: row;
+  align-items: center;
+  height: 48px;
   min-height: 48px;
   flex: 0 0 auto;
   border-bottom: 1px solid var(--border-light, rgba(0, 0, 0, 0.06));
   background-color: var(--surface);
 }
 
+.topics-toolbar-trailing {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  height: 100%;
+  padding: 0 12px 0 10px;
+  background-color: var(--surface);
+}
+
+.topics-toolbar-trailing::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -24px;
+  width: 24px;
+  background: linear-gradient(to right, transparent, var(--surface));
+  pointer-events: none;
+}
+
+.topics-toolbar-trailing::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: 1px;
+  height: 16px;
+  transform: translateY(-50%);
+  background-color: var(--border-light, rgba(0, 0, 0, 0.08));
+  pointer-events: none;
+}
+
 .create-topic-action {
-  margin: 0 14px 0 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
   flex: 0 0 auto;
   height: 32px;
-  padding: 0 12px;
-  border-radius: var(--radius-pill);
+  padding: 0 10px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-secondary);
   font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 0.15s ease, background-color 0.15s ease;
 }
-.topics-toolbar-bar { flex-direction: row; align-items: center; }
+
+.create-topic-action:hover {
+  color: var(--brand-primary);
+  background-color: var(--brand-soft);
+}
+
+.create-topic-action:active {
+  background-color: var(--brand-soft-hover, var(--brand-soft));
+}
+
+.create-topic-action:focus-visible {
+  outline: 2px solid var(--brand-primary);
+  outline-offset: 2px;
+}
+
+.create-topic-icon {
+  font-size: 11px;
+  opacity: 0.85;
+}
+
+.create-topic-mobile-item {
+  display: none;
+}
+
 .topics-tabs-wrapper {
   flex: 1;
   min-width: 0;
@@ -1082,8 +1177,13 @@ async function refreshMobilePage() { await fetchTopicData(activeCategoryUrl.valu
   flex-wrap: nowrap;
   min-height: 48px;
   overflow-x: auto;
-  padding: 0 16px;
+  padding: 0 20px 0 16px;
   user-select: none;
+  scrollbar-width: none;
+}
+
+.topics-tabs-wrapper::-webkit-scrollbar {
+  display: none;
 }
 
 .cat-tab {
@@ -1449,9 +1549,13 @@ async function refreshMobilePage() { await fetchTopicData(activeCategoryUrl.valu
 @media (max-width: 767px) {
   /* 官方话题目录：左侧分类独立滚动，右侧固定三列，不能沿用桌面卡片的最小宽度。 */
   .grid-mode-layout { display: grid; grid-template-columns: clamp(72px, 22.5%, 96px) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
-  .topics-toolbar-bar { flex-direction: column; align-items: stretch; min-height: 0; overflow: hidden; border: 0; }
-  .create-topic-action {
-    order: -1;
+  .topics-toolbar-bar { flex-direction: column; align-items: stretch; height: auto; min-height: 0; overflow: hidden; border: 0; }
+  .topics-toolbar-trailing { display: none; }
+  .create-topic-mobile-item {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
     height: 34px;
     min-height: 34px;
     margin: 8px 6px 4px;
@@ -1461,11 +1565,22 @@ async function refreshMobilePage() { await fetchTopicData(activeCategoryUrl.valu
     background: transparent;
     color: var(--brand-primary);
     font-size: 12px;
+    font-weight: 500;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background-color 0.15s ease;
   }
-  .create-topic-action :deep(.icon-left) { display: none; }
+  .create-topic-mobile-item:hover,
+  .create-topic-mobile-item:active {
+    background-color: var(--brand-soft);
+  }
+  .create-topic-mobile-item:focus-visible {
+    outline: 2px solid var(--brand-primary);
+    outline-offset: 2px;
+  }
   .topics-scroll-container { padding: 8px 8px calc(16px + env(safe-area-inset-bottom, 0px)); background: var(--background-secondary); border-radius: 16px 0 0 0; }
   .topics-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px 8px; padding: 12px 8px; border-radius: 12px; background: var(--surface); }
-  .topics-tabs-wrapper { flex-direction: column; align-items: stretch; min-height: 0; overflow-x: hidden; overflow-y: auto; padding: 0; scrollbar-width: none; }
+  .topics-tabs-wrapper { flex-direction: column; align-items: stretch; min-height: 0; overflow-x: hidden; overflow-y: auto; padding: 0 0 calc(12px + env(safe-area-inset-bottom, 0px)); scrollbar-width: none; }
   .topics-tabs-wrapper::-webkit-scrollbar { display: none; }
   .cat-tab { flex: 0 0 auto; width: 100%; min-height: 48px; height: auto; padding: 14px 4px; font-size: 14px; white-space: normal; }
   .cat-tab.active { color: var(--brand-primary); background: var(--brand-soft); font-size: 14px; font-weight: 500; }

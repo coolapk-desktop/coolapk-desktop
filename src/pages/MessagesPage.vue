@@ -3109,7 +3109,8 @@ async function refreshMobilePage() { await loadSessions(); }
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 0 12px 10px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border-light);
 }
 .inbox-search-box {
   position: relative;
@@ -3138,6 +3139,11 @@ async function refreshMobilePage() { await loadSessions(); }
 }
 .inbox-search-box input::placeholder {
   color: var(--text-tertiary);
+}
+.inbox-search-box input::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
+  display: none;
 }
 .inbox-search-box input:focus {
   border-color: var(--brand-primary);

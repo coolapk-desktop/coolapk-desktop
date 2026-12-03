@@ -39,7 +39,10 @@
     <nav v-if="!ratingTerm && dynamicTabs.length" class="dynamic-tabs" aria-label="内容分类">
       <button v-for="tab in dynamicTabs" :key="String(tab.url)" :class="{ active: selectedTabUrl === tab.url }" :disabled="loading || loadingMore" @click="selectDynamicTab(tab)">{{ tab.title }}</button>
     </nav>
-    <template v-if="isDynamicPage && !ratingTerm">
+    <div v-if="isUnsupportedNativeAdPage" class="state-wrapper">
+      <EmptyState title="暂不支持查看该页面" description="该页面依赖酷安官方客户端原生广告组件，无公开数据接口。" />
+    </div>
+    <template v-else-if="isDynamicPage && !ratingTerm">
       <div v-if="loading && dynamicItems.length === 0" class="state-wrapper">
         <FeedSkeleton :count="4" />
       </div>
@@ -111,7 +114,7 @@ import { useSettingsStore } from '../stores/settings';
 import { filterCloudBlockedFeeds } from '../utils/cloudBlockedKeywords';
 import { hasFeedRenderableContent, shouldHideFeed } from '../utils/feedFilter';
 import { decodeDiscoveryRouteSegment, getEntityKey, parseDiscoveryPage, resolveDiscoveryRoute } from '../utils/discovery';
-import { normalizeCoolapkRoute } from '../utils/coolapkRoute';
+import { isCoolapkNativeAdClickUrl, normalizeCoolapkRoute } from '../utils/coolapkRoute';
 import type { DiscoveryEntity } from '../types/discovery';
 import { productSortTarget, markProductSort, replaceSortedProducts } from '../utils/productSort';
 
@@ -171,6 +174,7 @@ function extractServerPageTarget(value: string): string {
 }
 
 const dynamicPageTarget = computed(() => isRatingSquare ? 'V16_RATINGSHOP' : extractServerPageTarget(pageUrl.value) || (pageQuery.renderer === 'discovery' ? pageUrl.value.trim() : ''));
+const isUnsupportedNativeAdPage = computed(() => isCoolapkNativeAdClickUrl(pageUrl.value) || isCoolapkNativeAdClickUrl(dynamicPageTarget.value));
 const categoryTarget = computed(() => (dynamicPageTarget.value || pageUrl.value).replace(/^#/, ''));
 const isProductCategoryDirectory = computed(() => /^\/product\/categoryList(?:\?|$)/i.test(categoryTarget.value));
 const productCategoryId = computed(() => new URLSearchParams(categoryTarget.value.split('?')[1] || '').get('id') || '');
@@ -328,7 +332,7 @@ async function requestDynamicContent(target: string) {
 }
 
 function loadCurrentPage(isRefresh = false) {
-  if (isProductCategoryDirectory.value) return;
+  if (isProductCategoryDirectory.value || isUnsupportedNativeAdPage.value) return;
   if (isDynamicPage.value) void loadDynamicPage(isRefresh);
   else void loadFeeds(isRefresh);
 }
@@ -386,7 +390,7 @@ function openEntity(entity: DiscoveryEntity) {
 onMounted(() => { loadCurrentPage(true); });
 
 // 下拉仅刷新当前栏目，不切换筛选、路由或页面实例。
-async function refreshMobilePage() { if (isDynamicPage.value) await loadDynamicPage(true); else await loadFeeds(true); }
+async function refreshMobilePage() { if (isUnsupportedNativeAdPage.value) return; if (isDynamicPage.value) await loadDynamicPage(true); else await loadFeeds(true); }
 </script>
 
 <style scoped>

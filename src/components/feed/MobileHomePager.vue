@@ -29,7 +29,7 @@ import HomeTabPanel from '../../pages/HomeTabPanel.vue';
 import { isWebBuild } from '../../api/runtime';
 import { CoolapkTauriAPI } from '../../api/coolapk';
 import { useSettingsStore } from '../../stores/settings';
-import { getHomeTabKey, resolvePreferredHomeTab, type HomeSubChannelSelection } from '../../utils/homeTabs';
+import { getHomeTabKey, isHiddenHomeConfigTab, resolvePreferredHomeTab, type HomeSubChannelSelection } from '../../utils/homeTabs';
 import { HOME_TAB_CYCLE_EVENT } from '../../utils/homeTab';
 import type { ConfigPageTab } from '../../types/settings';
 import { homePagerMovingKey } from '../../utils/feedPageVisibility';
@@ -109,8 +109,7 @@ async function loadTabs() {
           (item?.title === '首页' || String(item?.title || '').includes('TAB配置')))) &&
       Array.isArray(item?.entities) && item.entities.length > 0);
     if (!card) throw new Error(`未获取到首页栏目（配置卡片数：${data.length}）`);
-    serverTabs.value = card.entities.filter((tab: ConfigPageTab) =>
-      tab.page_name !== 'V9_HOME_TAB_TOPIC' && !tab.url?.includes('V9_HOME_TAB_TOPIC') && tab.title !== '话题');
+    serverTabs.value = card.entities.filter((tab: ConfigPageTab) => !isHiddenHomeConfigTab(tab));
     if (!serverTabs.value.length) throw new Error('首页栏目全部不可用');
   } catch (err) {
     const hadTabs = serverTabs.value.length > 0;

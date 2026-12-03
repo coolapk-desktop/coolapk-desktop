@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { getCoolapkUserLinkName, normalizeCoolapkAppRoute, normalizeCoolapkDeepLink, normalizeCoolapkFeedLink, normalizeCoolapkPageRoute, normalizeCoolapkRoute } from '../coolapkRoute';
+import { getCoolapkUserLinkName, isCoolapkNativeAdClickUrl, normalizeCoolapkAppRoute, normalizeCoolapkDeepLink, normalizeCoolapkFeedLink, normalizeCoolapkPageRoute, normalizeCoolapkRoute } from '../coolapkRoute';
 
 describe('酷安应用路由', () => {
   it('将应用详情查询链接转换为桌面端路由', () => {
@@ -133,5 +133,20 @@ describe('酷安站内路由', () => {
     expect(normalizeCoolapkRoute('/feed/nodeRatingList?uid=123')).toBeNull();
     expect(normalizeCoolapkRoute('/feed/not-a-feed-id')).toBeNull();
     expect(normalizeCoolapkRoute('/feed/writer?type=rating&targetType=product')).toBeNull();
+  });
+
+  it('识别并拦截 APK 原生穿山甲广告 SDK 的 /clickUrl 路由', () => {
+    for (const url of [
+      '/clickUrl/csjMallFeedList?posId=103115081',
+      '#/clickUrl/csjGrowthDP',
+      'https://www.coolapk.com/clickUrl/csjGrowthNovel',
+      '/page?url=%2FclickUrl%2FcsjMallFeedList%3FposId%3D103115081',
+    ]) {
+      expect(isCoolapkNativeAdClickUrl(url)).toBe(true);
+      expect(normalizeCoolapkRoute(url)).toBeNull();
+      expect(normalizeCoolapkPageRoute(url)).toBeNull();
+    }
+    expect(isCoolapkNativeAdClickUrl('/page?url=V9_HOME_TAB_RANKING')).toBe(false);
+    expect(isCoolapkNativeAdClickUrl('/main/headline')).toBe(false);
   });
 });

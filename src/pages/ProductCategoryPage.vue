@@ -351,6 +351,12 @@ async function refreshMobilePage() { productPage.value = 1; productNoMore.value 
   color: var(--text-tertiary);
 }
 
+.category-search input::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
+  display: none;
+}
+
 .category-search-clear {
   display: grid;
   flex: 0 0 24px;

@@ -1092,6 +1092,7 @@ async function refreshMobilePage() { if (!digitalTabs.value.length) { await load
 .digital-search { display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 10px; border: 1px solid var(--border-light); border-radius: 8px; background: var(--surface-hover); color: var(--text-tertiary); }
 .digital-search:focus-within { border-color: var(--brand-primary); background: var(--surface); box-shadow: 0 0 0 3px var(--brand-soft, rgba(16, 185, 129, .12)); }
 .digital-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--text-primary); font: inherit; font-size: 13px; }
+.digital-search input::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; display: none; }
 .digital-side-list { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; gap: 1px; overflow-y: auto; padding: 0 8px 16px; }
 .digital-side-item { display: flex; align-items: center; gap: 11px; min-height: 58px; width: 100%; padding: 8px 10px; border: 0; border-left: 3px solid transparent; border-radius: 8px; background: transparent; color: var(--text-primary); cursor: pointer; font: inherit; text-align: left; }
 .digital-side-item:hover { background: var(--surface-hover); }

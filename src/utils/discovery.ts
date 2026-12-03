@@ -1,4 +1,5 @@
 import type { DiscoveryEntity, DiscoveryPageResult, DiscoveryRoute, DiscoveryTab } from '../types/discovery';
+import { isCoolapkNativeAdClickUrl } from './coolapkRoute';
 
 function asRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' ? value as Record<string, unknown> : {};
@@ -112,7 +113,7 @@ export function parseDiscoveryTabs(response: unknown): DiscoveryTab[] {
       order: Number(entity.order ?? entity.page_order ?? extra.order ?? index),
       raw: entity,
     };
-  }).filter((tab) => tab.visible && tab.url)
+  }).filter((tab) => tab.visible && tab.url && !isCoolapkNativeAdClickUrl(tab.url))
     .sort((a, b) => a.order - b.order);
 }
 
@@ -151,14 +152,19 @@ export function parseDiscoveryPage(response: unknown, page: number): DiscoveryPa
     const text = `${item.title || ''} ${item.description || ''} ${item.message || ''} ${item.subTitle || ''}`;
     return text.includes('禁发红包') || text.includes('人头车') || (text.includes('欢迎举报') && text.includes('必封'));
   }
-  const items = parsedItems.filter((item) => {
+  const items = parsedItems.flatMap((item) => {
     const template = String(item.entityTemplate || '').toLowerCase();
     const type = String(item.entityType || '').toLowerCase();
-    if (template === 'configcard' || type === 'configcard') return false;
+    if (template === 'configcard' || type === 'configcard') return [];
     // Native ad slots have no web content; do not render them as empty link cards.
-    if (template === 'sponsorcard') return false;
-    if (isDisclaimerCard(item)) return false;
-    return true;
+    if (template === 'sponsorcard') return [];
+    if (isCoolapkNativeAdClickUrl(item.url)) return [];
+    if (isDisclaimerCard(item)) return [];
+    if (Array.isArray(item.entities) && item.entities.some((child) => isCoolapkNativeAdClickUrl(asRecord(child).url))) {
+      const nextEntities = item.entities.filter((child) => !isCoolapkNativeAdClickUrl(asRecord(child).url));
+      return nextEntities.length > 0 ? [{ ...item, entities: nextEntities }] : [];
+    }
+    return [item];
   });
   const config = configCard ? parseExtraData(configCard) : {};
   const firstItem = firstString(root.firstItem, root.first_item, meta.firstItem, meta.first_item, config.firstItem, config.first_item, entityCursor(items[0]));
@@ -341,7 +347,7 @@ export function resolveDiscoveryRoute(entity: DiscoveryEntity): DiscoveryRoute |
     }
   }
   const target = isSecondHandProductEntity && secondHandTarget ? secondHandTarget : explicitTarget || secondHandTarget || (isProductEntity && (productId || entity.id || entity.entityId) ? `/product/${asString(productId ?? entity.id ?? entity.entityId)}` : '') || (isLiveEntity && liveId ? `/live/${liveId}` : '');
-  if (!target) return null;
+  if (!target || isCoolapkNativeAdClickUrl(target)) return null;
   if (/^https?:\/\//i.test(target)) return { kind: 'web', target, title: asString(entity.title) };
   const topicRoute = resolveDiscoveryTopicRoute(target);
   if (topicRoute) return { kind: 'native', target: topicRoute, title: asString(entity.title) };

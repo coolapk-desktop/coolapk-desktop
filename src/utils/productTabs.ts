@@ -1,3 +1,5 @@
+import { isCoolapkNativeAdClickUrl } from './coolapkRoute';
+
 export interface ProductTab {
   key: string;
   label: string;
@@ -23,6 +25,7 @@ export function productTabs(productId: string, value: unknown): ProductTab[] {
     const label = String(item.title || '').trim();
     if (!label) return [];
     const url = item.url.trim();
+    if (isCoolapkNativeAdClickUrl(url)) return [];
     try {
       const outer = new URL(url, 'https://www.coolapk.com');
       const innerValue = outer.pathname === '/page' ? outer.searchParams.get('url') : url;

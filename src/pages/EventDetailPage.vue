@@ -155,6 +155,7 @@ import LoadingState from '../components/common/LoadingState.vue';
 import ErrorState from '../components/common/ErrorState.vue';
 import EmptyState from '../components/common/EmptyState.vue';
 import type { CoolEvent, CoolEventTab } from '../types/coolevent';
+import { isCoolapkNativeAdClickUrl } from '../utils/coolapkRoute';
 
 const route = useRoute();
 const eventId = ref(route.params.eventId as string);
@@ -244,7 +245,7 @@ const eventTabs = computed<CoolEventTab[]>(() => {
   const ev = eventDetail.value;
   const raw = ev?.tabList || ev?.tabApiList;
   if (!Array.isArray(raw)) return [];
-  return raw.filter((tab: any) => tab && tab.url);
+  return raw.filter((tab: any) => tab && tab.url && !isCoolapkNativeAdClickUrl(tab.url));
 });
 
 function formatStamp(value: number | string | undefined): string {

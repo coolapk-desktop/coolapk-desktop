@@ -162,4 +162,23 @@ describe('discovery dynamic configuration', () => {
     }, 1);
     expect(result.items.map((item) => item.entityType)).toEqual(['feed']);
   });
+
+  it('filters out native CSJ ad clickUrl entities and returns null route', () => {
+    const result = parseDiscoveryPage({
+      data: [
+        { entityType: 'page', title: '神券', url: '/clickUrl/csjMallFeedList?posId=103115081' },
+        {
+          entityType: 'card',
+          entityTemplate: 'iconLinkGridCard',
+          entities: [
+            { title: '搜神券', url: '/clickUrl/csjMallFeedList?posId=103115081' },
+            { title: '好物', url: '/page?url=V11_FIND_GOODS' },
+          ],
+        },
+      ],
+    }, 1);
+    expect(result.items).toHaveLength(1);
+    expect(result.items[0].entities?.map((entity) => entity.title)).toEqual(['好物']);
+    expect(resolveDiscoveryRoute({ title: '神券', url: '/clickUrl/csjMallFeedList?posId=103115081' })).toBeNull();
+  });
 });

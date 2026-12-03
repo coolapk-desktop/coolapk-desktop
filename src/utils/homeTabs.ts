@@ -1,4 +1,5 @@
 import type { ConfigPageSubChannel, ConfigPageTab, HomeTabKey } from '../types/settings';
+import { isCoolapkNativeAdClickUrl } from './coolapkRoute';
 
 export interface HomeSubChannel {
   key: string;
@@ -18,6 +19,18 @@ export interface HomeSubChannelSelection {
 
 export function getHomeTabKey(tab: ConfigPageTab): string {
   return tab.page_name || tab.url || String(tab.id || tab.title);
+}
+
+/** 判断服务端下发的首页栏目是否应隐藏（独立话题入口及 APK 原生广告 SDK 栏目）。 */
+export function isHiddenHomeConfigTab(tab: ConfigPageTab | undefined): boolean {
+  if (!tab) return true;
+  const pageName = String(tab.page_name || '').trim();
+  const url = String(tab.url || '').trim();
+  const title = String(tab.title || '').trim();
+  if (pageName === 'V9_HOME_TAB_TOPIC' || url.includes('V9_HOME_TAB_TOPIC') || title === '话题') {
+    return true;
+  }
+  return isCoolapkNativeAdClickUrl(url);
 }
 
 function asRecord(value: unknown): Record<string, unknown> {
@@ -187,7 +200,7 @@ function buildHomeSubChannels(tab: ConfigPageTab, source: unknown[]): HomeSubCha
       requestArgs: getSubChannelRequestArgs(raw, url),
       raw,
     };
-  }).filter((item) => Boolean(item.title && item.url));
+  }).filter((item) => Boolean(item.title && item.url) && !isCoolapkNativeAdClickUrl(item.url));
 }
 
 /** 读取 APK ConfigPage 下发的子栏目，支持直接数组和分组嵌套数组。 */

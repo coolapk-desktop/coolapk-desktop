@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { getHomeSubChannelGroupTitle, getHomeSubChannels, isFollowingHomeTab, resolvePreferredHomeTab } from '../homeTabs';
+import { getHomeSubChannelGroupTitle, getHomeSubChannels, isFollowingHomeTab, isHiddenHomeConfigTab, resolvePreferredHomeTab } from '../homeTabs';
 import type { ConfigPageTab } from '../../types/settings';
 
 const tabs: ConfigPageTab[] = [
@@ -60,5 +60,11 @@ describe('首页默认频道解析', () => {
   it('优先使用服务端频道键并在无匹配时回退第一个频道', () => {
     expect(resolvePreferredHomeTab(tabs, 'V11_HOME_TAB_NEWS')).toBe('V11_HOME_TAB_NEWS');
     expect(resolvePreferredHomeTab(tabs, 'unknown')).toBe('V9_HOME_TAB_HEADLINE');
+  });
+
+  it('过滤独立话题和原生穿山甲神券等不支持的首页栏目', () => {
+    expect(isHiddenHomeConfigTab({ title: '话题', page_name: 'V9_HOME_TAB_TOPIC', url: '/page?url=V9_HOME_TAB_TOPIC' })).toBe(true);
+    expect(isHiddenHomeConfigTab({ title: '神券', page_name: 'V16_SHENQUAN', url: '/clickUrl/csjMallFeedList?posId=103115081' })).toBe(true);
+    expect(isHiddenHomeConfigTab({ title: '热榜', page_name: 'V9_HOME_TAB_RANKING', url: '/page?url=V9_HOME_TAB_RANKING' })).toBe(false);
   });
 });
