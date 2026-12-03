@@ -9620,18 +9620,21 @@ impl CoolapkClient {
         &self,
         product_id: &str,
         value: i32,
-        _uid: &str,
+        uid: &str,
         _buy_status: Option<i32>,
         _is_owner: Option<i32>,
     ) -> Result<Value, String> {
-        if value == 0 {
-            return wrap_api_data(self.api_get("/v6/apk/unrating", &[("id", product_id.to_string())]).await?);
-        }
-        if !(1..=5).contains(&value) {
+        if !(0..=5).contains(&value) {
             return Err("应用评分须为 1–5 星".to_string());
         }
-        let query = build_product_rating_query(product_id, value);
-        wrap_api_data(self.api_get("/v6/apk/rating", &query).await?)
+        let (path, query) = if value == 0 {
+            ("/v6/apk/unrating", vec![("id", product_id.to_string())])
+        } else {
+            ("/v6/apk/rating", build_product_rating_query(product_id, value))
+        };
+        // 切号期间仍绑定点击评分时的账号。
+        wrap_api_data(self.request_api_from_with_validation("https://api.coolapk.com", Method::GET,
+            path, &query, None, None, Some(uid)).await?)
     }
 
     /// 看看号（官方号）详情

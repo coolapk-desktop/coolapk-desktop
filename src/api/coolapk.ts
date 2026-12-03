@@ -403,7 +403,7 @@ export class CoolapkTauriAPI {
     const args: any = { productId, value, uid };
     if (buyStatus !== undefined) args.buyStatus = buyStatus;
     if (isOwner !== undefined) args.isOwner = isOwner;
-    return await invokeNative('change_rating_status', args);
+    return await invokeNative('change_rating_status', args, { retry: false });
   }
 
   // 1.5 看看号（官方号）详情与动态
