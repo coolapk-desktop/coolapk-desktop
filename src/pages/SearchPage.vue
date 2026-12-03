@@ -39,6 +39,16 @@
         <!-- 综合与动态共用官方动态排序，综合选择排序后查询动态结果。 -->
         <EntityFilterBar v-if="queryStr && (activeTab === 'all' || activeTab === 'feed')" class="search-feed-sort" v-model:sort="feedSearchSort" :sort-options="FEED_SEARCH_SORT_OPTIONS" :show-search="false" @change="switchFeedSearchSort" />
 
+        <div v-if="queryStr && isSecondHandTab" class="search-second-hand-filter" aria-label="二手筛选">
+          <select :value="secondHandSort" aria-label="二手排序" @change="changeSecondHandSort">
+            <option v-for="option in SECOND_HAND_SORT_OPTIONS" :key="option.key" :value="option.key">{{ option.label }}</option>
+          </select>
+          <button type="button" :aria-pressed="Boolean(secondHandCity)" :disabled="locatingSecondHandCity" @click="toggleSecondHandCity">
+            <i class="fas fa-location-dot" aria-hidden="true"></i>
+            {{ locatingSecondHandCity ? '正在定位…' : secondHandCity || '只看同城' }}
+          </button>
+        </div>
+
         <div v-if="queryStr && !isScopedSearch && isAskTab" class="search-ask-filter" role="tablist" aria-label="问答类型">
           <button
             v-for="option in askFeedTypeOptions"
@@ -126,6 +136,8 @@ import { observeResizeOnFrame } from '../utils/observeResizeOnFrame';
 import { navigateBack } from '../utils/navigation';
 import { getSearchPageScopeKey, getSearchScopeFromComponentKey } from '../utils/pageTabs';
 import { showToast } from '../utils/toast';
+import { getSecondHandCoordinates } from '../utils/secondHandPublish';
+import { getErrorMessage } from '../utils/errors';
 import backIcon from '../assets/icons/search/ic_back_gray_24dp.png';
 import clearIcon from '../assets/icons/search/ic_clear_gray_24dp.png';
 import searchIcon from '../assets/icons/search/ic_magnify_white_24dp.png';
@@ -186,6 +198,19 @@ const askFeedTypeOptions = [
 ];
 const askFeedType = ref(normalizeAskFeedType(readQueryString(route.query.feedType)));
 const feedSearchSort = ref(normalizeFeedSearchSort(readQueryString(route.query.sort)));
+const SECOND_HAND_SORT_OPTIONS = [
+  { key: 'default', label: '综合排序' },
+  { key: 'time', label: '按发布时间' },
+  { key: 'priceDown', label: '价格从低到高' },
+  { key: 'priceUp', label: '价格从高到低' },
+  { key: 'face_deal', label: '只看面议' },
+];
+const secondHandSort = computed(() => {
+  const value = readQueryString(route.query.secondHandSort);
+  return SECOND_HAND_SORT_OPTIONS.some(option => option.key === value) ? value : 'default';
+});
+const secondHandCity = computed(() => readQueryString(route.query.secondHandCity));
+const locatingSecondHandCity = ref(false);
 const hotItems = ref<SearchEntity[]>([]);
 // 搜索栏目名称来自外部配置，Map 可避免 __proto__ 等特殊键改变对象原型。
 const tabStates = reactive(new Map<string, SearchTabState>());
@@ -237,6 +262,36 @@ const isAskTab = computed(() => {
   const tab = searchTabs.value.find((item) => item.key === activeTab.value);
   return tab?.searchType === 'ask' || activeTab.value === 'ask';
 });
+const isSecondHandTab = computed(() => !isScopedSearch.value && (activeTab.value === 'ershou' || searchTabs.value.find(tab => tab.key === activeTab.value)?.searchType === 'ershou'));
+
+function setSecondHandFilters(sort: string, city: string) {
+  const keyword = pendingSearchValue();
+  if (keyword && keyword !== queryStr.value) addSearchHistory(keyword);
+  void router.push({ path: '/search', query: { ...route.query, q: keyword, tab: activeTab.value, secondHandSort: sort === 'default' ? undefined : sort, secondHandCity: city || undefined } });
+}
+
+function changeSecondHandSort(event: Event) {
+  if (event.target instanceof HTMLSelectElement) setSecondHandFilters(event.target.value, secondHandCity.value);
+}
+
+async function toggleSecondHandCity() {
+  if (secondHandCity.value) { setSecondHandFilters(secondHandSort.value, ''); return; }
+  if (locatingSecondHandCity.value) return;
+  locatingSecondHandCity.value = true;
+  const initialRoute = route.fullPath;
+  try {
+    // 手机请求大致位置，桌面使用已有的网络位置查询。
+    const coordinates = /android|iphone|ipad|ipod/i.test(navigator.userAgent) ? await getSecondHandCoordinates() : undefined;
+    const result = await CoolapkTauriAPI.getSecondHandLocation(coordinates);
+    const city = String(result?.data?.city ?? '').trim();
+    if (result?.code !== 200 || !city) throw new Error(result?.message || '未识别到当前城市');
+    if (route.fullPath === initialRoute) setSecondHandFilters(secondHandSort.value, city);
+  } catch (error) {
+    if (route.fullPath === initialRoute) showToast(getErrorMessage(error, '无法开启同城筛选'), 'error');
+  } finally {
+    locatingSecondHandCity.value = false;
+  }
+}
 
 function normalizeFeedSearchSort(value: string): string {
   return FEED_SEARCH_SORT_OPTIONS.some((option) => option.key === value) ? value : 'default';
@@ -381,7 +436,8 @@ async function fetchTab(tabKey: string, loadMore = false) {
       pageType: scoped ? scopedPageType.value : searchType === 'feed' ? 'search' : '',
       pageParam: scoped ? scopedPageParam.value : '',
       feedType: searchType === 'ask' ? askFeedType.value : searchType === 'feed' ? 'all' : '',
-      sort: searchType === 'feed' ? resolveFeedSearchSort(feedSearchSort.value).sort : '',
+      sort: searchType === 'ershou' ? secondHandSort.value : searchType === 'feed' ? resolveFeedSearchSort(feedSearchSort.value).sort : '',
+      secondHandCity: searchType === 'ershou' ? secondHandCity.value : undefined,
       isStrict: searchType === 'feed' ? resolveFeedSearchSort(feedSearchSort.value).isStrict : 0,
     });
     let response: any = await requestPage();
@@ -499,7 +555,12 @@ function selectSuggestion(item: SearchEntity) {
 }
 
 // 同条件再按回车不会改变路由，watch 不触发；这里主动重置页签数据并重新搜索。
-const SEARCH_ROUTE_QUERY_KEYS = ['q', 'tab', 'pageType', 'pageParam', 'feedType', 'sort'] as const;
+const SEARCH_ROUTE_QUERY_KEYS = ['q', 'tab', 'pageType', 'pageParam', 'feedType', 'sort', 'secondHandSort', 'secondHandCity'] as const;
+
+function retainSecondHandFilters(query: Record<string, string>) {
+  if (secondHandSort.value !== 'default') query.secondHandSort = secondHandSort.value;
+  if (secondHandCity.value) query.secondHandCity = secondHandCity.value;
+}
 const searchPresetQuery = computed(() => ({
   q: queryStr.value,
   tab: activeTab.value,
@@ -538,6 +599,7 @@ function doSearch(value: string, requestedSearchType = '') {
     if (targetDefinition?.searchType === 'ask' || targetTab === 'ask') query.feedType = askFeedType.value;
   }
   if (query.tab === 'feed' || (query.tab === 'all' && feedSearchSort.value !== 'default')) query.sort = feedSearchSort.value;
+  if (!isScopedSearch.value) retainSecondHandFilters(query);
   if (searchRouteSignature(query) === currentSearchRouteSignature()) {
     resetTabStates();
     void fetchTab(activeTab.value);
@@ -567,6 +629,7 @@ function switchTab(key: string) {
   const query: Record<string, string> = { q: nextQuery, tab: key };
   if (targetTab?.searchType === 'ask' || key === 'ask') query.feedType = askFeedType.value;
   if (key === 'feed' || (key === 'all' && feedSearchSort.value !== 'default')) query.sort = feedSearchSort.value;
+  retainSecondHandFilters(query);
   if (nextQuery && nextQuery !== queryStr.value) addSearchHistory(nextQuery);
   void router.push({ path: '/search', query });
 }
@@ -634,6 +697,7 @@ function onSearchInput() {
 let appliedSearchKey = '';
 let appliedQueryKey = '';
 let appliedFilterKey = '';
+let appliedSecondHandFilterKey = '';
 let searchPageActive = true;
 watch(() => [
   route.path,
@@ -643,20 +707,25 @@ watch(() => [
   readQueryString(route.query.pageParam),
   readQueryString(route.query.feedType),
   readQueryString(route.query.sort),
-], ([path, nextQuery, nextTab, , , nextFeedType, nextSort]) => {
+  secondHandSort.value,
+  secondHandCity.value,
+], ([path, nextQuery, nextTab, , , nextFeedType, nextSort, nextSecondHandSort, nextSecondHandCity]) => {
   // 缓存页仍能收到全局路由变化；离开搜索、属于其它搜索范围及返回相同条件时不能清空结果和分页。
   if (path !== '/search' || !searchPageActive || (instanceScopeKey && instanceScopeKey !== getSearchPageScopeKey(route))) return;
   // 搜索词+范围、筛选（排序/问答类型）和页签分开记录：
   // 只切页签时保留各页签已加载的结果和分页；只改筛选时只重置受影响的页签。
   const queryKey = JSON.stringify([nextQuery, readQueryString(route.query.pageType), readQueryString(route.query.pageParam)]);
   const filterKey = JSON.stringify([nextFeedType, nextSort]);
-  const routeKey = JSON.stringify([queryKey, filterKey, nextTab]);
+  const secondHandFilterKey = JSON.stringify([nextSecondHandSort, nextSecondHandCity]);
+  const routeKey = JSON.stringify([queryKey, filterKey, secondHandFilterKey, nextTab]);
   if (routeKey === appliedSearchKey) return;
   const queryChanged = queryKey !== appliedQueryKey;
   const filterChanged = filterKey !== appliedFilterKey;
+  const secondHandFilterChanged = secondHandFilterKey !== appliedSecondHandFilterKey;
   appliedSearchKey = routeKey;
   appliedQueryKey = queryKey;
   appliedFilterKey = filterKey;
+  appliedSecondHandFilterKey = secondHandFilterKey;
   const normalizedQuery = nextQuery;
   queryStr.value = normalizedQuery;
   searchQuery.value = normalizedQuery;
@@ -670,7 +739,10 @@ watch(() => [
   if (queryChanged) searchSequence += 1;
   closeSearchDropdowns();
   if (queryChanged) resetTabStates();
-  else if (filterChanged) resetFilterDependentTabStates();
+  else {
+    if (filterChanged) resetFilterDependentTabStates();
+    if (secondHandFilterChanged) searchTabs.value.filter(tab => tab.searchType === 'ershou').forEach(tab => tabStates.set(tab.key, newTabState()));
+  }
   // 等页签配置就绪再发起首次搜索，避免初始化重置使空首页补查失效；
   // 仅切换页签时只在目标页签还没有数据（或被筛选重置）时补拉，已有数据的页签直接复用缓存。
   if (normalizedQuery && configLoaded && (queryChanged || !ensureTabState(activeTab.value).items.length)) void fetchTab(activeTab.value);
@@ -749,6 +821,9 @@ async function refreshMobilePage() { if (queryStr.value) await fetchTab(activeTa
 .search-ask-filter::-webkit-scrollbar { display: none; }
 .search-ask-filter-item { display: inline-flex; align-items: center; gap: 6px; min-height: 30px; padding: 0 12px; color: var(--text-secondary); font-size: var(--font-size-caption); white-space: nowrap; background: transparent; border: 0; border-radius: 999px; cursor: pointer; }
 .search-ask-filter-item.active { color: var(--brand-primary); font-weight: var(--font-weight-bold); background: var(--brand-soft); }
+.search-second-hand-filter { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px 20px; border-top: 1px solid var(--border); }
+.search-second-hand-filter :is(select, button) { min-height: 36px; padding: 0 10px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface); color: var(--text-primary); font: inherit; cursor: pointer; }
+.search-second-hand-filter button[aria-pressed='true'] { border-color: var(--brand-primary); color: var(--brand-primary); background: var(--brand-soft); }
 .search-scroll-container { flex: 1; min-height: 0; overflow-y: auto; background: var(--background-secondary); }
 .search-results-section, .search-welcome { width: 100%; box-sizing: border-box; padding: 16px 20px 28px; }
 .search-result-list { display: flex; flex-direction: column; gap: 12px; width: 100%; }
@@ -771,6 +846,7 @@ async function refreshMobilePage() { if (queryStr.value) await fetchTab(activeTa
   .search-tab-item { min-height: 42px; padding: 0 7px; }
   .search-tab-item.active::after { right: 7px; left: 7px; }
   .search-ask-filter { padding: 8px 12px 10px; }
+  .search-second-hand-filter { padding-inline: 12px; }
   .search-feed-sort { padding: 8px 12px; }
   .search-results-section, .search-welcome { padding: 12px 12px 24px; }
 }

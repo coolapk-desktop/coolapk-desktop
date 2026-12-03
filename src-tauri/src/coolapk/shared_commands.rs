@@ -998,6 +998,7 @@ async fn search_by_type(state,
     is_strict: u32,
     category: String,
     page_context: String,
+    second_hand_city: Option<String>,
 ) -> Value {
     state
         .client
@@ -1014,6 +1015,7 @@ async fn search_by_type(state,
             is_strict,
             &category,
             &page_context,
+            second_hand_city.as_deref().unwrap_or(""),
         )
         .await
 }

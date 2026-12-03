@@ -242,7 +242,7 @@ pub(super) async fn search(
     } else {
         state
             .client
-            .search_by_type(&search_type, keyword, page, "", "", "", "", "", "", 0, "", "")
+            .search_by_type(&search_type, keyword, page, "", "", "", "", "", "", 0, "", "", "")
             .await
     };
     mapped(result)

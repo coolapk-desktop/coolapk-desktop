@@ -577,6 +577,7 @@ export class CoolapkTauriAPI {
     isStrict?: number;
     category?: string;
     pageContext?: string;
+    secondHandCity?: string;
   }) {
     return await invokeNative('search_by_type', {
       searchType: options.searchType,
@@ -591,6 +592,7 @@ export class CoolapkTauriAPI {
       isStrict: options.isStrict ?? 0,
       category: options.category || '',
       pageContext: options.pageContext || '',
+      ...(options.secondHandCity ? { secondHandCity: options.secondHandCity } : {}),
     }, { retry: true, kind: 'feed' });
   }
 

@@ -3927,6 +3927,7 @@ impl CoolapkClient {
         is_strict: u32,
         category: &str,
         page_context: &str,
+        second_hand_city: &str,
     ) -> Result<Value, String> {
         let mut params = vec![
             ("type", search_type.to_string()),
@@ -3950,7 +3951,7 @@ impl CoolapkClient {
                 ("searchValue", query.to_string()),
                 ("status", "1".to_string()),
                 ("deal_type", "all".to_string()),
-                ("city_code", String::new()),
+                ("city_code", second_hand_city.to_string()),
                 ("is_link", String::new()),
                 ("ershou_type", page_type.to_string()),
                 ("product_id", page_param.to_string()),
