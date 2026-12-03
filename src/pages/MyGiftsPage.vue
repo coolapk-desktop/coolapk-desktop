@@ -30,12 +30,15 @@
         </div>
         <div v-if="!publicCatalog && gift.code" class="my-gift-code">
           <code>{{ gift.code }}</code>
-          <AppButton variant="secondary" size="sm" icon="far fa-copy" @click="copyCode(gift.code)">复制兑换码</AppButton>
+          <AppButton variant="secondary" size="sm" icon="far fa-copy" @click="copyGiftCode(gift.code)">复制兑换码</AppButton>
         </div>
         <details v-if="gift.instructions" class="my-gift-instructions">
           <summary>使用说明</summary>
           <p>{{ gift.instructions }}</p>
         </details>
+        <div v-if="publicCatalog" class="gift-catalog-actions">
+          <GiftClaimButton :gift="gift.source" :title="gift.title" :remaining="gift.remaining" @claimed="markGiftClaimed(gift)" />
+        </div>
       </article>
       <p v-if="error" role="alert" class="my-gift-error">{{ error }}</p>
       <div v-if="hasMore" class="my-gifts-more">
@@ -46,13 +49,14 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { CoolapkTauriAPI } from '../api/coolapk';
 import { vPullRefresh } from '../directives/pullRefresh';
 import { useAuthStore } from '../stores/auth';
 import { getErrorMessage } from '../utils/errors';
 import { htmlToPlainText } from '../utils/htmlText';
-import { showToast } from '../utils/toast';
+import { copyGiftCode, GIFT_CLAIMED_EVENT } from '../utils/gameGifts';
+import GiftClaimButton from '../components/app/GiftClaimButton.vue';
 import AppButton from '../components/common/AppButton.vue';
 import AppImage from '../components/common/AppImage.vue';
 import DemoLoginState from '../components/common/DemoLoginState.vue';
@@ -65,7 +69,7 @@ const props = withDefaults(defineProps<{ publicCatalog?: boolean }>(), { publicC
 const accountUid = computed(() => auth.isLoggedIn ? String(auth.user?.uid || '') : '');
 const canLoad = computed(() => props.publicCatalog || Boolean(accountUid.value));
 const title = computed(() => props.publicCatalog ? '游戏礼包中心' : '我的礼包');
-type Gift = { id: string; title: string; appTitle: string; appRoute: string; logo: string; code: string; instructions: string; remaining: number | null };
+type Gift = { id: string; title: string; appTitle: string; appRoute: string; logo: string; code: string; instructions: string; remaining: number | null; source: Record<string, unknown> };
 const gifts = ref<Gift[]>([]);
 const loading = ref(false);
 const hasMore = ref(true);
@@ -92,6 +96,7 @@ function normalize(row: Record<string, unknown>): Gift | null {
     code: String(row.gift_data ?? row.giftData ?? '').trim(),
     instructions,
     remaining: Number.isInteger(total) && Number.isInteger(used) && total >= 0 && used >= 0 ? Math.max(total - used, 0) : null,
+    source: row,
   };
 }
 
@@ -135,17 +140,17 @@ async function refresh() {
   await load();
 }
 
-async function copyCode(code: string) {
-  try {
-    await navigator.clipboard.writeText(code);
-    showToast('已复制兑换码', 'success');
-  } catch {
-    showToast('复制失败，可选中兑换码手动复制', 'error');
-  }
+function markGiftClaimed(gift: Gift) {
+  gift.source.isGet = 1;
+  if (gift.remaining != null && gift.remaining > 0) gift.remaining--;
 }
 
+function refreshAfterClaim(event: Event) {
+  if (!props.publicCatalog && accountUid.value && (event as CustomEvent<string>).detail === accountUid.value) void refresh();
+}
 watch([accountUid, () => props.publicCatalog], refresh, { immediate: true });
-onBeforeUnmount(() => { revision++; });
+onMounted(() => window.addEventListener(GIFT_CLAIMED_EVENT, refreshAfterClaim));
+onBeforeUnmount(() => { revision++; window.removeEventListener(GIFT_CLAIMED_EVENT, refreshAfterClaim); });
 </script>
 
 <style scoped>
@@ -155,6 +160,7 @@ onBeforeUnmount(() => { revision++; });
 .gift-header-actions { display: flex; align-items: center; gap: 12px; }
 .gift-header-actions a { color: var(--brand-primary); }
 .gift-stock { color: var(--text-secondary); font-size: var(--font-size-sub); }
+.gift-catalog-actions { display: flex; justify-content: flex-end; }
 .my-gifts-header h1 { margin: 0; font-size: var(--font-size-title-lg); }
 .my-gifts-login, .my-gifts-more { text-align: center; }
 .my-gift-list { display: grid; gap: 12px; }

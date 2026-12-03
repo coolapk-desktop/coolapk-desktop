@@ -350,12 +350,7 @@
               <span class="gift-title">{{ giftTitle(gift) }}</span>
               <span v-if="giftDesc(gift)" class="gift-desc">{{ giftDesc(gift) }}</span>
             </div>
-            <button
-              :class="['gift-btn', { 'is-disabled': !giftLink(gift) }]"
-              @click="handleGiftClaim(gift)"
-            >
-              {{ giftLink(gift) ? '领取' : '已领取' }}
-            </button>
+            <GiftClaimButton :gift="gift" :title="giftTitle(gift)" @claimed="gift.isGet = 1" />
           </div>
 
           <div class="pagination-footer">
@@ -557,6 +552,7 @@ import AppDialog from '../components/common/AppDialog.vue';
 import NodeFollowersDialog from '../components/user/NodeFollowersDialog.vue';
 import AddAppToAlbumDialog from '../components/app/AddAppToAlbumDialog.vue';
 import AppRatingUsersDialog from '../components/app/AppRatingUsersDialog.vue';
+import GiftClaimButton from '../components/app/GiftClaimButton.vue';
 import PrivateShareDialog from '../components/feed/PrivateShareDialog.vue';
 import { parsePrivateFeedCard } from '../utils/privateFeedCard';
 import FeedCard from '../components/feed/FeedCard.vue';
@@ -673,6 +669,7 @@ const discoverersError = ref('');
 const giftsList = ref<any[]>([]);
 const giftsPage = ref(1);
 const giftsLoading = ref(false);
+let giftsRequest = 0;
 const giftsNoMore = ref(false);
 const giftsError = ref('');
 
@@ -988,11 +985,13 @@ async function loadGifts(reset: boolean = false) {
   }
 
   giftsLoading.value = true;
+  const request = ++giftsRequest;
 
   try {
     const res = await CoolapkTauriAPI.getApkGiftList(packageName.value, giftsPage.value);
-    const data = res?.data || [];
-    const items = Array.isArray(data) ? data : [];
+    if (request !== giftsRequest) return;
+    if (res?.code !== 200 || !Array.isArray(res.data)) throw new Error(res?.message || '加载礼包失败');
+    const items = res.data;
 
     if (items.length === 0) {
       giftsNoMore.value = true;
@@ -1005,9 +1004,9 @@ async function loadGifts(reset: boolean = false) {
       giftsPage.value++;
     }
   } catch (err: any) {
-    giftsError.value = err?.message || '加载礼包失败';
+    if (request === giftsRequest) giftsError.value = err?.message || '加载礼包失败';
   } finally {
-    giftsLoading.value = false;
+    if (request === giftsRequest) giftsLoading.value = false;
   }
 }
 
@@ -1288,6 +1287,10 @@ async function toggleFollow() {
 
 watch(followAccount, () => {
   isFollowed.value = false;
+  giftsRequest++;
+  giftsLoading.value = false;
+  giftsList.value = [];
+  if (activeDetailTab.value === 'gifts') void loadGifts(true);
   void fetchAppDetail();
 });
 
@@ -1400,16 +1403,6 @@ function giftTitle(gift: any): string {
 
 function giftDesc(gift: any): string {
   return gift?.description || gift?.desc || gift?.content || '';
-}
-
-function giftLink(gift: any): string {
-  return gift?.url || gift?.link || gift?.jumpUrl || gift?.apkUrl || '';
-}
-
-function handleGiftClaim(gift: any) {
-  const link = giftLink(gift);
-  if (!link) return;
-  CoolapkTauriAPI.openUrl(link, 'system');
 }
 
 // === 权限（来自应用详情接口返回的 permissions 字段，官方客户端由系统 PackageManager 本地解析，桌面端直接展示原始列表） ===
@@ -2202,30 +2195,6 @@ button.rating-card:hover { border-color: var(--brand-primary); }
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
-}
-
-.gift-btn {
-  flex-shrink: 0;
-  border: none;
-  padding: 6px 14px;
-  height: 32px;
-  border-radius: var(--radius-pill);
-  background-color: var(--brand-primary);
-  color: var(--text-inverse);
-  font-size: var(--font-size-sub);
-  font-weight: var(--font-weight-semibold);
-  cursor: pointer;
-  transition: all var(--duration-fast) var(--ease-default);
-}
-
-.gift-btn:hover:not(.is-disabled) {
-  background-color: var(--brand-hover);
-}
-
-.gift-btn.is-disabled {
-  background-color: var(--surface-hover);
-  color: var(--text-tertiary);
-  cursor: not-allowed;
 }
 
 .related-apps-wrap {
