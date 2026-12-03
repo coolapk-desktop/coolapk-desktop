@@ -1,8 +1,14 @@
 <template>
   <div class="page-navigation" :class="{ 'is-compact': compact }" role="group" aria-label="页面导航">
-    <AppIconButton icon="fas fa-arrow-left" title="后退" aria-label="后退" size="sm" :disabled="!canGoBack" @click="navigateBack(router)" />
-    <AppIconButton icon="fas fa-arrow-right" title="前进" aria-label="前进" size="sm" :disabled="!canGoForward" @click="navigateForward(router)" />
-    <AppIconButton icon="fas fa-rotate-right" title="刷新当前页面" aria-label="刷新当前页面" size="sm" @click="refreshPageTabGeneration(pageTabsStore.tabs, route)" />
+    <AppIconButton title="后退" aria-label="后退" size="sm" :disabled="!canGoBack" @click="navigateBack(router)">
+      <SidebarNavIcon name="arrow-left" />
+    </AppIconButton>
+    <AppIconButton title="前进" aria-label="前进" size="sm" :disabled="!canGoForward" @click="navigateForward(router)">
+      <SidebarNavIcon name="arrow-right" />
+    </AppIconButton>
+    <AppIconButton title="刷新当前页面" aria-label="刷新当前页面" size="sm" @click="refreshPageTabGeneration(pageTabsStore.tabs, route)">
+      <SidebarNavIcon name="refresh" />
+    </AppIconButton>
     <span class="back-to-top-control"><BackToTop variant="nav" /></span>
   </div>
 </template>
@@ -12,6 +18,7 @@ import { computed } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import AppIconButton from '../common/AppIconButton.vue';
 import BackToTop from '../common/BackToTop.vue';
+import SidebarNavIcon from './SidebarNavIcon.vue';
 import { usePageTabsStore } from '../../stores/pageTabs';
 import { canNavigateBack, canNavigateForward, navigateBack, navigateForward } from '../../utils/navigation';
 import { refreshPageTabGeneration } from '../../utils/pageTabs';

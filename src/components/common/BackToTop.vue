@@ -16,18 +16,20 @@
   <AppIconButton
     v-else-if="variant === 'nav'"
     class="scroll-to-top-nav-btn"
-    icon="fas fa-arrow-up"
     title="回到顶部"
     aria-label="回到顶部"
     size="sm"
     @click="scrollToTop"
-  />
+  >
+    <SidebarNavIcon name="arrow-up" />
+  </AppIconButton>
 </template>
 
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted } from 'vue';
 import { useRoute } from 'vue-router';
 import AppIconButton from './AppIconButton.vue';
+import SidebarNavIcon from '../layout/SidebarNavIcon.vue';
 
 const props = withDefaults(
   defineProps<{

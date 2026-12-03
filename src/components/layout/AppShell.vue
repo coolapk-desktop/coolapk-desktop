@@ -607,6 +607,7 @@ onUnmounted(() => {
   .app-shell:not(.prevent-mobile-layout) :deep(.main-sidebar) {
     display: flex !important;
     position: absolute;
+    background-color: var(--surface);
     top: var(--mobile-navigation-top);
     bottom: auto;
     left: 50%;
@@ -671,12 +672,15 @@ onUnmounted(() => {
     overflow-y: auto;
   }
 
-  .app-shell:not(.prevent-mobile-layout) :deep(.main-sidebar .sidebar-settings) {
-    margin-top: 0;
-  }
-
+  .app-shell:not(.prevent-mobile-layout) :deep(.main-sidebar .sidebar-settings),
+  .app-shell:not(.prevent-mobile-layout) :deep(.main-sidebar .nav-section),
+  .app-shell:not(.prevent-mobile-layout) :deep(.main-sidebar .sidebar-footer-row),
   .app-shell:not(.prevent-mobile-layout) :deep(.main-sidebar .nav-group) {
     display: contents;
+  }
+
+  .app-shell:not(.prevent-mobile-layout) :deep(.main-sidebar .nav-section-label) {
+    display: none !important;
   }
 
   .app-shell:not(.prevent-mobile-layout) :deep(.main-sidebar .nav-item) {
@@ -691,7 +695,14 @@ onUnmounted(() => {
     border: 1px solid var(--border-light);
     border-radius: 13px;
     background: var(--surface-hover);
+    box-shadow: none;
     font-size: 12px;
+  }
+
+  .app-shell:not(.prevent-mobile-layout) :deep(.main-sidebar .nav-item.is-active) {
+    background: var(--brand-soft);
+    border-color: var(--brand-soft-hover);
+    color: var(--brand-primary);
   }
 
   .app-shell:not(.prevent-mobile-layout) :deep(.main-sidebar .nav-label) {
@@ -700,10 +711,6 @@ onUnmounted(() => {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-
-  .app-shell:not(.prevent-mobile-layout) :deep(.main-sidebar .nav-item.is-active::before) {
-    display: none;
   }
 
   .app-shell:not(.prevent-mobile-layout) :deep(.main-sidebar .nav-icon) {
@@ -726,9 +733,10 @@ onUnmounted(() => {
     right: 6px;
     left: auto;
     margin: 0;
+    box-shadow: none;
   }
 
-  .app-shell:not(.prevent-mobile-layout) :deep(.sidebar-floating-toggle-btn) {
+  .app-shell:not(.prevent-mobile-layout) :deep(.sidebar-toggle-btn) {
     display: none;
   }
 

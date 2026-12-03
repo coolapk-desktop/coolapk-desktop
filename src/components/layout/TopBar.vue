@@ -24,19 +24,20 @@
 
     <div class="top-bar-center" data-tauri-drag-region="false">
       <PageNavigation />
-      <div class="search-input-wrapper" data-overlay-trigger="search" @click="openSearchFromTrigger">
-        <i class="fas fa-search search-icon"></i>
+      <button type="button" class="search-input-wrapper" data-overlay-trigger="search" aria-label="搜索应用、动态、用户、话题" @click="openSearchFromTrigger">
+        <SidebarNavIcon name="search" class="search-icon" />
         <span class="placeholder-text">搜索应用、动态、用户、话题</span>
         <kbd v-if="showShortcutHints" class="shortcut-kbd">{{ formatShortcut('Ctrl+K') }}</kbd>
-      </div>
+      </button>
       <AppIconButton
-        :icon="isDark ? 'fas fa-sun' : 'fas fa-moon'"
         :title="isDark ? '切换日间模式' : '切换夜间模式'"
         :aria-label="isDark ? '切换日间模式' : '切换夜间模式'"
-        size="sm"
+        size="md"
         class="theme-toggle-icon-btn"
         @click="toggleTheme"
-      />
+      >
+        <SidebarNavIcon :name="isDark ? 'sun' : 'moon'" />
+      </AppIconButton>
     </div>
 
     <div class="top-bar-right" data-tauri-drag-region="false">
@@ -44,11 +45,12 @@
         v-if="!authStore.isWebDemo"
         class="publish-action"
         data-overlay-trigger="publish"
-        icon="fas fa-pen"
         title="发布动态"
         aria-label="发布动态"
         @click="openPublishFromTrigger"
-      />
+      >
+        <SidebarNavIcon name="publish" />
+      </AppIconButton>
 
       <div
         class="notification-wrapper"
@@ -56,12 +58,13 @@
         @mouseleave="handleNotificationMouseLeave"
       >
         <AppIconButton
-          icon="fas fa-bell"
           :title="notificationStore.notificationCount > 0 ? `${notificationStore.notificationCount} 条未读通知` : '通知'"
           aria-label="通知"
           :badge="notificationStore.notificationCount"
           @click="openNotificationCenter"
-        />
+        >
+          <SidebarNavIcon name="notifications" />
+        </AppIconButton>
 
         <Teleport to="body" :disabled="!sidebarMode">
         <Transition name="popover-fade">
@@ -125,12 +128,13 @@
         @mouseleave="handleMessageMouseLeave"
       >
         <AppIconButton
-          icon="fas fa-envelope"
           :title="notificationStore.messageCount > 0 ? `${notificationStore.messageCount} 条未读私信` : '私信'"
           aria-label="私信"
           :badge="notificationStore.messageCount"
           @click="openMessagesPage"
-        />
+        >
+          <SidebarNavIcon name="messages" />
+        </AppIconButton>
 
         <Teleport to="body" :disabled="!sidebarMode">
         <Transition name="popover-fade">
@@ -359,6 +363,7 @@ import AppButton from '../common/AppButton.vue';
 import AppIconButton from '../common/AppIconButton.vue';
 import AppAvatar from '../common/AppAvatar.vue';
 import PageNavigation from './PageNavigation.vue';
+import SidebarNavIcon from './SidebarNavIcon.vue';
 import WindowControls from './WindowControls.vue';
 import { usePlatformShortcuts } from '../../utils/shortcuts';
 import { useShortcutHints } from '../../composables/useShortcutHints';
@@ -1213,54 +1218,80 @@ function handleUserClick() {
   min-width: 88px;
   display: flex;
   align-items: center;
-  height: 38px;
+  gap: 9px;
+  height: 36px;
   background-color: var(--background);
-  border: 1px solid var(--border-light);
+  border: 1px solid transparent;
   border-radius: var(--radius-pill);
-  padding: 0 var(--space-4);
+  padding: 0 12px 0 14px;
+  font: inherit;
+  text-align: left;
   cursor: pointer;
-  transition: border-color var(--duration-fast) var(--ease-default), background-color var(--duration-fast) var(--ease-default);
+  transition:
+    border-color var(--duration-fast) var(--ease-default),
+    background-color var(--duration-fast) var(--ease-default);
   overflow: hidden;
+}
+
+.search-input-wrapper:hover,
+.search-input-wrapper:focus-visible {
+  background-color: var(--surface-hover);
+  border-color: var(--border-light);
+}
+
+.search-input-wrapper:focus-visible {
+  outline: 2px solid var(--brand-primary);
+  outline-offset: -2px;
+}
+
+@supports (color: color-mix(in srgb, #000, #fff)) {
+  .search-input-wrapper {
+    background-color: color-mix(in srgb, var(--text-primary) 3.8%, transparent);
+  }
+
+  .search-input-wrapper:hover,
+  .search-input-wrapper:focus-visible {
+    background-color: color-mix(in srgb, var(--text-primary) 6%, transparent);
+    border-color: color-mix(in srgb, var(--border) 78%, transparent);
+  }
+}
+
+:global([data-theme='dark']) .search-input-wrapper {
+  background-color: rgba(255, 255, 255, 0.055);
+}
+
+:global([data-theme='dark']) .search-input-wrapper:hover,
+:global([data-theme='dark']) .search-input-wrapper:focus-visible {
+  background-color: rgba(255, 255, 255, 0.085);
+  border-color: rgba(255, 255, 255, 0.1);
 }
 
 .theme-toggle-icon-btn {
   flex-shrink: 0;
   color: var(--text-secondary);
-  transition: color var(--duration-fast) var(--ease-default), background-color var(--duration-fast) var(--ease-default), transform var(--duration-fast) var(--ease-default);
 }
 
-.theme-toggle-icon-btn:hover {
-  color: var(--brand-primary);
-  transform: rotate(15deg);
+.search-input-wrapper:hover .search-icon,
+.search-input-wrapper:focus-visible .search-icon {
+  color: var(--text-secondary);
 }
 
-.search-input-wrapper:hover {
-  border-color: var(--brand-primary);
-  background-color: var(--surface);
-}
-
-.search-input-wrapper:hover .search-icon {
-  color: var(--brand-primary);
-  transform: scale(1.1);
-}
-
-.search-input-wrapper:hover .shortcut-kbd {
-  border-color: var(--brand-primary);
-  color: var(--brand-primary);
+.search-input-wrapper:hover .shortcut-kbd,
+.search-input-wrapper:focus-visible .shortcut-kbd {
+  color: var(--text-secondary);
 }
 
 .search-icon {
+  --sidebar-nav-icon-size: 18px;
   color: var(--text-tertiary);
-  margin-right: var(--space-3);
-  font-size: 14px;
   flex-shrink: 0;
-  transition: transform var(--duration-fast), color var(--duration-fast);
+  transition: color var(--duration-fast) var(--ease-default);
 }
 
 .placeholder-text {
   flex: 1;
   min-width: 0;
-  font-size: var(--font-size-sub);
+  font-size: 14px;
   color: var(--text-tertiary);
   white-space: nowrap;
   overflow: hidden;
@@ -1268,22 +1299,35 @@ function handleUserClick() {
 }
 
 .shortcut-kbd {
-  background-color: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-xs);
+  background-color: var(--surface-hover);
+  border: 0;
+  border-radius: 5px;
   padding: 2px 6px;
+  font-family: inherit;
   font-size: 11px;
+  font-weight: var(--font-weight-medium);
+  letter-spacing: 0.02em;
+  line-height: 1.3;
   color: var(--text-tertiary);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
   white-space: nowrap;
   flex-shrink: 0;
-  transition: border-color var(--duration-fast), color var(--duration-fast);
+  transition: color var(--duration-fast) var(--ease-default), background-color var(--duration-fast) var(--ease-default);
+}
+
+@supports (color: color-mix(in srgb, #000, #fff)) {
+  .shortcut-kbd {
+    background-color: color-mix(in srgb, var(--text-primary) 5%, transparent);
+  }
+}
+
+:global([data-theme='dark']) .shortcut-kbd {
+  background-color: rgba(255, 255, 255, 0.08);
 }
 
 .top-bar-right {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: 4px;
   flex-shrink: 0;
   margin-left: var(--space-2);
   margin-right: var(--space-4);
@@ -1502,21 +1546,20 @@ function handleUserClick() {
     flex-basis: 520px;
   }
 
+  .top-bar-right :deep(.app-button .icon-left) {
+    margin-right: 0;
+  }
+}
+
+@media (max-width: 860px) {
   .placeholder-text {
     display: none;
   }
 
-  .search-icon {
-    margin-right: 0;
-  }
-
   .search-input-wrapper {
     flex-basis: 120px;
-    padding: 0 var(--space-3);
-  }
-
-  .top-bar-right :deep(.app-button .icon-left) {
-    margin-right: 0;
+    justify-content: space-between;
+    padding: 0 10px 0 12px;
   }
 }
 
@@ -1567,6 +1610,7 @@ function handleUserClick() {
   position: relative;
   display: flex;
   align-items: center;
+  margin-left: 4px;
 }
 
 .user-profile-trigger {

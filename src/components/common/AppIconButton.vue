@@ -1,11 +1,14 @@
 <template>
   <button
+    type="button"
     :class="['app-icon-button', `size-${size}`, { 'is-active': active }]"
     :aria-label="ariaLabel || title"
     :title="title"
     v-bind="$attrs"
   >
-    <i :class="icon"></i>
+    <slot>
+      <i v-if="icon" :class="icon" aria-hidden="true"></i>
+    </slot>
     <span v-if="badge !== undefined && badge !== null && badge !== 0" class="badge-dot">{{ Number(badge) > 99 ? '99+' : badge }}</span>
   </button>
 </template>
@@ -13,7 +16,7 @@
 <script setup lang="ts">
 withDefaults(
   defineProps<{
-    icon: string;
+    icon?: string;
     size?: 'sm' | 'md' | 'lg';
     title?: string;
     ariaLabel?: string;
@@ -21,8 +24,9 @@ withDefaults(
     badge?: number | string;
   }>(),
   {
+    icon: '',
     size: 'md',
-    active: false
+    active: false,
   }
 );
 </script>
@@ -33,29 +37,33 @@ withDefaults(
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  border: 0;
   border-radius: var(--radius-control);
   color: var(--text-secondary);
-  transition: all var(--duration-fast) var(--ease-default);
+  transition: background-color var(--duration-fast) var(--ease-default), color var(--duration-fast) var(--ease-default);
   background: transparent;
   cursor: pointer;
 }
 
 .size-sm {
-  width: 28px;
-  height: 28px;
+  width: 32px;
+  height: 32px;
   font-size: 14px;
+  --sidebar-nav-icon-size: 19px;
 }
 
 .size-md {
   width: 36px;
   height: 36px;
   font-size: 16px;
+  --sidebar-nav-icon-size: 21px;
 }
 
 .size-lg {
   width: 44px;
   height: 44px;
   font-size: 18px;
+  --sidebar-nav-icon-size: 23px;
 }
 
 .app-icon-button:hover {
@@ -63,9 +71,20 @@ withDefaults(
   color: var(--text-primary);
 }
 
+@supports (color: color-mix(in srgb, #000, #fff)) {
+  .app-icon-button:hover {
+    background-color: color-mix(in srgb, var(--text-primary) 5%, transparent);
+  }
+}
+
+.app-icon-button:focus-visible {
+  outline: 2px solid var(--brand-primary);
+  outline-offset: -2px;
+}
+
 .app-icon-button:disabled {
   color: var(--text-tertiary);
-  opacity: 0.38;
+  opacity: 0.36;
   cursor: default;
   pointer-events: none;
 }
@@ -82,12 +101,14 @@ withDefaults(
   background-color: var(--danger);
   color: #ffffff;
   font-size: 10px;
+  font-variant-numeric: tabular-nums;
   padding: 0 4px;
-  border-radius: 10px;
-  min-width: 14px;
-  height: 14px;
-  line-height: 14px;
+  border-radius: var(--radius-pill);
+  min-width: 15px;
+  height: 15px;
+  line-height: 15px;
   text-align: center;
-  font-weight: bold;
+  font-weight: var(--font-weight-semibold);
+  box-shadow: 0 0 0 2px var(--titlebar-background, var(--surface));
 }
 </style>

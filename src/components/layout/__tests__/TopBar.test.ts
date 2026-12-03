@@ -75,6 +75,16 @@ describe('顶部导航按钮状态', () => {
       expect(wrapper.get('[aria-label="后退"]').attributes('disabled')).toBeUndefined();
     } finally { wrapper.unmount(); }
   });
+
+  it('顶栏导航、搜索与右侧工具按钮均使用统一线性矢量图标', () => {
+    const wrapper = mount(TopBar);
+    try {
+      expect(wrapper.get('button.search-input-wrapper').find('svg.sidebar-nav-icon').exists()).toBe(true);
+      expect(wrapper.findAll('.top-bar-center svg.sidebar-nav-icon').length).toBeGreaterThanOrEqual(6);
+      expect(wrapper.findAll('.top-bar-right > .app-icon-button svg.sidebar-nav-icon, .notification-wrapper > .app-icon-button svg.sidebar-nav-icon, .message-wrapper > .app-icon-button svg.sidebar-nav-icon')).toHaveLength(3);
+      expect(wrapper.find('.top-bar-center .fas, .top-bar-right > .app-icon-button .fas').exists()).toBe(false);
+    } finally { wrapper.unmount(); }
+  });
 });
 
 it('通知目标不可用时保留预览，重新打开成功后才置读', async () => {

@@ -80,7 +80,7 @@ describe('MainSidebar', () => {
     expect(wrapper.find('a[href="/more"]').exists()).toBe(true);
   });
 
-  it('保留边界上的小圆形收起按钮，并能切换侧边栏状态', async () => {
+  it('侧边栏底部内置收起/展开按钮，不向外凸出遮挡内容区且可正常切换状态', async () => {
     const wrapper = mount(MainSidebar, {
       global: {
         stubs: {
@@ -89,15 +89,34 @@ describe('MainSidebar', () => {
       },
     });
 
-    const toggleButton = wrapper.find('.sidebar-floating-toggle-btn');
+    const toggleButton = wrapper.find('.sidebar-toggle-btn');
     const homeLink = wrapper.find('a[href="/"]');
     expect(toggleButton.exists()).toBe(true);
+    expect(wrapper.find('.sidebar-floating-toggle-btn').exists()).toBe(false);
     expect(homeLink.exists()).toBe(true);
-    expect(toggleButton.classes()).toContain('sidebar-floating-toggle-btn');
     expect(toggleButton.attributes('title')).toBe('收起侧边栏');
+    expect(toggleButton.attributes('aria-expanded')).toBe('true');
 
     await toggleButton.trigger('click');
     expect(toggleButton.attributes('title')).toBe('展开侧边栏');
+    expect(toggleButton.attributes('aria-expanded')).toBe('false');
+  });
+
+  it('桌面端使用统一矢量图标，移动端快捷菜单保留官方图标', () => {
+    const desktop = mount(MainSidebar, {
+      props: { mobileOpen: false },
+      global: { stubs: { 'router-link': RouterLinkStub } },
+    });
+    expect(desktop.findAll('svg.sidebar-nav-icon').length).toBeGreaterThan(0);
+    expect(desktop.findAll('img.official-nav-icon').length).toBe(0);
+    desktop.unmount();
+
+    const mobile = mount(MainSidebar, {
+      props: { mobileOpen: true },
+      global: { stubs: { 'router-link': RouterLinkStub } },
+    });
+    expect(mobile.findAll('img.official-nav-icon').length).toBeGreaterThan(0);
+    mobile.unmount();
   });
 
   it('已在首页时单击「首页」回到顶部，不重复导航', async () => {
