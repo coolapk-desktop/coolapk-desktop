@@ -83,6 +83,9 @@
             <i class="fas fa-compass cat-icon" aria-hidden="true"></i>
             <span>常用与核心专区</span>
           </h2>
+          <button v-if="giftCenterItem" type="button" class="gift-center-link" @click="navigateTo(giftCenterItem.path)">
+            <i :class="giftCenterItem.icon" aria-hidden="true"></i>{{ giftCenterItem.title }}
+          </button>
         </div>
 
         <div class="featured-icons-grid">
@@ -261,16 +264,17 @@ const featuredItems = ([
     path: '/games',
     tags: ['游戏', '好游', '手游', '单机'],
   },
-  {
-    id: 'gift_center',
-    title: '游戏礼包',
-    shortDesc: '礼包中心',
-    desc: '查看游戏礼包及剩余数量',
-    icon: 'fas fa-gift',
-    path: '/gifts',
-    tags: ['游戏', '礼包', '兑换码'],
-  },
 ] satisfies HubItem[]).filter(item => !webRouteFallback(item.path));
+
+const giftCenterItem: HubItem | null = webRouteFallback('/gifts') ? null : {
+  id: 'gift_center',
+  title: '游戏礼包',
+  shortDesc: '礼包中心',
+  desc: '查看游戏礼包及剩余数量',
+  icon: 'fas fa-gift',
+  path: '/gifts',
+  tags: ['游戏', '礼包', '兑换码'],
+};
 
 // 2. 分类板块定义（与常用区去重后为 4 + 2 + 2 共 8 项，全部呈对称双列排布）
 const hubCategories: HubCategory[] = [
@@ -388,6 +392,7 @@ const allItems = computed(() => {
       list.push(item);
     }
   }
+  if (giftCenterItem) list.push(giftCenterItem);
   return list;
 });
 
@@ -563,6 +568,9 @@ const filteredSearchResults = computed(() => {
   gap: 8px;
   margin-bottom: 12px;
 }
+
+.gift-center-link { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 4px; border: 0; background: transparent; color: var(--brand-primary); font: inherit; font-size: var(--font-size-sub); white-space: nowrap; cursor: pointer; }
+.gift-center-link:hover { color: var(--brand-hover); }
 
 .section-title {
   font-size: 14.5px;
