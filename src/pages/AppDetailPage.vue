@@ -327,7 +327,10 @@
 
       <!-- Tab: 礼包 -->
       <template v-if="activeDetailTab === 'gifts'">
-        <RouterLink class="my-gifts-entry" to="/my-gifts"><i class="fas fa-gift" aria-hidden="true"></i> 我的礼包</RouterLink>
+        <nav class="gift-entries" aria-label="礼包入口">
+          <RouterLink class="my-gifts-entry" to="/gifts"><i class="fas fa-gift" aria-hidden="true"></i> 礼包中心</RouterLink>
+          <RouterLink class="my-gifts-entry" to="/my-gifts">我的礼包</RouterLink>
+        </nav>
         <div v-if="giftsLoading && giftsList.length === 0" class="loading-wrapper">
           <LoadingState text="正在加载礼包..." />
         </div>
@@ -1481,6 +1484,7 @@ async function refreshMobilePage() { await fetchAppDetail(); if (activeDetailTab
 
 <style scoped>
 .my-gifts-entry { display: inline-flex; align-items: center; min-height: 40px; gap: 8px; margin-bottom: 8px; color: var(--brand-primary); }
+.gift-entries { display: flex; flex-wrap: wrap; gap: 16px; }
 .app-feed-sort {
   display: flex;
   align-items: center;

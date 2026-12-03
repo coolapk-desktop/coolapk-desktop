@@ -261,6 +261,15 @@ const featuredItems = ([
     path: '/games',
     tags: ['游戏', '好游', '手游', '单机'],
   },
+  {
+    id: 'gift_center',
+    title: '游戏礼包',
+    shortDesc: '礼包中心',
+    desc: '查看游戏礼包及剩余数量',
+    icon: 'fas fa-gift',
+    path: '/gifts',
+    tags: ['游戏', '礼包', '兑换码'],
+  },
 ] satisfies HubItem[]).filter(item => !webRouteFallback(item.path));
 
 // 2. 分类板块定义（与常用区去重后为 4 + 2 + 2 共 8 项，全部呈对称双列排布）

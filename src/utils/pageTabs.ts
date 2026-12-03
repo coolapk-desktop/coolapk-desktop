@@ -153,7 +153,8 @@ export function describePageTab(route: TabRoute): PageTabDescriptor {
   if (name === 'External' && isFeedReportUrl(route.query.url)) title = /type=(?:feed_)?reply(?:&|$)/.test(String(route.query.url)) ? '举报回复' : '举报动态';
   let icon = staticPages[name]?.[1] || 'far fa-file-lines';
 
-  if (name === 'Downloads') [title, icon] = ['下载管理', 'fas fa-download'];
+  if (name === 'GiftCenter') [title, icon] = ['游戏礼包中心', 'fas fa-gift'];
+  else if (name === 'Downloads') [title, icon] = ['下载管理', 'fas fa-download'];
   else if (name === 'Topic') [title, icon] = [param.trim().startsWith('#') && param.trim().endsWith('#') ? param.trim().slice(1, -1).trim() || '话题' : param.trim() || '话题', 'fas fa-hashtag'];
   else if (name === 'ReplyConversation') [title, icon] = ['评论会话', 'far fa-comments'];
   else if (name === 'FeedDetail') [title, icon] = [`动态 ${param}`, 'far fa-comment-alt'];

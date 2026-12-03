@@ -1,17 +1,20 @@
 <template>
-  <div v-pull-refresh="{ refresh, disabled: !accountUid || loading }" class="my-gifts-page custom-scrollbar" data-resource-scroll-root>
+  <div v-pull-refresh="{ refresh, disabled: !canLoad || loading }" class="my-gifts-page custom-scrollbar" data-resource-scroll-root>
     <header class="my-gifts-header">
-      <h1>我的礼包</h1>
-      <AppButton v-if="accountUid" variant="secondary" size="sm" icon="fas fa-rotate-right" :disabled="loading" @click="refresh">刷新</AppButton>
+      <h1>{{ title }}</h1>
+      <div class="gift-header-actions">
+        <RouterLink :to="publicCatalog ? '/my-gifts' : '/gifts'">{{ publicCatalog ? '我的礼包' : '礼包中心' }}</RouterLink>
+        <AppButton v-if="canLoad" variant="secondary" size="sm" icon="fas fa-rotate-right" :disabled="loading" @click="refresh">刷新</AppButton>
+      </div>
     </header>
-    <DemoLoginState v-if="auth.isWebDemo && !accountUid" />
-    <div v-else-if="!accountUid" class="my-gifts-login">
+    <DemoLoginState v-if="auth.isWebDemo && !canLoad" />
+    <div v-else-if="!canLoad" class="my-gifts-login">
       <EmptyState title="登录后查看我的礼包" />
       <AppButton size="sm" @click="auth.openLoginModal()">登录</AppButton>
     </div>
-    <LoadingState v-else-if="loading && !gifts.length" text="正在加载我的礼包…" />
-    <ErrorState v-else-if="error && !gifts.length" title="无法读取我的礼包" :message="error" @retry="refresh" />
-    <EmptyState v-else-if="!gifts.length" title="暂无已领取礼包" />
+    <LoadingState v-else-if="loading && !gifts.length" :text="`正在加载${title}…`" />
+    <ErrorState v-else-if="error && !gifts.length" :title="`无法读取${title}`" :message="error" @retry="refresh" />
+    <EmptyState v-else-if="!gifts.length" :title="publicCatalog ? '暂无游戏礼包' : '暂无已领取礼包'" />
     <div v-else class="my-gift-list">
       <article v-for="gift in gifts" :key="gift.id" class="my-gift-card">
         <div class="my-gift-heading">
@@ -22,7 +25,10 @@
             <span v-else-if="gift.appTitle">{{ gift.appTitle }}</span>
           </div>
         </div>
-        <div v-if="gift.code" class="my-gift-code">
+        <div v-if="publicCatalog && gift.remaining !== null" class="gift-stock">
+          {{ gift.remaining ? `剩余 ${gift.remaining} 份` : '已领完' }}
+        </div>
+        <div v-if="!publicCatalog && gift.code" class="my-gift-code">
           <code>{{ gift.code }}</code>
           <AppButton variant="secondary" size="sm" icon="far fa-copy" @click="copyCode(gift.code)">复制兑换码</AppButton>
         </div>
@@ -55,8 +61,11 @@ import ErrorState from '../components/common/ErrorState.vue';
 import LoadingState from '../components/common/LoadingState.vue';
 
 const auth = useAuthStore();
+const props = withDefaults(defineProps<{ publicCatalog?: boolean }>(), { publicCatalog: false });
 const accountUid = computed(() => auth.isLoggedIn ? String(auth.user?.uid || '') : '');
-type Gift = { id: string; title: string; appTitle: string; appRoute: string; logo: string; code: string; instructions: string };
+const canLoad = computed(() => props.publicCatalog || Boolean(accountUid.value));
+const title = computed(() => props.publicCatalog ? '游戏礼包中心' : '我的礼包');
+type Gift = { id: string; title: string; appTitle: string; appRoute: string; logo: string; code: string; instructions: string; remaining: number | null };
 const gifts = ref<Gift[]>([]);
 const loading = ref(false);
 const hasMore = ref(true);
@@ -72,6 +81,8 @@ function normalize(row: Record<string, unknown>): Gift | null {
     .filter(value => typeof value === 'string')
     .map(value => htmlToPlainText(String(value), true).trim())
     .filter(Boolean))].join('\n\n');
+  const total = Number(row.totalCount ?? row.total_count ?? NaN);
+  const used = Number(row.useCount ?? row.use_count ?? NaN);
   return {
     id,
     title: String(row.title || '游戏礼包'),
@@ -80,17 +91,20 @@ function normalize(row: Record<string, unknown>): Gift | null {
     logo: String(row.apk_logo ?? row.apkLogo ?? row.logo ?? ''),
     code: String(row.gift_data ?? row.giftData ?? '').trim(),
     instructions,
+    remaining: Number.isInteger(total) && Number.isInteger(used) && total >= 0 && used >= 0 ? Math.max(total - used, 0) : null,
   };
 }
 
 async function load() {
   const owner = accountUid.value;
-  if (!owner || loading.value || !hasMore.value) return;
+  if (!canLoad.value || loading.value || !hasMore.value) return;
   const request = revision;
   loading.value = true;
   error.value = '';
   try {
-    const response = await CoolapkTauriAPI.getMyGiftList(owner, page, firstItem, lastItem);
+    const response = props.publicCatalog
+      ? await CoolapkTauriAPI.getApkGiftList(null, page, firstItem, lastItem)
+      : await CoolapkTauriAPI.getMyGiftList(owner, page, firstItem, lastItem);
     if (request !== revision || accountUid.value !== owner) return;
     if (response?.code !== 200 || !Array.isArray(response.data)) throw new Error(response?.message || '礼包数据格式不正确');
     const items = response.data.map(normalize).filter((gift: Gift | null): gift is Gift => gift !== null);
@@ -103,7 +117,7 @@ async function load() {
     gifts.value = [...merged.values()];
     page++;
   } catch (failure) {
-    if (request === revision) error.value = getErrorMessage(failure, '加载我的礼包失败');
+    if (request === revision) error.value = getErrorMessage(failure, `加载${title.value}失败`);
   } finally {
     if (request === revision) loading.value = false;
   }
@@ -130,14 +144,17 @@ async function copyCode(code: string) {
   }
 }
 
-watch(accountUid, refresh, { immediate: true });
+watch([accountUid, () => props.publicCatalog], refresh, { immediate: true });
 onBeforeUnmount(() => { revision++; });
 </script>
 
 <style scoped>
 .my-gifts-page { height: 100%; overflow-y: auto; padding: var(--space-4); }
 .my-gifts-header, .my-gift-list, .my-gifts-login { max-width: 760px; margin: 0 auto; }
-.my-gifts-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: var(--space-4); }
+.my-gifts-header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-bottom: var(--space-4); }
+.gift-header-actions { display: flex; align-items: center; gap: 12px; }
+.gift-header-actions a { color: var(--brand-primary); }
+.gift-stock { color: var(--text-secondary); font-size: var(--font-size-sub); }
 .my-gifts-header h1 { margin: 0; font-size: var(--font-size-title-lg); }
 .my-gifts-login, .my-gifts-more { text-align: center; }
 .my-gift-list { display: grid; gap: 12px; }
@@ -152,4 +169,8 @@ onBeforeUnmount(() => { revision++; });
 .my-gift-instructions summary { cursor: pointer; color: var(--text-secondary); }
 .my-gift-instructions p { margin: 8px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .my-gift-error { color: var(--danger); }
+@media (max-width: 720px) {
+  .my-gifts-header h1 { display: none; }
+  .gift-header-actions { width: 100%; justify-content: space-between; }
+}
 </style>

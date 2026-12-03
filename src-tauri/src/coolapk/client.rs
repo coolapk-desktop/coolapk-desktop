@@ -10230,10 +10230,18 @@ impl CoolapkClient {
         &self,
         apk_id: Option<&str>,
         page: u32,
+        first_item: Option<&str>,
+        last_item: Option<&str>,
     ) -> Result<Value, String> {
         let mut params: Vec<(&str, String)> = vec![("page", page.to_string())];
         if let Some(apk_id) = apk_id {
             params.push(("apkId", apk_id.to_string()));
+        }
+        if let Some(first_item) = first_item.filter(|value| !value.is_empty()) {
+            params.push(("firstItem", first_item.to_string()));
+        }
+        if let Some(last_item) = last_item.filter(|value| !value.is_empty()) {
+            params.push(("lastItem", last_item.to_string()));
         }
         wrap_api_data(self.api_get("/v6/apk/giftList", &params).await?)
     }

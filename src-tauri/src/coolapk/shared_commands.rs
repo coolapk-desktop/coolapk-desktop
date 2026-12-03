@@ -1824,10 +1824,12 @@ async fn get_my_gift_list(state, account_uid: String, page: u32, first_item: Str
 async fn get_apk_gift_list(state,
     apk_id: Option<String>,
     page: u32,
+    first_item: Option<String>,
+    last_item: Option<String>,
 ) -> Value {
     state
         .client
-        .get_apk_gift_list(apk_id.as_deref(), page)
+        .get_apk_gift_list(apk_id.as_deref(), page, first_item.as_deref(), last_item.as_deref())
         .await
 }
 
