@@ -15,6 +15,7 @@
             <button type="button" class="session-done-btn" @click="finishSessionSelection" :disabled="managingMessages">完成</button>
           </template>
           <template v-else>
+            <button v-if="sessions.length" type="button" class="session-icon-btn" aria-label="跨会话搜索私信" title="跨会话搜索私信" @click="openInboxMessageSearch"><i class="fas fa-magnifying-glass" aria-hidden="true"></i></button>
             <button v-if="hasUnreadMessages" type="button" class="session-icon-btn" aria-label="私信全部已读" title="私信全部已读" @click="markAllChatsRead" :disabled="managingMessages">
               <i class="fas fa-check-double" aria-hidden="true"></i>
             </button>
@@ -114,6 +115,17 @@
       <div class="session-list-status" v-else>
         <EmptyState title="暂无私信" description="去寻找有趣的酷友聊聊吧" />
       </div>
+      <AppDialog v-if="inboxSearchOpen" :is-open="true" title="搜索私信" :width="540" @close="inboxSearchOpen = false">
+        <input v-model.trim="inboxMessageQuery" class="chat-index-search" type="search" placeholder="输入关键词" aria-label="搜索已加载的私信" />
+        <p v-if="!inboxMessageQuery" class="chat-index-empty">搜索当前账号已加载的聊天记录</p>
+        <p v-else-if="!inboxMessageResults.length" class="chat-index-empty">已加载的聊天记录中暂无结果</p>
+        <div v-else class="chat-index-results">
+          <button v-for="row in inboxMessageResults" :key="row.sessionKey + ':' + row.messageKey" type="button" class="inbox-message-result" @click="openInboxMessageResult(row)">
+            <span class="inbox-message-result-header"><strong>{{ row.name }}</strong><time>{{ formatMessageTime(row.time) }}</time></span>
+            <span class="inbox-message-preview">{{ row.text }}</span>
+          </button>
+        </div>
+      </AppDialog>
     </div>
 
     <!-- 左侧会话栏宽度调节手柄 -->
@@ -534,6 +546,44 @@ const historyLoadMoreError = ref('');
 const hasMoreHistory = ref(true);
 const isChatPositionReady = ref(false);
 const chatHistoryCache = new Map<string, any[]>();
+const inboxSearchOpen = ref(false);
+const inboxMessageQuery = ref('');
+type InboxMessageResult = { sessionKey: string; messageKey: string; name: string; text: string; time: number };
+const inboxMessageResults = computed<InboxMessageResult[]>(() => {
+  if (!inboxSearchOpen.value || !inboxMessageQuery.value || !currentUserUid.value) return [];
+  const results: InboxMessageResult[] = [];
+  for (const session of sessions.value) {
+    const sessionKey = getSessionKey(session);
+    if (!sessionKey) continue;
+    const history = getSessionKey(currentSession.value) === sessionKey ? renderableChatHistory.value : chatHistoryCache.get(sessionKey) || [];
+    for (const message of history) {
+      const messageKey = getChatHistoryItemKey(message);
+      if (!messageKey || message.__localPending || isFollowTipEntity(message)) continue;
+      const card = parsePrivateFeedCard(message.message_card || message.messageCard);
+      const content = card ? [card.title, card.sub_title, card.extra_text, getMessageText(message)].join(' ') : getMessageText(message);
+      if (!chatSearchMatches(String(content || ''), inboxMessageQuery.value)) continue;
+      results.push({ sessionKey, messageKey, name: getUsername(session), text: htmlToPlainText(String(content)).slice(0, 240), time: Number(getDateline(message)) || 0 });
+    }
+  }
+  return results.sort((left, right) => right.time - left.time).slice(0, 100);
+});
+
+function openInboxMessageSearch() {
+  inboxMessageQuery.value = '';
+  inboxSearchOpen.value = true;
+}
+
+async function openInboxMessageResult(row: InboxMessageResult) {
+  const session = sessions.value.find(item => getSessionKey(item) === row.sessionKey);
+  if (!session) return;
+  inboxSearchOpen.value = false;
+  if (getSessionKey(currentSession.value) === row.sessionKey) {
+    mobileChatActive.value = true;
+    await goToChatMessage(row.messageKey);
+  } else {
+    await selectSession(session, row.messageKey);
+  }
+}
 const getEntityType = (item: any) => String(item?.entityType ?? item?.entity_type ?? '').trim();
 const getEntityTemplate = (item: any) => String(item?.entityTemplate ?? item?.entity_template ?? '').trim();
 const isFollowTipEntity = (item: any) => getEntityType(item) === 'messageExtra' && getEntityTemplate(item) === 'float';
@@ -1913,7 +1963,7 @@ async function markConversationRead(session: any, requestSequence: number) {
   }
 }
 
-const selectSession = async (session: any) => {
+const selectSession = async (session: any, focusMessageKey = '') => {
   // 先把上一个会话的延迟草稿落盘，再切换会话，避免草稿写到新会话上。
   await flushPendingDraftSave();
   clearPendingImages();
@@ -1960,7 +2010,9 @@ const selectSession = async (session: any) => {
     const cachedPagination = getChatHistoryPagination(sessionKey);
     hasMoreHistory.value = cachedPagination.hasMore;
     loadingHistory.value = false;
-    await scrollToBottom();
+    if (focusMessageKey) await goToChatMessage(focusMessageKey);
+    else await scrollToBottom();
+    isChatPositionReady.value = true;
   } else {
     chatHistoryPagination.set(sessionKey, createChatHistoryPagination());
     hasMoreHistory.value = true;
@@ -2002,7 +2054,9 @@ const selectSession = async (session: any) => {
   } finally {
     if (requestSequence === historyRequestSequence) {
       loadingHistory.value = false;
-      await scrollToBottom();
+      if (!focusMessageKey) await scrollToBottom();
+      else if (!hasCachedHistory) await goToChatMessage(focusMessageKey);
+      isChatPositionReady.value = true;
       // 记录渲染完成后再置读；加载失败的会话保留未读角标，等待重试。
       if (historyLoaded) await markConversationRead(session, requestSequence);
     }
@@ -2679,7 +2733,13 @@ watch([() => getConversationKey(), () => currentUserUid.value], () => {
 });
 
 // 草稿列表与搜索条件随账号隔离，发送清空草稿后重新计算筛选结果。
-watch(currentUserUid, () => { inboxQuery.value = ''; inboxFilter.value = 'all'; inboxDraftKeys.value = new Set(); });
+watch(currentUserUid, () => {
+  inboxQuery.value = '';
+  inboxFilter.value = 'all';
+  inboxDraftKeys.value = new Set();
+  inboxSearchOpen.value = false;
+  inboxMessageQuery.value = '';
+});
 watch([currentUserUid, inboxFilter, draftSaved, draftSaving], async ([uid, filter], _, onCleanup) => {
   if (!uid || filter !== 'drafts') return;
   let current = true;
@@ -3207,6 +3267,11 @@ async function refreshMobilePage() { await loadSessions(); }
 .chat-index-actions { display: flex; gap: 2px; margin-left: auto; flex-shrink: 0; }
 .chat-index-actions button, .chat-index-tabs button, .chat-index-more { min-height: 40px; min-width: 38px; border: 0; border-radius: 8px; background: var(--surface); color: var(--text-primary); font: inherit; cursor: pointer; }
 .chat-index-actions button:hover, .chat-index-tabs button[aria-pressed="true"] { background: var(--surface-hover); color: var(--brand-primary); }
+.inbox-message-result { display: grid; gap: 5px; border: 0; border-bottom: 1px solid var(--border-light); padding: 10px 6px; text-align: left; color: var(--text-primary); background: transparent; cursor: pointer; }
+.inbox-message-result:hover, .inbox-message-result:focus-visible { background: var(--surface-hover); }
+.inbox-message-result-header { display: flex; gap: 8px; align-items: baseline; justify-content: space-between; }
+.inbox-message-result time { color: var(--text-secondary); font-size: 12px; }
+.inbox-message-preview { overflow-wrap: anywhere; }
 .chat-index-search { width: 100%; padding: 10px; border: 1px solid var(--border); border-radius: 8px; color: inherit; background: var(--surface); }
 .chat-index-tabs { display: flex; gap: 8px; }
 .chat-index-results { max-height: min(62dvh, 450px); overflow: auto; display: grid; gap: 6px; margin-top: 8px; }
