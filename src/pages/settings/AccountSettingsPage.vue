@@ -22,6 +22,7 @@
       </div>
     </div>
 
+    <AccountBindingsPanel v-if="authStore.isLoggedIn" />
     <div v-if="!authStore.isWebDemo" class="account-management">
       <div class="account-management-header">
         <div>
@@ -94,6 +95,7 @@
 </template>
 
 <script setup lang="ts">
+import AccountBindingsPanel from '../../components/settings/AccountBindingsPanel.vue';
 import { computed, onMounted, ref } from 'vue';
 import { useAuthStore } from '../../stores/auth';
 import AppButton from '../../components/common/AppButton.vue';
