@@ -187,4 +187,31 @@ describe('FeedImageGrid 点击打开方式', () => {
     expect(useAppStore().activeImageViewer?.currentIndex).toBe(1);
     wrapper.unmount();
   });
+
+  it('仅在图片超过 9 张被折叠时才于末张显示总图数角标，点击仍可查看全部图片', async () => {
+    const makeImages = (n: number) => Array.from({ length: n }, (_, i) => `https://img.example/${i + 1}.jpg`);
+    const nine = mount(FeedImageGrid, {
+      props: { images: makeImages(9) },
+      global: { stubs: { LivePhotoPreview: true } },
+    });
+    expect(nine.findAll('.grid-item')).toHaveLength(9);
+    expect(nine.find('.image-count-badge').exists()).toBe(false);
+    nine.unmount();
+
+    const twelve = mount(FeedImageGrid, {
+      props: { images: makeImages(12) },
+      global: { stubs: { LivePhotoPreview: true } },
+    });
+    const items = twelve.findAll('.grid-item');
+    expect(items).toHaveLength(9);
+    expect(twelve.findAll('.image-count-badge')).toHaveLength(1);
+    expect(items[8].find('.image-count-badge').text()).toBe('12图');
+
+    useSettingsStore().settings.imageOpenMode = 'internal';
+    await items[8].trigger('click');
+    await flushPromises();
+    expect(useAppStore().activeImageViewer?.urls).toHaveLength(12);
+    expect(useAppStore().activeImageViewer?.currentIndex).toBe(8);
+    twelve.unmount();
+  });
 });

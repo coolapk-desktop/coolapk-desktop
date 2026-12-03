@@ -4,7 +4,7 @@
     :class="['feed-image-grid', `count-${gridCount}`, `variant-${variant}`, { 'adaptive-images': adaptiveImages }]"
   >
     <div
-      v-for="(item, index) in processedImages"
+      v-for="(item, index) in visibleImages"
       :key="item.key"
       :style="gridCount === 1 && !isLongImage && effectiveImageRatios[item.key] ? { aspectRatio: String(effectiveImageRatios[item.key]) } : undefined"
       :class="[
@@ -29,7 +29,10 @@
         :gif-viewport-only="isComment"
         @load="handleImageLoad(item.key, $event)"
       />
-      <div v-if="processedImages.length >= 3 && index === processedImages.length - 1" class="image-count-badge">
+      <div
+        v-if="processedImages.length > visibleImages.length && index === visibleImages.length - 1"
+        class="image-count-badge"
+      >
         {{ processedImages.length }}图
       </div>
       <div v-if="gridCount === 1 && isLongImage" class="long-image-badge">
@@ -79,7 +82,9 @@ const detailImageScope = inject(detailImageScopeKey, ref(false));
 const LONG_IMAGE_RATIO = 1.8;
 const imageRatios = defineModel<Record<string, number>>('imageRatios', { default: () => ({}) });
 
+const MAX_GRID_DISPLAY = 9;
 const processedImages = computed(() => normalizeFeedImageItems(props.images));
+const visibleImages = computed(() => processedImages.value.slice(0, MAX_GRID_DISPLAY));
 const parsedUrlRatios = computed<Record<string, number>>(() => {
   const next: Record<string, number> = {};
   for (const item of processedImages.value) {
@@ -95,10 +100,10 @@ const effectiveImageRatios = computed<Record<string, number>>(() => ({
 const isComment = computed(() => variant.value === 'comment' && contentType.value === 'reply');
 const isGif = (item: (typeof processedImages.value)[number]) => !item.isLivePhoto && isAnimatedImageUrl(item.sourceUrl);
 // 每组图片只自动播放第一张 GIF，跳过排在前面的静态图和实况图。
-const firstGifIndex = computed(() => processedImages.value.findIndex(isGif));
+const firstGifIndex = computed(() => visibleImages.value.findIndex(isGif));
 
 const gridCount = computed(() => {
-  return Math.min(processedImages.value.length, 9);
+  return visibleImages.value.length;
 });
 
 const singleImageRatio = computed(() => {
