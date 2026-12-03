@@ -5,7 +5,7 @@ export function isFeedReportUrl(value: unknown): boolean {
     const url = new URL(String(value || ''));
     return url.origin === 'https://m.coolapk.com' && url.pathname === '/mp/do'
       && url.searchParams.get('c') === 'feed' && url.searchParams.get('m') === 'report'
-      && ['feed', 'reply'].includes(url.searchParams.get('type') || '')
+      && ['feed', 'reply', 'feed_reply'].includes(url.searchParams.get('type') || '')
       && /^\d+$/.test(url.searchParams.get('id') || '');
   } catch { return false; }
 }

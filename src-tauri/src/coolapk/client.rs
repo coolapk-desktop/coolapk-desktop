@@ -5007,7 +5007,7 @@ impl CoolapkClient {
         request_hash: &str,
         pictures: &[String],
     ) -> Result<Value, String> {
-        if id.is_empty() || !id.bytes().all(|b| b.is_ascii_digit()) || !["feed", "reply"].contains(&report_type)
+        if id.is_empty() || !id.bytes().all(|b| b.is_ascii_digit()) || !["feed", "reply", "feed_reply"].contains(&report_type)
             || reason.trim().is_empty() || reason.len() > 1000 || request_hash.is_empty()
             || request_hash.len() > 128 || custom_reason.len() > 4000 || pictures.len() > 9 {
             return Err("举报参数无效".to_string());

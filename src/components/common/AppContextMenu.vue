@@ -435,6 +435,9 @@ function createItems(state: ContextState): MenuItem[] {
     ];
     if (comment?.dataset.canShareReply === 'true' && /^[1-9]\d*$/.test(state.commentId) && /^[1-9]\d*$/.test(state.feedId)) {
       items.push(item('view-reply-conversation', '查看会话', 'far fa-comments', () => router.push({ name: 'ReplyConversation', params: { feedId: state.feedId, replyId: state.commentId } })));
+      if (comment.dataset.canDeleteReply !== 'true') {
+        items.push(item('report-reply', '举报回复', 'far fa-flag', () => router.push({ name: 'External', query: { url: 'https://m.coolapk.com/mp/do?c=feed&m=report&type=feed_reply&id=' + state.commentId } })));
+      }
     }
     if (comment?.dataset.canShareReply === 'true') {
       items.push(
