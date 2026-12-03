@@ -6873,6 +6873,39 @@ impl CoolapkClient {
         Ok(json!({ "code": 200, "data": nodes }))
     }
 
+    /// 账号屏蔽词与屏蔽节点保存在同一配置中，只返回 word 条目。
+    pub async fn get_cloud_blocked_keywords(&self, account_uid: &str) -> Result<Value, String> {
+        let response = wrap_api_data(self.request_api_from_with_validation("https://api.coolapk.com", Method::GET,
+            "/v6/user/spamWordList", &[], None, None, Some(account_uid)).await?)?;
+        let data = response.get("data").unwrap_or(&Value::Null);
+        let config = data.get("spam_word_config").unwrap_or(data);
+        let decoded;
+        let config = match config.as_str() {
+            Some(value) if value.trim().is_empty() => &Value::Null,
+            Some(value) => {
+                decoded = serde_json::from_str::<Value>(value).map_err(|_| "屏蔽词配置格式无效")?;
+                &decoded
+            }
+            None => config,
+        };
+        if !config.is_null() && !config.is_object() { return Err("屏蔽词配置格式无效".into()); }
+        let words: Vec<&str> = config.get("word").and_then(Value::as_array).into_iter().flatten()
+            .filter_map(|row| row.as_str().or_else(|| row.get("title").and_then(Value::as_str)))
+            .map(str::trim).filter(|word| !word.is_empty()).collect();
+        Ok(json!({ "code": 200, "data": words }))
+    }
+
+    pub async fn set_cloud_blocked_keyword(&self, word: &str, blocked: bool, account_uid: &str) -> Result<Value, String> {
+        let word = word.trim();
+        if word.is_empty() || word.encode_utf16().count() > 50 || word.chars().any(char::is_control) {
+            return Err("屏蔽关键词须为 1 至 50 个字符".into());
+        }
+        let action = if blocked { "add" } else { "cancel" };
+        let form = [("key", "spam_word_config".to_string()), ("value", json!({ "word": { (action): word } }).to_string())];
+        wrap_api_data(self.request_api_from_with_validation("https://api.coolapk.com", Method::POST,
+            "/v6/account/updateConfig", &[], Some(&form), None, Some(account_uid)).await?)
+    }
+
     /// 只提交节点的增删项，保留官方客户端中的屏蔽关键词和用户。
     pub async fn set_home_blocked_node(&self, full_id: &str, title: &str, blocked: bool) -> Result<Value, String> {
         let full_id = full_id.trim();

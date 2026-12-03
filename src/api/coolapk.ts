@@ -945,6 +945,14 @@ export class CoolapkTauriAPI {
     return await invokeNative('list_chat_history', { ukey, page, firstItem, lastItem });
   }
 
+  static async getCloudBlockedKeywords(accountUid: string) {
+    return await invokeNative('get_cloud_blocked_keywords', { accountUid });
+  }
+
+  static async setCloudBlockedKeyword(word: string, blocked: boolean, accountUid: string) {
+    return await invokeNative('set_cloud_blocked_keyword', { word, blocked, accountUid }, { retry: false });
+  }
+
   static async getHomeBlockedNodes() {
     return await invokeNative('get_home_blocked_nodes');
   }

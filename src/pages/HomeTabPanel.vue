@@ -377,6 +377,7 @@ import ProductSelectorPage from './ProductSelectorPage.vue';
 import { CoolapkTauriAPI } from '../api/coolapk';
 import { useSettingsStore } from '../stores/settings';
 import { useHomeBlockedNodesStore } from '../stores/homeBlockedNodes';
+import { filterCloudBlockedFeeds } from '../utils/cloudBlockedKeywords';
 import { hasFeedRenderableContent, shouldHideFeed } from '../utils/feedFilter';
 import { describeApiError } from '../utils/apiErrorMessage';
 import { decodeDiscoveryRouteSegment, getEntityImage, getEntityKey, parseDiscoveryPage, resolveDiscoveryRoute } from '../utils/discovery';
@@ -535,9 +536,9 @@ const feedLayout = computed<FeedLayout>({
   set: (value) => { settingsStore.settings.feedLayout = value; },
 });
 const homeBlockedNodes = useHomeBlockedNodesStore();
-const visibleFeeds = computed(() => isHeadlineTab.value || isHotTab.value
+const visibleFeeds = computed(() => filterCloudBlockedFeeds(isHeadlineTab.value || isHotTab.value
   ? feeds.value.filter(item => !homeBlockedNodes.shouldHide(item))
-  : feeds.value);
+  : feeds.value));
 const feedEntries = computed(() => visibleFeeds.value.map((item, index) => ({ item, index })));
 // 固定左右归属，追加动态或图片高度变化时只更新本列，不重新平衡已有卡片。
 const feedColumns = computed(() => [feedEntries.value.filter(entry => entry.index % 2 === 0), feedEntries.value.filter(entry => entry.index % 2 === 1)]);

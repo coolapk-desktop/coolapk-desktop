@@ -75,7 +75,7 @@
       </div>
       <div v-else class="feed-list">
         <FeedCard
-          v-for="(item, index) in feeds"
+          v-for="(item, index) in visiblePageFeeds"
           :key="item.id || index"
           :feed="item"
           @deleted="handleFeedDeleted"
@@ -108,6 +108,7 @@ import LoadingState from '../components/common/LoadingState.vue';
 import EmptyState from '../components/common/EmptyState.vue';
 import ErrorState from '../components/common/ErrorState.vue';
 import { useSettingsStore } from '../stores/settings';
+import { filterCloudBlockedFeeds } from '../utils/cloudBlockedKeywords';
 import { hasFeedRenderableContent, shouldHideFeed } from '../utils/feedFilter';
 import { decodeDiscoveryRouteSegment, getEntityKey, parseDiscoveryPage, resolveDiscoveryRoute } from '../utils/discovery';
 import { normalizeCoolapkRoute } from '../utils/coolapkRoute';
@@ -140,6 +141,7 @@ const pageSubTitle = computed(() => typeof pageQuery.subTitle === 'string' ? pag
 const page = ref(1);
 const scrollContainer = ref<HTMLElement | null>(null);
 const feeds = ref<any[]>([]);
+const visiblePageFeeds = computed(() => filterCloudBlockedFeeds(feeds.value));
 const dynamicItems = ref<DiscoveryEntity[]>([]);
 const loading = ref(false);
 const loadingMore = ref(false);

@@ -177,6 +177,7 @@
 
     <div class="setting-group">
       <h4 class="group-title">关键词屏蔽</h4>
+      <CloudBlockedKeywords />
       <div class="setting-row">
         <div class="row-info">
           <span class="row-label">屏蔽关键词</span>
@@ -225,6 +226,7 @@
 </template>
 
 <script setup lang="ts">
+import CloudBlockedKeywords from '../../components/settings/CloudBlockedKeywords.vue';
 import { computed, onMounted, ref } from 'vue';
 import { useSettingsStore } from '../../stores/settings';
 import HomeBlockedNodesSettings from '../../components/settings/HomeBlockedNodesSettings.vue';

@@ -194,6 +194,7 @@ import SearchCommand from './components/overlays/SearchCommand.vue';
 import AppConfirmHost from './components/common/AppConfirmHost.vue';
 import AppContextMenu from './components/common/AppContextMenu.vue';
 import AppDialog from './components/common/AppDialog.vue';
+import { useCloudKeywordAccount } from './utils/cloudBlockedKeywords';
 import { useAuthStore } from './stores/auth';
 import { useAppStore } from './stores/app';
 import { shuzilmGuideState } from './utils/shuzilmDeviceGuide';
@@ -262,6 +263,7 @@ const PublishDialog = defineAsyncComponent(loadPublishDialog);
 const LoginModal = defineAsyncComponent(() => import('./components/overlays/LoginModal.vue'));
 const ShuzilmDeviceGuideModal = defineAsyncComponent(() => import('./components/overlays/ShuzilmDeviceGuideModal.vue'));
 const authStore = useAuthStore();
+watch(() => authStore.isLoggedIn ? String(authStore.user?.uid || '') : '', useCloudKeywordAccount, { immediate: true });
 const appStore = useAppStore();
 // window.setTimeout 返回数字 ID，避免全局定时器类型受 Node.js 声明影响。
 let preloadPublishTimer: number | null = null;

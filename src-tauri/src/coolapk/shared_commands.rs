@@ -847,6 +847,14 @@ async fn get_product_detail_by_name(state,
     state.client.get_product_detail_by_name(&name).await
 }
 
+async fn get_cloud_blocked_keywords(state, account_uid: String) -> Value {
+    state.client.get_cloud_blocked_keywords(&account_uid).await
+}
+
+async fn set_cloud_blocked_keyword(state, word: String, blocked: bool, account_uid: String) -> Value {
+    state.client.set_cloud_blocked_keyword(&word, blocked, &account_uid).await
+}
+
 async fn get_home_blocked_nodes(state) -> Value {
     state.client.get_home_blocked_nodes().await
 }

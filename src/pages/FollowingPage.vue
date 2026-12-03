@@ -64,7 +64,7 @@
         <!-- 动态卡片列表 -->
         <div v-else class="feed-list-wrapper">
           <div class="feed-list">
-            <FeedCard v-for="item in feeds" :key="item.id" :feed="item" @deleted="handleFeedDeleted" />
+            <FeedCard v-for="item in visibleFollowFeeds" :key="item.id" :feed="item" @deleted="handleFeedDeleted" />
           </div>
           <div v-if="loadingMore" class="loading-more-footer">
             <i class="fas fa-circle-notch fa-spin"></i> 正在读取下一页动态...
@@ -178,6 +178,7 @@ import { useRouter, useRoute } from 'vue-router';
 import { CoolapkTauriAPI } from '../api/coolapk';
 import { useAuthStore } from '../stores/auth';
 import { useSettingsStore } from '../stores/settings';
+import { filterCloudBlockedFeeds } from '../utils/cloudBlockedKeywords';
 import { shouldHideFeed } from '../utils/feedFilter';
 import FeedCard from '../components/feed/FeedCard.vue';
 import UpdatedFollowUsers from '../components/feed/UpdatedFollowUsers.vue';
@@ -228,6 +229,7 @@ watch(() => route.query.category, value => {
 
 const loading = ref(false);
 const feeds = ref<any[]>([]);
+const visibleFollowFeeds = computed(() => filterCloudBlockedFeeds(feeds.value));
 // 单个酷友筛选不覆盖关注动态汇总，避免将粉丝的动态混入更新名单。
 const followingUpdateFeeds = ref<any[]>([]);
 const updatedFollowUsers = ref<InstanceType<typeof UpdatedFollowUsers> | null>(null);
