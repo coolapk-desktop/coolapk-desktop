@@ -4,6 +4,7 @@ export interface ConfirmationOptions {
   title?: string;
   message: string;
   confirmText?: string;
+  cancelText?: string;
   danger?: boolean;
 }
 
@@ -12,6 +13,7 @@ export const confirmationState = reactive({
   title: '请确认',
   message: '',
   confirmText: '确定',
+  cancelText: '取消',
   danger: false
 });
 
@@ -31,6 +33,7 @@ function normalize(options: ConfirmationOptions | string): Required<Confirmation
     title: normalized.title || '请确认',
     message: normalized.message,
     confirmText: normalized.confirmText || '确定',
+    cancelText: normalized.cancelText || '取消',
     danger: Boolean(normalized.danger)
   };
 }
@@ -39,6 +42,7 @@ function present(request: PendingConfirmation) {
   confirmationState.title = request.options.title;
   confirmationState.message = request.options.message;
   confirmationState.confirmText = request.options.confirmText;
+  confirmationState.cancelText = request.options.cancelText;
   confirmationState.danger = request.options.danger;
   confirmationState.isOpen = true;
 }

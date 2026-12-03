@@ -1572,6 +1572,7 @@ pub fn run() {
             cancel_follower,
             update_user_remark,
             create_answer,
+            coolapk::commands::check_article_to_feed,
             create_feed,
             update_feed,
             save_cookie_securely,

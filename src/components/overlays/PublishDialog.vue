@@ -243,6 +243,7 @@
       <div class="footer-actions">
         <button v-if="!isEditMode" type="button" class="publish-device-option" role="switch" aria-label="发动态时附带型号" :aria-checked="includeDeviceModel" :class="{ 'is-active': includeDeviceModel }" :disabled="submitting" @click="includeDeviceModel = !includeDeviceModel"><i class="fas fa-mobile-alt" aria-hidden="true"></i><span>附带型号</span><span class="device-switch-track" aria-hidden="true"></span></button>
         <span v-if="savingDraft" class="publish-saving-tip" role="status">正在保存草稿…</span>
+        <span v-if="checkingArticle" class="publish-saving-tip" role="status">正在检查图文内容…</span>
         <AppButton variant="ghost" :disabled="submitting || savingDraft" @click="closePublish">取消</AppButton>
         <AppButton
           variant="primary"
@@ -301,7 +302,7 @@ import PublishVoteComposer from './PublishVoteComposer.vue';
 import PublishSecondHandComposer from './PublishSecondHandComposer.vue';
 import { emptySecondHand, extractSecondHandUrl, isValidSecondHandPrice } from '../../utils/secondHandPublish';
 import { htmlToPlainText } from '../../utils/htmlText';
-import { buildPublishArticleMessage, hasPublishableArticleText, parsePublishArticleMessage, type PublishArticleState } from '../../utils/publishArticle';
+import { buildArticlePreflightMessage, buildPublishArticleMessage, hasPublishableArticleText, parsePublishArticleMessage, type PublishArticleState } from '../../utils/publishArticle';
 import { renderPublishArticlePreview } from '../../utils/publishArticleMarkdown';
 
 const appStore = useAppStore();
@@ -443,6 +444,7 @@ const uploadingImages = ref(false);
 const uploadedCount = ref(0);
 const imageUploadTotal = ref(0);
 const submitting = ref(false);
+const checkingArticle = ref(false);
 const errorMessage = ref('');
 // 图片数量超限提示贴近图片区展示，其余失败原因统一提到编辑区首行，避免长正文下必须滚到底才能看到。
 const visibleError = computed(() => errorMessage.value.startsWith('最多只能添加') ? '' : errorMessage.value);
@@ -1374,7 +1376,7 @@ async function handlePublish() {
   // 设备指引弹窗覆盖期间不接受发布操作，避免在被遮挡的发布页上重复提交。
   if (shuzilmGuideState.visible) return;
   if (!canPublish.value || submitting.value || processingMedia.value || editLoading.value || editLoadError.value) return;
-  if ((isQuestion.value || isVote.value || isSecondHand.value) && !authStore.isLoggedIn) {
+  if ((publishMode.value === 'article' || isQuestion.value || isVote.value || isSecondHand.value) && !authStore.isLoggedIn) {
     await closePublish();
     if (!appStore.isPublishOpen) authStore.openLoginModal();
     return;
@@ -1393,8 +1395,9 @@ async function handlePublish() {
 
   const proceedPublish = async () => {
     if (submitting.value) return;
+    const publishRevision = openRevision;
+    const owner = String(authStore.user?.uid || 'guest');
     submitting.value = true;
-    uploadingImages.value = uploadableImageCount.value > 0;
     imageUploadTotal.value = uploadableImageCount.value;
     uploadedCount.value = 0;
     errorMessage.value = '';
@@ -1405,6 +1408,23 @@ async function handlePublish() {
         return;
       }
       if (isSecondHand.value && !(await confirmSecondHandAgreement())) return;
+      if (!isEditMode.value && publishMode.value === 'article') {
+        if (owner === 'guest' || owner !== draftAccount) throw new Error('账号已切换，已停止发布');
+        checkingArticle.value = true;
+        const check = await CoolapkTauriAPI.checkArticleToFeed(buildArticlePreflightMessage(articleState.value), publishTarget.value?.type === 'apk', owner);
+        checkingArticle.value = false;
+        if (publishRevision !== openRevision || !appStore.isPublishOpen) return;
+        if (check?.code !== 200) throw new Error(check?.message || '无法检查图文内容，请稍后重试');
+        const converts = check.data?.isArticleToFeed;
+        if (![true, false, 'true', 'false', 1, 0, '1', '0'].includes(converts)) throw new Error('酷安未返回图文发布类型，请稍后重试');
+        if ([true, 'true', 1, '1'].includes(converts)) {
+          const confirmed = await requestConfirmation({ title: '内容过少', message: '当前图文内容较少，发布后会变为普通动态。你可以返回修改，补充图片或文字。', confirmText: '发布动态', cancelText: '返回修改' });
+          if (!confirmed) return;
+        }
+        if (publishRevision !== openRevision || !appStore.isPublishOpen) return;
+        if (owner !== String(authStore.user?.uid || 'guest')) throw new Error('账号已切换，已停止发布');
+      }
+      uploadingImages.value = uploadableImageCount.value > 0;
       let pic = '';
       let requestMessage = '';
       let articleCoverUrl = '';
@@ -1597,6 +1617,7 @@ async function handlePublish() {
       // 失败时保持弹窗打开并聚焦输入框，便于用户修改重试
       nextTick(() => messageInput.value?.focus());
     } finally {
+      checkingArticle.value = false;
       uploadingImages.value = false; uploadingVideo.value = false;
       submitting.value = false;
     }

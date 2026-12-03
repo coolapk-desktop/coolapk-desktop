@@ -6,13 +6,14 @@ import PublishDialog from '../PublishDialog.vue';
 import { CoolapkTauriAPI } from '../../../api/coolapk';
 import { listFullPublishDrafts, saveFullPublishDraft } from '../../../utils/publishDrafts';
 import { hasActiveShuzilmDeviceId, shuzilmGuideState } from '../../../utils/shuzilmDeviceGuide';
+import { confirmationState, settleConfirmation } from '../../../utils/confirm';
 
 vi.mock('../../../utils/publishVideo', () => ({ preparePublishVideo: vi.fn() }));
 const stores = vi.hoisted(() => ({ app: null as any, settings: null as any, auth: null as any }));
 vi.mock('../../../stores/app', () => ({ useAppStore: () => stores.app }));
 vi.mock('../../../stores/settings', () => ({ useSettingsStore: () => stores.settings }));
 vi.mock('../../../stores/auth', () => ({ useAuthStore: () => stores.auth }));
-vi.mock('../../../api/coolapk', () => ({ CoolapkTauriAPI: { getDeviceInfo: vi.fn(), createFeed: vi.fn(), getEditableFeed: vi.fn(), updateFeed: vi.fn(), uploadPublishVideo: vi.fn(), uploadImage: vi.fn(), searchPublishTopics: vi.fn(async () => ({ code: 200, data: [] })) } }));
+vi.mock('../../../api/coolapk', () => ({ CoolapkTauriAPI: { getDeviceInfo: vi.fn(), createFeed: vi.fn(), checkArticleToFeed: vi.fn(), getEditableFeed: vi.fn(), updateFeed: vi.fn(), uploadPublishVideo: vi.fn(), uploadImage: vi.fn(), searchPublishTopics: vi.fn(async () => ({ code: 200, data: [] })) } }));
 // 话题联想在选中后才写「最近参与」，这里用内存实现避免依赖 Tauri store。
 vi.mock('../../../utils/tauriStore', () => ({ readTauriStoreValue: vi.fn(async () => []), writeTauriStoreValue: vi.fn(async () => {}) }));
 vi.mock('../../../utils/publishDrafts', async (original) => ({ ...await original<any>(), listFullPublishDrafts: vi.fn(async () => []), saveFullPublishDraft: vi.fn(), deleteFullPublishDraft: vi.fn() }));
@@ -73,6 +74,36 @@ describe('完整发帖流程', () => {
       expect(stores.app.isPublishOpen).toBe(false);
       expect(saveFullPublishDraft).not.toHaveBeenCalled();
     } finally { wrapper.unmount(); }
+  });
+
+  it('服务端判定图文会转为动态时，返回修改保留内容，确认后才发布', async () => {
+    stores.auth.isLoggedIn = true;
+    vi.mocked(CoolapkTauriAPI.checkArticleToFeed).mockResolvedValue({ code: 200, data: { isArticleToFeed: true } });
+    vi.mocked(CoolapkTauriAPI.createFeed).mockResolvedValue({ code: 400, message: '测试停止发送' });
+    const wrapper = await openDialog();
+    const submit = () => wrapper.findAll('button').find(button => button.text() === '立即发布')!.trigger('click');
+    try {
+      await wrapper.findAll('button').find(button => button.text() === '图文')!.trigger('click');
+      await wrapper.get<HTMLInputElement>('#publish-article-title').setValue('测试图文');
+      await wrapper.get<HTMLTextAreaElement>('.article-text-block').setValue('简短正文');
+      await submit();
+      await flushPromises();
+      expect(confirmationState).toMatchObject({ isOpen: true, confirmText: '发布动态', cancelText: '返回修改' });
+      expect(CoolapkTauriAPI.createFeed).not.toHaveBeenCalled();
+      settleConfirmation(false);
+      await flushPromises();
+      expect(wrapper.get<HTMLInputElement>('#publish-article-title').element.value).toBe('测试图文');
+      expect(wrapper.get<HTMLTextAreaElement>('.article-text-block').element.value).toBe('简短正文');
+      await submit();
+      await flushPromises();
+      settleConfirmation(true);
+      await flushPromises();
+      expect(CoolapkTauriAPI.checkArticleToFeed).toHaveBeenLastCalledWith(JSON.stringify([{ type: 'top', description: '测试图文', url: '' }, { type: 'text', message: '简短正文' }]), false, '123');
+      expect(CoolapkTauriAPI.createFeed).toHaveBeenCalledExactlyOnceWith(JSON.stringify([{ type: 'text', message: '简短正文' }]), undefined, undefined, expect.objectContaining({ htmlArticle: true, messageTitle: '测试图文' }));
+    } finally {
+      if (confirmationState.isOpen) settleConfirmation(false);
+      wrapper.unmount();
+    }
   });
 
   it('等待设备 ID 时连续点击只发布一次，失败后允许重试', async () => {

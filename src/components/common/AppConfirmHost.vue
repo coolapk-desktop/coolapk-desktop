@@ -4,6 +4,7 @@
     :title="confirmationState.title"
     :message="confirmationState.message"
     :confirm-text="confirmationState.confirmText"
+    :cancel-text="confirmationState.cancelText"
     :danger="confirmationState.danger"
     @cancel="settleConfirmation(false)"
     @confirm="settleConfirmation(true)"

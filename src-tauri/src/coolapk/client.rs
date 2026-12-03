@@ -8711,6 +8711,15 @@ impl CoolapkClient {
         .await
     }
 
+    /// 检查图文是否会被服务端转为普通动态。
+    pub async fn check_article_to_feed(&self, message: &str, target_is_apk: bool, account_uid: &str) -> Result<Value, String> {
+        if message.trim().is_empty() { return Err("图文正文不能为空".into()); }
+        let feed_type = if target_is_apk { "comment" } else { "feed" };
+        let form = [("is_html_article", "1".to_string()), ("type", feed_type.to_string()), ("message", message.to_string())];
+        wrap_api_data(self.request_api_from_with_validation("https://api.coolapk.com", Method::POST,
+            "/v6/feed/checkArticleToFeed", &[], Some(&form), None, Some(account_uid)).await?)
+    }
+
     /// 普通动态扩展选项使用同一个官方表单接口，应用板块按 APK 提交 comment 类型。
     pub async fn create_feed_with_options(&self, message: &str, pic: Option<&str>, post_token: Option<&str>, options: Option<&PublishOptions>) -> Result<Value, String> {
         let mut form = build_create_feed_form(message, pic, post_token);

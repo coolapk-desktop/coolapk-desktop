@@ -1628,6 +1628,10 @@ export class CoolapkTauriAPI {
   }
 
   // 10. 离线/在线发布动态
+  static async checkArticleToFeed(message: string, targetIsApk: boolean, accountUid: string) {
+    return await invokeNative('check_article_to_feed', { message, targetIsApk, accountUid }, { retry: false });
+  }
+
   static async createFeed(message: string, pic?: string, postToken?: string, options?: PublishOptions) {
     const args: any = { message, options };
     if (pic) args.pic = pic;

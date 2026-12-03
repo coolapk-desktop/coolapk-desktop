@@ -1565,6 +1565,10 @@ async fn get_fans_user_list(state,
     state.client.get_fans_user_list(&uid, page).await
 }
 
+async fn check_article_to_feed(state, message: String, target_is_apk: bool, account_uid: String) -> Value {
+    state.client.check_article_to_feed(&message, target_is_apk, &account_uid).await
+}
+
 async fn create_feed(state,
     message: String,
     pic: Option<String>,
