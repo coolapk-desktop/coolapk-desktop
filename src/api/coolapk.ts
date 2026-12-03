@@ -394,8 +394,8 @@ export class CoolapkTauriAPI {
     return await invokeNative('get_product_rating_list', { productId, star, isOwner, page });
   }
 
-  static async getApkRatingUserList(apkId: string, page: number = 1) {
-    return await invokeNative('get_apk_rating_user_list', { apkId, page });
+  static async getApkRatingUserList(apkId: string, page: number = 1, firstItem = '', lastItem = '') {
+    return await invokeNative('get_apk_rating_user_list', { apkId, page, firstItem, lastItem });
   }
 
   // 旧应用星级接口，仅保留调用兼容；产品点评使用 createProductRating。

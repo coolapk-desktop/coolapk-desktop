@@ -9595,15 +9595,12 @@ impl CoolapkClient {
     }
 
     /// 应用评分用户列表
-    /// 数据来源: GET /v6/apk/ratingUserList?id={id}
-    pub async fn get_apk_rating_user_list(&self, apk_id: &str, page: u32) -> Result<Value, String> {
-        let raw = self
-            .api_get(
-                "/v6/apk/ratingUserList",
-                &[("id", apk_id.to_string()), ("page", page.to_string())],
-            )
-            .await?;
-        Ok(json!({ "code": 200, "data": Self::extract_cleaned_list(&raw) }))
+    /// 评分用户列表使用 RelatedData 记录，保留独立的记录 ID 与用户 UID。
+    pub async fn get_apk_rating_user_list(&self, apk_id: &str, page: u32, first_item: &str, last_item: &str) -> Result<Value, String> {
+        let mut query = vec![("id", apk_id.to_string()), ("page", page.max(1).to_string())];
+        if !first_item.is_empty() { query.push(("firstItem", first_item.to_string())); }
+        if !last_item.is_empty() { query.push(("lastItem", last_item.to_string())); }
+        wrap_api_data(self.api_get("/v6/apk/ratingUserList", &query).await?)
     }
 
     /// 提交/取消产品评分（需登录；value=0 表示取消评分）。

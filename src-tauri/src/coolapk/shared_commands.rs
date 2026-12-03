@@ -333,8 +333,10 @@ async fn get_product_rating_list(state,
 async fn get_apk_rating_user_list(state,
     apk_id: String,
     page: u32,
+    first_item: Option<String>,
+    last_item: Option<String>,
 ) -> Value {
-    state.client.get_apk_rating_user_list(&apk_id, page).await
+    state.client.get_apk_rating_user_list(&apk_id, page, first_item.as_deref().unwrap_or(""), last_item.as_deref().unwrap_or("")).await
 }
 
 async fn change_rating_status(state,
