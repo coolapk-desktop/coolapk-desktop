@@ -334,8 +334,16 @@
       <!-- Tab: 礼包 -->
       <template v-if="activeDetailTab === 'gifts'">
         <nav class="gift-entries" aria-label="礼包入口">
-          <RouterLink class="my-gifts-entry" to="/gifts"><i class="fas fa-gift" aria-hidden="true"></i> 礼包中心</RouterLink>
-          <RouterLink class="my-gifts-entry" to="/my-gifts">我的礼包</RouterLink>
+          <RouterLink class="my-gifts-entry" to="/gifts">
+            <i class="fas fa-gift" aria-hidden="true"></i>
+            <span>礼包中心</span>
+            <i class="fas fa-chevron-right entry-chevron" aria-hidden="true"></i>
+          </RouterLink>
+          <RouterLink class="my-gifts-entry" to="/my-gifts">
+            <i class="fas fa-ticket" aria-hidden="true"></i>
+            <span>我的礼包</span>
+            <i class="fas fa-chevron-right entry-chevron" aria-hidden="true"></i>
+          </RouterLink>
         </nav>
         <div v-if="giftsLoading && giftsList.length === 0" class="loading-wrapper">
           <LoadingState text="正在加载礼包..." />
@@ -355,8 +363,11 @@
             <div class="gift-info">
               <span class="gift-title">{{ giftTitle(gift) }}</span>
               <span v-if="giftDesc(gift)" class="gift-desc">{{ giftDesc(gift) }}</span>
+              <span v-if="giftStockInfo(gift)" class="gift-stock-badge" :class="{ 'is-empty': giftStockInfo(gift)!.remaining === 0 }">
+                {{ giftStockInfo(gift)!.remaining ? `剩余 ${giftStockInfo(gift)!.remaining} 份` : '已领完' }}
+              </span>
             </div>
-            <GiftClaimButton :gift="gift" :title="giftTitle(gift)" @claimed="gift.isGet = 1" />
+            <GiftClaimButton :gift="gift" :title="giftTitle(gift)" :remaining="giftStockInfo(gift)?.remaining ?? null" @claimed="handleAppGiftClaimed(gift)" />
           </div>
 
           <div class="pagination-footer">
@@ -559,6 +570,7 @@ import NodeFollowersDialog from '../components/user/NodeFollowersDialog.vue';
 import AddAppToAlbumDialog from '../components/app/AddAppToAlbumDialog.vue';
 import AppRatingUsersDialog from '../components/app/AppRatingUsersDialog.vue';
 import GiftClaimButton from '../components/app/GiftClaimButton.vue';
+import { getGiftStock } from '../utils/gameGifts';
 import PrivateShareDialog from '../components/feed/PrivateShareDialog.vue';
 import { parsePrivateFeedCard } from '../utils/privateFeedCard';
 import FeedCard from '../components/feed/FeedCard.vue';
@@ -684,6 +696,8 @@ const discoverersError = ref('');
 
 const giftsList = ref<any[]>([]);
 const giftsPage = ref(1);
+let giftsFirstItem = '';
+let giftsLastItem = '';
 const giftsLoading = ref(false);
 let giftsRequest = 0;
 const giftsNoMore = ref(false);
@@ -989,12 +1003,27 @@ async function loadDiscoverers(reset: boolean = false) {
   }
 }
 
+function giftStockInfo(gift: any) {
+  return gift && typeof gift === 'object' ? getGiftStock(gift) : null;
+}
+
+function handleAppGiftClaimed(gift: any) {
+  gift.isGet = 1;
+  const stock = giftStockInfo(gift);
+  if (stock && stock.remaining > 0) {
+    gift.useCount = String(stock.used + 1);
+  }
+}
+
 async function loadGifts(reset: boolean = false) {
-  if (!packageName.value || giftsLoading.value) return;
+  const targetApkId = followersApkId.value || (!loading.value ? packageName.value : '');
+  if (!targetApkId || giftsLoading.value) return;
   if (!reset && giftsNoMore.value) return;
 
   if (reset) {
     giftsPage.value = 1;
+    giftsFirstItem = '';
+    giftsLastItem = '';
     giftsNoMore.value = false;
     giftsList.value = [];
     giftsError.value = '';
@@ -1004,7 +1033,8 @@ async function loadGifts(reset: boolean = false) {
   const request = ++giftsRequest;
 
   try {
-    const res = await CoolapkTauriAPI.getApkGiftList(packageName.value, giftsPage.value);
+    // 官方 /v6/apk/giftList 使用应用数字 apkId 并带首尾游标翻页。
+    const res = await CoolapkTauriAPI.getApkGiftList(targetApkId, giftsPage.value, giftsFirstItem, giftsLastItem);
     if (request !== giftsRequest) return;
     if (res?.code !== 200 || !Array.isArray(res.data)) throw new Error(res?.message || '加载礼包失败');
     const items = res.data;
@@ -1012,12 +1042,28 @@ async function loadGifts(reset: boolean = false) {
     if (items.length === 0) {
       giftsNoMore.value = true;
     } else {
+      const existingIds = new Set(reset ? [] : giftsList.value.map(item => String(item?.id ?? item?.entityId ?? '')));
+      const fresh = items.filter((item: any) => {
+        const key = String(item?.id ?? item?.entityId ?? '');
+        if (!key) return true;
+        if (existingIds.has(key)) return false;
+        existingIds.add(key);
+        return true;
+      });
+      const nextLast = String(items.at(-1)?.id ?? items.at(-1)?.entityId ?? '');
+      if (!giftsFirstItem && items[0]) giftsFirstItem = String(items[0]?.id ?? items[0]?.entityId ?? '');
+      const progressed = fresh.length > 0 && (!nextLast || nextLast !== giftsLastItem);
+      if (nextLast) giftsLastItem = nextLast;
       if (reset) {
-        giftsList.value = items;
+        giftsList.value = fresh;
       } else {
-        giftsList.value.push(...items);
+        giftsList.value.push(...fresh);
       }
-      giftsPage.value++;
+      if (!progressed) {
+        giftsNoMore.value = true;
+      } else {
+        giftsPage.value++;
+      }
     }
   } catch (err: any) {
     if (request === giftsRequest) giftsError.value = err?.message || '加载礼包失败';
@@ -1025,6 +1071,12 @@ async function loadGifts(reset: boolean = false) {
     if (request === giftsRequest) giftsLoading.value = false;
   }
 }
+
+watch(followersApkId, (nextId, prevId) => {
+  if (nextId && nextId !== prevId && activeDetailTab.value === 'gifts') {
+    void loadGifts(true);
+  }
+});
 
 async function loadRelatedApps(reset: boolean = false) {
   if (!packageName.value || relatedAppsLoading.value) return;
@@ -1489,6 +1541,7 @@ onMounted(() => {
 
 onDeactivated(() => {
   followersOpen.value = false;
+  ratingUsersOpen.value = false;
   albumPickerOpen.value = false;
   privateShareOpen.value = false;
   versionCompareOpen.value = false;
@@ -1500,8 +1553,53 @@ async function refreshMobilePage() { await fetchAppDetail(); if (activeDetailTab
 </script>
 
 <style scoped>
-.my-gifts-entry { display: inline-flex; align-items: center; min-height: 40px; gap: 8px; margin-bottom: 8px; color: var(--brand-primary); }
-.gift-entries { display: flex; flex-wrap: wrap; gap: 16px; }
+.gift-entries {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.my-gifts-entry {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 0 12px;
+  gap: 6px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-light, var(--border));
+  background: var(--surface);
+  color: var(--brand-primary);
+  font-size: 13px;
+  font-weight: 500;
+  text-decoration: none;
+  transition: border-color var(--duration-fast) var(--ease-default), background-color var(--duration-fast) var(--ease-default);
+}
+
+.my-gifts-entry:hover {
+  border-color: var(--brand-primary);
+  background: var(--brand-soft);
+}
+
+.entry-chevron {
+  font-size: 10px;
+  opacity: 0.7;
+}
+
+.gift-stock-badge {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  margin-top: 2px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-tertiary);
+}
+
+.gift-stock-badge.is-empty {
+  color: var(--text-tertiary);
+  opacity: 0.8;
+}
 .app-feed-sort {
   display: flex;
   align-items: center;
@@ -1728,9 +1826,36 @@ async function refreshMobilePage() { await fetchAppDetail(); if (activeDetailTab
   min-width: 100px;
 }
 
-button.rating-card { font: inherit; align-items: stretch; text-align: start; cursor: pointer; }
-button.rating-card:hover { border-color: var(--brand-primary); }
-.rating-card-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+button.rating-card {
+  font: inherit;
+  align-items: stretch;
+  text-align: start;
+  cursor: pointer;
+  transition: border-color var(--duration-fast) var(--ease-default), background-color var(--duration-fast) var(--ease-default);
+}
+button.rating-card:hover {
+  border-color: var(--brand-primary);
+  background-color: var(--surface-hover);
+}
+button.rating-card:focus-visible {
+  outline: 2px solid var(--brand-primary);
+  outline-offset: 2px;
+}
+.rating-card-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.rating-card-meta i {
+  font-size: 10px;
+  color: var(--text-tertiary);
+  transition: transform var(--duration-fast) var(--ease-default), color var(--duration-fast) var(--ease-default);
+}
+button.rating-card:hover .rating-card-meta i {
+  color: var(--brand-primary);
+  transform: translateX(2px);
+}
 
 .metric-card-top {
   display: flex;

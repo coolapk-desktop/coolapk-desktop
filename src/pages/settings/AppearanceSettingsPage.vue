@@ -100,9 +100,42 @@
           <span>{{ c.label }}</span>
         </button>
       </div>
-      <div v-if="settingsStore.settings.accentColor === 'custom'" class="custom-theme-colors">
-        <label class="light-background-custom">主色<input v-model="settingsStore.settings.customThemePrimary" type="color" aria-label="自定义主题主色" /></label>
-        <label class="light-background-custom">强调色<input v-model="settingsStore.settings.customThemeAccent" type="color" aria-label="自定义主题强调色" /></label>
+      <div v-if="settingsStore.settings.accentColor === 'custom'" class="custom-theme-panel">
+        <div class="custom-theme-pickers">
+          <label class="custom-color-tile">
+            <span class="custom-color-swatch" :style="{ backgroundColor: settingsStore.settings.customThemePrimary }" aria-hidden="true"></span>
+            <span class="custom-color-copy">
+              <span class="custom-color-label">主色</span>
+              <span class="custom-color-sub">主要按钮底色</span>
+            </span>
+            <span class="custom-color-hex">{{ settingsStore.settings.customThemePrimary.toUpperCase() }}</span>
+            <input v-model="settingsStore.settings.customThemePrimary" class="custom-color-input" type="color" aria-label="自定义主题主色" />
+          </label>
+          <label class="custom-color-tile">
+            <span class="custom-color-swatch" :style="{ backgroundColor: settingsStore.settings.customThemeAccent }" aria-hidden="true"></span>
+            <span class="custom-color-copy">
+              <span class="custom-color-label">强调色</span>
+              <span class="custom-color-sub">导航高亮、标签与链接</span>
+            </span>
+            <span class="custom-color-hex">{{ settingsStore.settings.customThemeAccent.toUpperCase() }}</span>
+            <input v-model="settingsStore.settings.customThemeAccent" class="custom-color-input" type="color" aria-label="自定义主题强调色" />
+          </label>
+        </div>
+        <div class="custom-theme-preview">
+          <div class="custom-preview-samples" aria-label="自定义配色效果预览">
+            <span class="preview-primary-btn">主按钮</span>
+            <span class="preview-soft-tag">高亮标签</span>
+            <span class="preview-accent-link">链接文字</span>
+          </div>
+          <button
+            v-if="hasCustomThemeChanges"
+            type="button"
+            class="custom-theme-reset"
+            @click="resetCustomThemeColors"
+          >
+            恢复默认
+          </button>
+        </div>
       </div>
     </div>
 
@@ -422,6 +455,16 @@ const accentColors = computed<{ key: AccentColor; label: string; color: string }
   { key: 'orange', label: '暖橙', color: '#f58220' },
   { key: 'custom', label: '自定义', color: settingsStore.settings.customThemeAccent },
 ]);
+
+const hasCustomThemeChanges = computed(() =>
+  settingsStore.settings.customThemePrimary.toLowerCase() !== '#10b768'
+  || settingsStore.settings.customThemeAccent.toLowerCase() !== '#10b768',
+);
+
+function resetCustomThemeColors() {
+  settingsStore.settings.customThemePrimary = '#10b768';
+  settingsStore.settings.customThemeAccent = '#10b768';
+}
 
 const densityOptions: { key: FeedDensity; label: string; icon: string }[] = [
   { key: 'comfortable', label: '舒适', icon: '▨' },
@@ -893,7 +936,147 @@ function toggleNav(key: string) {
   margin-top: var(--space-2);
 }
 
-.custom-theme-colors { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+.custom-theme-panel {
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background-color: var(--background);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.custom-theme-pickers {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 10px;
+}
+
+.custom-color-tile {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-light, var(--border));
+  border-radius: 10px;
+  background-color: var(--surface);
+  cursor: pointer;
+  transition: border-color var(--duration-fast) var(--ease-default);
+}
+
+.custom-color-tile:hover,
+.custom-color-tile:focus-within {
+  border-color: var(--brand-primary);
+}
+
+.custom-color-swatch {
+  flex: 0 0 28px;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  border: 1px solid rgba(0, 0, 0, 0.12);
+}
+
+.custom-color-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.custom-color-label {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.custom-color-sub {
+  font-size: 11.5px;
+  color: var(--text-tertiary);
+}
+
+.custom-color-hex {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+}
+
+.custom-color-input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.custom-theme-preview {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-light, var(--border));
+}
+
+.custom-preview-samples {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.preview-primary-btn {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 12px;
+  border-radius: var(--radius-control);
+  background-color: var(--brand-action-fill, var(--brand-primary));
+  color: var(--brand-action-text, var(--text-inverse));
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.preview-soft-tag {
+  display: inline-flex;
+  align-items: center;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: var(--radius-pill);
+  background-color: var(--brand-soft);
+  color: var(--brand-primary);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.preview-accent-link {
+  color: var(--brand-primary);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.custom-theme-reset {
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+  padding: 4px 8px;
+  border-radius: var(--radius-control);
+  transition: background-color var(--duration-fast) var(--ease-default), color var(--duration-fast) var(--ease-default);
+}
+
+.custom-theme-reset:hover {
+  background-color: var(--surface-hover);
+  color: var(--text-primary);
+}
 
 .accent-swatch {
   display: flex;

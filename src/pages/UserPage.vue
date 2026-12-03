@@ -1096,6 +1096,7 @@ async function fetchTabFeeds(isRefresh = true, tabKey = activeTab.value) {
     state.items = [];
     state.loading = tabKey !== 'home';
   } else {
+    state.error = '';
     state.loadingMore = true;
   }
 
@@ -1115,6 +1116,7 @@ async function fetchTabFeeds(isRefresh = true, tabKey = activeTab.value) {
     state.page = Math.max(state.page + 1, normalized.page + 1);
     state.loaded = true;
   } catch (err: any) {
+    if (targetUid !== effectiveUid.value || state !== getTabState(tabKey)) return;
     state.error = err?.message || '内容加载失败，请重试';
     console.warn('获取用户栏目列表异常:', tabKey, err);
   } finally {
@@ -1140,7 +1142,7 @@ function handleUserPageScroll(e: Event) {
   const el = e.target as HTMLElement;
   if (!el) return;
   if (el.scrollHeight - el.scrollTop - el.clientHeight < 220) {
-    if (!loadingFeeds.value && !userFeedsLoadingMore.value && !userFeedsNoMore.value) {
+    if (!loadingFeeds.value && !userFeedsLoadingMore.value && !userFeedsNoMore.value && !activeTabState.value.error) {
       void fetchTabFeeds(false);
     }
   }

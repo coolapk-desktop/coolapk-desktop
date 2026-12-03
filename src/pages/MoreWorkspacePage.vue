@@ -22,7 +22,7 @@
       </template>
     </FeedTabs>
 
-    <main class="more-content custom-scrollbar">
+    <div class="more-content custom-scrollbar">
       <component
         :is="currentComponent"
         :key="activeSection"
@@ -30,7 +30,7 @@
         @update:filter-open="sectionFilterOpen = $event"
         @update:filters-active="sectionFiltersActive = $event"
       />
-    </main>
+    </div>
   </div>
 </template>
 
@@ -41,6 +41,7 @@ import FeedTabs from '../components/feed/FeedTabs.vue';
 import MyAlbumsPage from './MyAlbumsPage.vue';
 import MyCommentsPage from './MyCommentsPage.vue';
 import MyFeedsPage from './MyFeedsPage.vue';
+import MyGiftsPage from './MyGiftsPage.vue';
 import MyLikesPage from './MyLikesPage.vue';
 import MyRecentPage from './MyRecentPage.vue';
 import MoreDataPage from './MoreDataPage.vue';
@@ -100,6 +101,7 @@ const componentByKey: Record<string, Component> = {
   hidden_replies: MoreDataPage,
   my_devices: MoreDataPage,
   my_votes: MoreDataPage,
+  my_gifts: MyGiftsPage,
 };
 
 const currentComponent = computed(() => componentByKey[activeSection.value] || MyLikesPage);

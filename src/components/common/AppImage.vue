@@ -171,7 +171,7 @@ async function loadImage(url: string | undefined, directError?: Event) {
     // 代理请求失败时，自动降级为原生应用 HTTP/HTTPS 直接请求
     if (isWebBuild) {
       error.value = true;
-      if (directError) emit('error', directError);
+      emit('error', directError ?? new Event('error'));
     }
     else {
       isFallback.value = true;

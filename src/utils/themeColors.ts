@@ -5,7 +5,7 @@ function rgb(color: string): Rgb {
 }
 
 function toHex(color: Rgb): string {
-  return '#' + color.map(channel => channel.toString(16).padStart(2, '0')).join('');
+  return '#' + color.map(channel => Math.min(255, Math.max(0, channel)).toString(16).padStart(2, '0')).join('');
 }
 
 function blend(color: Rgb, target: Rgb, weight: number): Rgb {
@@ -20,6 +20,10 @@ function luminance(color: Rgb): number {
   return red * .2126 + green * .7152 + blue * .0722;
 }
 
+function perceptualBrightness(color: Rgb): number {
+  return color[0] * 0.299 + color[1] * 0.587 + color[2] * 0.114;
+}
+
 function contrast(first: Rgb, second: Rgb): number {
   const a = luminance(first), b = luminance(second);
   return (Math.max(a, b) + .05) / (Math.min(a, b) + .05);
@@ -29,30 +33,35 @@ const white: Rgb = [255, 255, 255];
 const black: Rgb = [0, 0, 0];
 
 export function buildCustomThemeColors(primary: string, accent: string, dark: boolean) {
-  const surface = rgb(dark ? '#212429' : '#dcdcdc');
+  const surface = rgb(dark ? '#1c1e22' : '#ffffff');
   const tint = rgb(accent);
   const textTarget = dark ? white : black;
+  // 保留常见高饱和品牌色（如酷安绿、活力蓝、暖橙）本身观感，仅在极浅或极深难以辨认时自动补足对比度。
+  const minContrast = dark ? 3.5 : 2.3;
   let readableTint = tint;
-  // 链接和次要按钮共用强调色，极浅或极深的输入自动补足文字对比度。
-  for (let step = 1; contrast(readableTint, surface) < 4.5 && step <= 20; step++) {
-    readableTint = blend(tint, textTarget, step / 20);
+  for (let step = 1; contrast(readableTint, surface) < minContrast && step <= 24; step++) {
+    readableTint = blend(tint, textTarget, step / 24);
   }
   const fill = rgb(primary);
-  const useWhite = contrast(fill, white) >= contrast(fill, black);
-  const fillTarget = useWhite ? black : white;
+  // 仅浅黄、浅粉、纯白等高亮度底色切换深色文字，品牌主色按钮保持白色文字。
+  const useWhite = perceptualBrightness(fill) <= 186;
+  const isNearBlack = luminance(fill) < 0.05;
+  const fillTarget = isNearBlack ? white : black;
+  const hoverWeight = isNearBlack ? 0.16 : 0.10;
+  const activeWeight = isNearBlack ? 0.26 : 0.18;
   return {
     palette: {
       primary: toHex(readableTint),
-      hover: toHex(blend(readableTint, textTarget, .10)),
-      active: toHex(blend(readableTint, textTarget, .18)),
-      soft: toHex(blend(dark ? rgb('#181b1e') : white, readableTint, .08)),
-      softHover: toHex(blend(dark ? rgb('#181b1e') : white, readableTint, .14)),
+      hover: toHex(blend(readableTint, dark ? white : black, .10)),
+      active: toHex(blend(readableTint, dark ? white : black, .18)),
+      soft: toHex(blend(dark ? rgb('#181b1e') : white, readableTint, dark ? .18 : .10)),
+      softHover: toHex(blend(dark ? rgb('#181b1e') : white, readableTint, dark ? .26 : .16)),
     },
     action: {
       fill: primary,
-      hover: toHex(blend(fill, fillTarget, .10)),
-      active: toHex(blend(fill, fillTarget, .18)),
-      text: useWhite ? '#ffffff' : '#000000',
+      hover: toHex(blend(fill, fillTarget, hoverWeight)),
+      active: toHex(blend(fill, fillTarget, activeWeight)),
+      text: useWhite ? '#ffffff' : '#111827',
     },
   };
 }

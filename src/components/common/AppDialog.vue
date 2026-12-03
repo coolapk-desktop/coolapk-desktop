@@ -14,7 +14,7 @@
     >
       <!-- keepContent 时用 v-show 隐藏而非卸载，保留插槽内的 DOM 与组件实例；其他弹窗仍是 v-if 销毁。 -->
       <div v-if="isOpen || keepContent" v-show="!keepContent || isOpen" class="dialog-wrapper" :style="{ zIndex: layer + 1 }">
-        <div class="dialog-container" :class="dialogClass" :style="{ width: `${width}px` }">
+        <div class="dialog-container" role="dialog" aria-modal="true" :aria-label="title || undefined" :class="dialogClass" :style="{ width: `${width}px` }">
           <div v-if="title" class="dialog-header">
             <slot name="header">
             <h3 class="dialog-title">{{ title }}</h3>

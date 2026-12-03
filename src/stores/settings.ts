@@ -93,6 +93,7 @@ const defaultNavVisibility: NavVisibilitySettings = {
   my_devices: true,
   my_albums: true,
   my_votes: true,
+  my_gifts: true,
 };
 
 export const DEFAULT_DEVICE_API_VERSION = '16';

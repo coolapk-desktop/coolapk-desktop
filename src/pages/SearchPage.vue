@@ -39,12 +39,31 @@
         <EntityFilterBar v-if="queryStr && (activeTab === 'all' || activeTab === 'feed')" class="search-feed-sort" v-model:sort="feedSearchSort" :sort-options="FEED_SEARCH_SORT_OPTIONS" :show-search="false" @change="switchFeedSearchSort" />
 
         <div v-if="queryStr && isSecondHandTab" class="search-second-hand-filter" aria-label="二手筛选">
-          <select :value="secondHandSort" aria-label="二手排序" @change="changeSecondHandSort">
-            <option v-for="option in SECOND_HAND_SORT_OPTIONS" :key="option.key" :value="option.key">{{ option.label }}</option>
-          </select>
-          <button type="button" :aria-pressed="Boolean(secondHandCity)" :disabled="locatingSecondHandCity" @click="toggleSecondHandCity">
-            <i class="fas fa-location-dot" aria-hidden="true"></i>
-            {{ locatingSecondHandCity ? '正在定位…' : secondHandCity || '只看同城' }}
+          <div class="second-hand-sort-pills" role="tablist" aria-label="二手排序">
+            <button
+              v-for="option in SECOND_HAND_SORT_OPTIONS"
+              :key="option.key"
+              type="button"
+              role="tab"
+              :class="['second-hand-pill', { active: secondHandSort === option.key }]"
+              :aria-selected="secondHandSort === option.key"
+              @click="selectSecondHandSort(option.key)"
+            >
+              {{ option.label }}
+            </button>
+          </div>
+          <span class="second-hand-filter-divider" aria-hidden="true"></span>
+          <button
+            type="button"
+            class="second-hand-city-pill"
+            :aria-pressed="Boolean(secondHandCity)"
+            :disabled="locatingSecondHandCity"
+            :title="secondHandCity ? `当前筛选：${secondHandCity}，点击取消同城筛选` : '开启同城筛选'"
+            @click="toggleSecondHandCity"
+          >
+            <i :class="locatingSecondHandCity ? 'fas fa-circle-notch fa-spin' : 'fas fa-location-dot'" aria-hidden="true"></i>
+            <span>{{ locatingSecondHandCity ? '正在定位…' : secondHandCity || '只看同城' }}</span>
+            <i v-if="secondHandCity && !locatingSecondHandCity" class="fas fa-xmark second-hand-city-clear" aria-hidden="true"></i>
           </button>
         </div>
 
@@ -268,8 +287,8 @@ function setSecondHandFilters(sort: string, city: string) {
   void router.push({ path: '/search', query: { ...route.query, q: keyword, tab: activeTab.value, secondHandSort: sort === 'default' ? undefined : sort, secondHandCity: city || undefined } });
 }
 
-function changeSecondHandSort(event: Event) {
-  if (event.target instanceof HTMLSelectElement) setSecondHandFilters(event.target.value, secondHandCity.value);
+function selectSecondHandSort(sort: string) {
+  if (sort !== secondHandSort.value) setSecondHandFilters(sort, secondHandCity.value);
 }
 
 async function toggleSecondHandCity() {
@@ -811,9 +830,18 @@ async function refreshMobilePage() { if (queryStr.value) await fetchTab(activeTa
 .search-ask-filter::-webkit-scrollbar { display: none; }
 .search-ask-filter-item { display: inline-flex; align-items: center; gap: 6px; min-height: 30px; padding: 0 12px; color: var(--text-secondary); font-size: var(--font-size-caption); white-space: nowrap; background: transparent; border: 0; border-radius: 999px; cursor: pointer; }
 .search-ask-filter-item.active { color: var(--brand-primary); font-weight: var(--font-weight-bold); background: var(--brand-soft); }
-.search-second-hand-filter { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px 20px; border-top: 1px solid var(--border); }
-.search-second-hand-filter :is(select, button) { min-height: 36px; padding: 0 10px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface); color: var(--text-primary); font: inherit; cursor: pointer; }
-.search-second-hand-filter button[aria-pressed='true'] { border-color: var(--brand-primary); color: var(--brand-primary); background: var(--brand-soft); }
+.search-second-hand-filter { display: flex; align-items: center; gap: 8px; padding: 8px 20px 10px; overflow-x: auto; background: var(--surface); border-top: 1px solid var(--border-light, rgba(0, 0, 0, .06)); scrollbar-width: none; }
+.search-second-hand-filter::-webkit-scrollbar { display: none; }
+.second-hand-sort-pills { display: inline-flex; align-items: center; gap: 4px; flex: 0 0 auto; }
+.second-hand-pill { display: inline-flex; align-items: center; min-height: 30px; padding: 0 12px; color: var(--text-secondary); font: inherit; font-size: var(--font-size-caption); white-space: nowrap; background: transparent; border: 0; border-radius: 999px; cursor: pointer; transition: background-color var(--duration-fast) var(--ease-default), color var(--duration-fast) var(--ease-default); }
+.second-hand-pill:hover { color: var(--text-primary); background: var(--surface-hover); }
+.second-hand-pill.active { color: var(--brand-primary); font-weight: var(--font-weight-bold); background: var(--brand-soft); }
+.second-hand-filter-divider { width: 1px; height: 16px; flex: 0 0 1px; background: var(--border-light, var(--border)); }
+.second-hand-city-pill { display: inline-flex; align-items: center; gap: 6px; flex: 0 0 auto; min-height: 30px; padding: 0 12px; border: 1px solid var(--border-light, var(--border)); border-radius: 999px; background: var(--surface); color: var(--text-secondary); font: inherit; font-size: var(--font-size-caption); font-weight: 500; white-space: nowrap; cursor: pointer; transition: border-color var(--duration-fast) var(--ease-default), background-color var(--duration-fast) var(--ease-default), color var(--duration-fast) var(--ease-default); }
+.second-hand-city-pill:hover:not(:disabled) { border-color: var(--border); color: var(--text-primary); background: var(--surface-hover); }
+.second-hand-city-pill[aria-pressed='true'] { border-color: var(--brand-primary); color: var(--brand-primary); background: var(--brand-soft); font-weight: 600; }
+.second-hand-city-pill:disabled { opacity: 0.65; cursor: progress; }
+.second-hand-city-clear { font-size: 11px; opacity: 0.78; }
 .search-scroll-container { flex: 1; min-height: 0; overflow-y: auto; background: var(--background-secondary); }
 .search-results-section, .search-welcome { width: 100%; box-sizing: border-box; padding: 16px 20px 28px; }
 .search-result-list { display: flex; flex-direction: column; gap: 12px; width: 100%; }

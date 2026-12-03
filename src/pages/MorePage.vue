@@ -84,7 +84,9 @@
             <span>常用与核心专区</span>
           </h2>
           <button v-if="giftCenterItem" type="button" class="gift-center-link" @click="navigateTo(giftCenterItem.path)">
-            <i :class="giftCenterItem.icon" aria-hidden="true"></i>{{ giftCenterItem.title }}
+            <i :class="giftCenterItem.icon" aria-hidden="true"></i>
+            <span>{{ giftCenterItem.title }}</span>
+            <i class="fas fa-chevron-right gift-center-chevron" aria-hidden="true"></i>
           </button>
         </div>
 
@@ -569,8 +571,31 @@ const filteredSearchResults = computed(() => {
   margin-bottom: 12px;
 }
 
-.gift-center-link { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 4px; border: 0; background: transparent; color: var(--brand-primary); font: inherit; font-size: var(--font-size-sub); white-space: nowrap; cursor: pointer; }
-.gift-center-link:hover { color: var(--brand-hover); }
+.gift-center-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 0 11px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  background: var(--brand-soft);
+  color: var(--brand-primary);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 550;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--duration-fast) var(--ease-default), border-color var(--duration-fast) var(--ease-default);
+}
+.gift-center-link:hover {
+  background: var(--brand-soft-hover, var(--brand-soft));
+  border-color: var(--border);
+}
+.gift-center-chevron {
+  font-size: 10px;
+  opacity: 0.72;
+}
 
 .section-title {
   font-size: 14.5px;
