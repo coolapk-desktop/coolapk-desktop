@@ -414,7 +414,7 @@ describe('AppContextMenu', () => {
       await wrapper.vm.$nextTick();
       expect(document.querySelector<HTMLElement>('.app-context-menu')?.style.width).toBe('136px');
       const likeItem = Array.from(document.querySelectorAll<HTMLElement>('.context-menu-item')).find(
-        el => el.textContent?.trim() === '点赞评论',
+        el => el.textContent?.trim() === '点赞',
       );
       expect(likeItem).toBeDefined();
       likeItem!.click();
