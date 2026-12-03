@@ -1654,4 +1654,23 @@ describe('卡片与操作栏的状态同步', () => {
       expect(wrapper.emitted('favorite-changed')).toBeUndefined();
     } finally { wrapper.unmount(); }
   });
+
+  it('评论卡片有配图时隐藏冗余 [图片] 占位文本，并以紧凑 comment 规格渲染配图；无图模式保留占位', async () => {
+    const contentStub = { name: 'FeedContent', props: ['message'], template: '<div class="content-stub">{{ message }}</div>' };
+    const gridStub = { name: 'FeedImageGrid', props: ['images', 'variant', 'contentType'], template: '<div class="grid-stub"></div>' };
+    const replyStubs = { ...stubs, FeedContent: contentStub, FeedImageGrid: gridStub };
+    const feed = { id: '222', feedId: '333', message: '[图片]', pic: 'https://image.coolapk.com/feed/meme.jpg', username: '作者' } as any;
+
+    const wrapper = mount(FeedCard, { props: { feed, replyMode: true }, global: { stubs: replyStubs } });
+    try {
+      expect(wrapper.findComponent(contentStub).props('message')).toBe('');
+      const grid = wrapper.findComponent(gridStub);
+      expect(grid.props('variant')).toBe('comment');
+      expect(grid.props('contentType')).toBe('reply');
+
+      useSettingsStore().settings.noImageMode = true;
+      await flushPromises();
+      expect(wrapper.findComponent(contentStub).props('message')).toBe('[图片]');
+    } finally { wrapper.unmount(); }
+  });
 });

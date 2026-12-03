@@ -1,5 +1,5 @@
 <template>
-  <div class="feed-content-wrapper">
+  <div v-if="hasVisibleContent" class="feed-content-wrapper">
     <h3 v-if="shouldShowTitle || questionMode || answerMode" class="feed-title">
       <span v-if="questionMode" class="question-title-badge" title="提问" aria-label="提问">
         <i class="fas fa-circle-question" aria-hidden="true"></i>
@@ -153,6 +153,14 @@ const formattedMessage = computed(() => {
   // 统一渲染：先安全化（去标签/防注入/换行），高亮关键词，再渲染酷安表情
   return renderCoolapkRichText(stripFeedMoreSuffix(currentMessage.value), props.highlightKeyword);
 });
+
+const hasVisibleContent = computed(() => Boolean(
+  shouldShowTitle.value
+  || props.questionMode
+  || props.answerMode
+  || formattedMessage.value
+  || shouldShowExpandButton.value,
+));
 
 let stopObservingResize: (() => void) | undefined;
 

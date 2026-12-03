@@ -301,6 +301,20 @@ describe('FavoritesPage 收藏单详情多选批量移除', () => {
     expect(wrapper.find('.collection-multi-select-actionbar').exists()).toBe(false);
     wrapper.unmount();
   });
+
+  it('本人拥有的默认收藏单同样展示多选入口，方便批量复制到其他收藏单', async () => {
+    mocks.getCollectionDetail.mockResolvedValue({ data: { id: 'DEF', title: '默认收藏单', isDefault: 1, uid: '10001', item_num: 2 } });
+    mocks.getCollectionItemList.mockResolvedValue({ data: items(['f1', 'f2']) });
+    const wrapper = await mountPage({ collectionId: 'DEF', collectionTitle: '默认收藏单' });
+    await vi.waitFor(() => {
+      expect(wrapper.findAll('.collection-feed-item')).toHaveLength(2);
+    }, WAIT);
+    expect(wrapper.find('.btn-edit').exists()).toBe(false);
+    expect(wrapper.find('.btn-multi-select').exists()).toBe(true);
+    await wrapper.get('.btn-multi-select').trigger('click');
+    expect(wrapper.find('.collection-multi-select-actionbar').exists()).toBe(true);
+    wrapper.unmount();
+  });
 });
 
 describe('FavoritesPage 收藏单详情内导出', () => {

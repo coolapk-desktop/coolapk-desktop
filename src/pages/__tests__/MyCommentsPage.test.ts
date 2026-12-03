@@ -4,7 +4,7 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { useAuthStore } from '../../stores/auth';
 import MyCommentsPage from '../MyCommentsPage.vue';
 
-const api = vi.hoisted(() => ({ getMyComments: vi.fn(), getReceivedReplies: vi.fn() }));
+const api = vi.hoisted(() => ({ getMyComments: vi.fn(), getReceivedReplies: vi.fn(), getMyApkComments: vi.fn() }));
 vi.mock('../../api/coolapk', () => ({ CoolapkTauriAPI: api }));
 
 beforeEach(() => {
@@ -75,5 +75,37 @@ it('切换账号后只展示新账号的回复，即使旧请求最后返回', a
     expect(api.getReceivedReplies).toHaveBeenLastCalledWith('88', 1, '', '');
     expect(page.text()).toContain('新账号回复');
     expect(page.text()).not.toContain('旧账号回复');
+  } finally { page.unmount(); }
+});
+
+it('筛选面板默认收起，按需展开筛选并支持收起后展示已启用摘要', async () => {
+  api.getMyComments.mockResolvedValue({
+    data: [
+      { id: '15', message: '小米17 拍照体验不错' },
+      { id: '16', message: '另一条无关评论' },
+    ],
+  });
+  const page = mount(MyCommentsPage, {
+    props: { embedded: false },
+    global: { stubs: {
+      AppButton: { props: ['variant', 'size'], template: '<button type="button" @click="$emit(\'click\')"><slot /></button>' },
+      LoadingState: true, EmptyState: true, ErrorState: true,
+      UserEntityCard: { props: ['entity'], template: '<div class="comment-stub">{{ entity.message }}</div>' },
+    } },
+  });
+  try {
+    await flushPromises();
+    expect(page.find('.my-comment-filters').exists()).toBe(false);
+    await page.get('.header-filter-btn').trigger('click');
+    expect(page.find('.my-comment-filters').exists()).toBe(true);
+    await page.get('.my-comment-filters input[type="search"]').setValue('小米17');
+    expect(page.findAll('.comment-stub')).toHaveLength(1);
+    expect(page.get('.comment-filter-count').text()).toContain('匹配 1 / 2 条');
+    await page.get('.header-filter-btn').trigger('click');
+    expect(page.find('.my-comment-filters').exists()).toBe(false);
+    expect(page.get('.my-comment-active-bar').text()).toContain('小米17');
+    await page.get('.active-filter-btn.is-reset').trigger('click');
+    expect(page.find('.my-comment-active-bar').exists()).toBe(false);
+    expect(page.findAll('.comment-stub')).toHaveLength(2);
   } finally { page.unmount(); }
 });

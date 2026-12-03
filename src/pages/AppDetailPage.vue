@@ -273,19 +273,25 @@
       <AppDialog v-if="versionCompareOpen && versionsList.length > 1" :is-open="true" title="对比应用版本" :width="740" @close="versionCompareOpen = false">
         <div class="version-comparison">
           <section v-for="(selected, column) in comparisonSelection" :key="column" class="version-comparison-column">
-            <label>{{ column === 0 ? '版本一' : '版本二' }}
-              <select v-model.number="comparisonSelection[column]" :aria-label="column === 0 ? '选择版本一' : '选择版本二'">
+            <label class="version-compare-field">
+              <span class="version-compare-label">{{ column === 0 ? '版本一' : '版本二' }}</span>
+              <select v-model.number="comparisonSelection[column]" class="version-compare-select" :aria-label="column === 0 ? '选择版本一' : '选择版本二'">
                 <option v-for="(item, index) in versionsList" :key="index" :value="index" :disabled="index === comparisonSelection[1 - column]">{{ versionName(item) }}{{ versionCodeOf(item) ? ' · ' + versionCodeOf(item) : '' }}</option>
               </select>
             </label>
             <template v-if="versionsList[selected]">
-              <dl>
-                <dt>版本号</dt><dd>{{ versionCodeOf(versionsList[selected]) || '—' }}</dd>
-                <dt>发布日期</dt><dd>{{ versionDate(versionsList[selected]) || '—' }}</dd>
-                <dt>包体大小</dt><dd>{{ versionSize(versionsList[selected]) || '—' }}</dd>
+              <dl class="version-compare-meta">
+                <dt>版本号</dt>
+                <dd :class="{ 'is-diff': versionCompareDiffs.code }">{{ versionCodeOf(versionsList[selected]) || '—' }}</dd>
+                <dt>发布日期</dt>
+                <dd :class="{ 'is-diff': versionCompareDiffs.date }">{{ versionDate(versionsList[selected]) || '—' }}</dd>
+                <dt>包体大小</dt>
+                <dd :class="{ 'is-diff': versionCompareDiffs.size }">{{ versionSize(versionsList[selected]) || '—' }}</dd>
               </dl>
-              <h4>更新说明</h4>
-              <p>{{ versionLog(versionsList[selected]) || '暂无更新说明' }}</p>
+              <div class="version-compare-changelog">
+                <h4>更新说明</h4>
+                <p :class="{ 'is-empty': !versionLog(versionsList[selected]) }">{{ versionLog(versionsList[selected]) || '暂无更新说明' }}</p>
+              </div>
             </template>
           </section>
         </div>
@@ -539,7 +545,7 @@
 
 <script setup lang="ts">
 import { vPullRefresh } from '../directives/pullRefresh';
-import { ref, computed, onMounted, watch } from 'vue';
+import { ref, computed, onDeactivated, onMounted, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { isWebBuild, renewSession } from '../api/runtime';
 import { CoolapkTauriAPI } from '../api/coolapk';
@@ -647,6 +653,16 @@ const discussionsError = ref('');
 const versionsList = ref<any[]>([]);
 const versionCompareOpen = ref(false);
 const comparisonSelection = ref([0, 1]);
+const versionCompareDiffs = computed(() => {
+  const left = versionsList.value[comparisonSelection.value[0]];
+  const right = versionsList.value[comparisonSelection.value[1]];
+  if (!left || !right) return { code: false, date: false, size: false };
+  return {
+    code: versionCodeOf(left) !== versionCodeOf(right),
+    date: versionDate(left) !== versionDate(right),
+    size: versionSize(left) !== versionSize(right),
+  };
+});
 
 function openVersionCompare() {
   // 沿用版本历史里的条目，按索引区分同名但版本号不同的更新包。
@@ -1453,6 +1469,14 @@ onMounted(() => {
   void fetchAppDetail();
 });
 
+onDeactivated(() => {
+  followersOpen.value = false;
+  albumPickerOpen.value = false;
+  privateShareOpen.value = false;
+  versionCompareOpen.value = false;
+  qrImageUrl.value = '';
+});
+
 // 下拉更新当前详情与当前栏目，保留筛选和排序。
 async function refreshMobilePage() { await fetchAppDetail(); if (activeDetailTab.value === 'discussions') await loadDiscussions(true); else if (activeDetailTab.value === 'comments') await loadApkComments(true); else if (activeDetailTab.value === 'versions') await loadVersions(); else if (activeDetailTab.value === 'discoverers') await loadDiscoverers(true); else if (activeDetailTab.value === 'gifts') await loadGifts(true); else if (activeDetailTab.value === 'relatedApps') await loadRelatedApps(true); else if (activeDetailTab.value === 'relatedAlbums') await loadRelatedAlbums(true); }
 </script>
@@ -2017,16 +2041,90 @@ async function refreshMobilePage() { await fetchAppDetail(); if (activeDetailTab
   text-overflow: ellipsis;
 }
 
-.version-compare-toolbar { display: flex; justify-content: flex-end; }
-.version-comparison { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-.version-comparison-column { min-width: 0; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-card); }
-.version-comparison-column label { display: grid; gap: 6px; }
-.version-comparison-column select { min-width: 0; width: 100%; min-height: 40px; padding: 6px; border: 1px solid var(--border); border-radius: var(--radius-control); color: var(--text-primary); background: var(--surface); font: inherit; }
-.version-comparison-column dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 10px; margin: 12px 0; }
-.version-comparison-column dt { color: var(--text-secondary); }
-.version-comparison-column dd { margin: 0; overflow-wrap: anywhere; }
-.version-comparison-column h4 { margin: 12px 0 6px; }
-.version-comparison-column p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.version-compare-toolbar { display: flex; justify-content: flex-end; margin-bottom: 2px; }
+.version-comparison { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; font-size: 13.5px; }
+.version-comparison-column {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--border-light, var(--border));
+  border-radius: 12px;
+  background: var(--surface);
+}
+.version-compare-field { display: flex; flex-direction: column; gap: 6px; }
+.version-compare-label { color: var(--text-secondary); font-size: 12.5px; font-weight: 600; }
+.version-compare-select {
+  min-width: 0;
+  width: 100%;
+  height: 36px;
+  box-sizing: border-box;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text-primary);
+  background: var(--background-secondary);
+  font-family: inherit;
+  font-size: 13.5px;
+  outline: none;
+  color-scheme: light;
+  transition: border-color var(--duration-fast) var(--ease-default), box-shadow var(--duration-fast) var(--ease-default);
+}
+:global([data-theme="dark"] .version-compare-select) { color-scheme: dark; }
+.version-compare-select:focus {
+  border-color: var(--brand-primary);
+  background: var(--surface);
+  box-shadow: 0 0 0 2px var(--brand-soft, rgba(15, 157, 88, 0.12));
+}
+.version-compare-meta {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 8px 12px;
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--background-secondary);
+  font-size: 13px;
+}
+.version-compare-meta dt { color: var(--text-secondary); white-space: nowrap; }
+.version-compare-meta dd {
+  margin: 0;
+  text-align: right;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.version-compare-meta dd.is-diff {
+  color: var(--brand-primary);
+  font-weight: 600;
+}
+.version-compare-changelog {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--background-secondary);
+}
+.version-compare-changelog h4 {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.version-compare-changelog p {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: 13px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.version-compare-changelog p.is-empty {
+  color: var(--text-tertiary);
+}
 @media (max-width: 720px) { .version-comparison { grid-template-columns: minmax(0, 1fr); } }
 
 .versions-list {

@@ -31,7 +31,7 @@
           <div class="product-stats">
             <span v-if="productDetail.hot_num_txt || productDetail.hot_num">{{ productDetail.hot_num_txt || formatCount(productDetail.hot_num) }} 热度</span>
             <span v-if="productDetail.feed_comment_num_txt || productDetail.feed_comment_num">{{ productDetail.feed_comment_num_txt || productDetail.feed_comment_num }} 讨论</span>
-            <button v-if="followersTarget" type="button" class="product-followers" aria-label="查看产品关注者" @click="followersOpen = true">{{ productDetail.follow_num_txt || productDetail.follow_num || 0 }} 关注</button>
+            <button v-if="followersTarget" type="button" class="product-followers" aria-label="查看产品关注者" @click="followersOpen = true"><span>{{ productDetail.follow_num_txt || productDetail.follow_num || 0 }} 关注</span><i class="fas fa-chevron-right product-followers-chevron" aria-hidden="true"></i></button>
           </div>
         </div>
 
@@ -422,7 +422,7 @@
 <script setup lang="ts">
 import NodeFollowersDialog from '../components/user/NodeFollowersDialog.vue';
 import { vPullRefresh } from '../directives/pullRefresh';
-import { computed, nextTick, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onDeactivated, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { CoolapkTauriAPI } from '../api/coolapk';
 import FeedCard from '../components/feed/FeedCard.vue';
@@ -1265,6 +1265,10 @@ onMounted(() => {
   loadActiveTab();
 });
 
+onDeactivated(() => {
+  followersOpen.value = false;
+});
+
 watch(
   () => route.query.tab,
   (value) => {
@@ -1278,8 +1282,33 @@ async function refreshMobilePage() { await fetchProductHeader(true); if (selecte
 </script>
 
 <style scoped>
-.product-followers { padding: 2px 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
-.product-followers:hover, .product-followers:focus-visible { color: var(--brand-primary); text-decoration: underline; }
+.product-followers {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  margin-left: -4px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  transition: background-color var(--duration-fast) var(--ease-default), color var(--duration-fast) var(--ease-default);
+}
+.product-followers:hover,
+.product-followers:focus-visible {
+  background: var(--surface-hover);
+  color: var(--brand-primary);
+}
+.product-followers:focus-visible {
+  outline: 2px solid var(--brand-primary);
+  outline-offset: 1px;
+}
+.product-followers-chevron {
+  font-size: 9px;
+  opacity: 0.72;
+}
 .page-container {
   width: 100%;
   height: 100%;

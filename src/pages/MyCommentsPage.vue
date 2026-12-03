@@ -6,7 +6,68 @@
           <h2 class="page-title"><i class="far fa-comment-dots icon"></i> 我的评论</h2>
           <span class="page-subtitle">{{ received ? '同步酷安账号收到的回复，点击可定位原楼层' : apkComments ? '查看发表在应用详情页的短评' : '同步酷安账号发布过的评论' }}</span>
         </div>
-        <AppButton v-if="authStore.isLoggedIn" variant="secondary" size="sm" icon="fas fa-sync-alt" :loading="loading" @click="load(true)">刷新</AppButton>
+        <div v-if="authStore.isLoggedIn" class="header-actions">
+          <button
+            type="button"
+            class="header-filter-btn"
+            :class="{ 'is-open': isFilterOpen, 'is-active': filtersActive }"
+            :aria-expanded="isFilterOpen"
+            aria-label="筛选我的评论"
+            title="筛选我的评论"
+            @click="toggleFilterPanel"
+          >
+            <i class="fas fa-search" aria-hidden="true"></i>
+            <span v-if="filtersActive" class="header-filter-dot" aria-hidden="true"></span>
+          </button>
+          <AppButton variant="secondary" size="sm" icon="fas fa-sync-alt" :loading="loading" @click="load(true)">刷新</AppButton>
+        </div>
+      </div>
+    </div>
+
+    <div v-if="authStore.isLoggedIn && isFilterOpen" class="my-comment-filters" role="region" aria-label="筛选我的评论">
+      <div class="comment-filter-row">
+        <div class="comment-filter-search-box">
+          <i class="fas fa-search comment-filter-search-icon" aria-hidden="true"></i>
+          <input
+            v-model.trim="filterKeyword"
+            type="search"
+            placeholder="搜索评论正文、昵称或应用"
+            aria-label="搜索我的评论"
+          />
+          <button
+            v-if="filterKeyword"
+            type="button"
+            class="comment-filter-clear-btn"
+            aria-label="清空搜索词"
+            @click="filterKeyword = ''"
+          >
+            <i class="fas fa-times" aria-hidden="true"></i>
+          </button>
+        </div>
+      </div>
+      <div class="comment-filter-row comment-filter-row-date">
+        <span class="comment-filter-label">评论日期</span>
+        <div class="comment-filter-date-range">
+          <input v-model="fromDate" type="date" aria-label="起始日期" />
+          <span class="comment-filter-date-sep" aria-hidden="true">至</span>
+          <input v-model="untilDate" type="date" aria-label="结束日期" />
+        </div>
+        <div class="comment-filter-actions">
+          <span v-if="filtersActive" class="comment-filter-count">匹配 {{ visibleItems.length }} / {{ items.length }} 条</span>
+          <AppButton v-if="filtersActive" size="sm" variant="ghost" @click="resetFilters">重置</AppButton>
+          <AppButton size="sm" variant="ghost" @click="setFilterOpen(false)">收起</AppButton>
+        </div>
+      </div>
+    </div>
+
+    <div v-else-if="authStore.isLoggedIn && filtersActive" class="my-comment-active-bar">
+      <span class="active-filter-text">
+        <i class="fas fa-filter" aria-hidden="true"></i>
+        <span>{{ activeFilterSummary }} · 匹配 {{ visibleItems.length }} / {{ items.length }} 条</span>
+      </span>
+      <div class="active-filter-actions">
+        <button type="button" class="active-filter-btn" @click="setFilterOpen(true)">调整</button>
+        <button type="button" class="active-filter-btn is-reset" @click="resetFilters">清除</button>
       </div>
     </div>
 
@@ -25,20 +86,9 @@
           <span>应用评论</span>
         </button>
       </div>
-      <div class="comment-list-bar-meta">
-        <span v-if="received" class="comment-list-hint">点击回复卡片可定位原楼层</span>
-        <button v-if="embedded" type="button" class="comment-refresh-btn" :disabled="loading" title="刷新当前列表" aria-label="刷新当前列表" @click="load(true)">
-          <i :class="['fas', loading ? 'fa-spinner fa-spin' : 'fa-sync-alt']" aria-hidden="true"></i>
-          <span>刷新</span>
-        </button>
+      <div v-if="received" class="comment-list-bar-meta">
+        <span class="comment-list-hint">点击回复卡片可定位原楼层</span>
       </div>
-    </div>
-
-    <div v-if="authStore.isLoggedIn" class="my-comment-filters" aria-label="筛选我的评论">
-      <input v-model.trim="filterKeyword" type="search" placeholder="搜索评论正文、昵称或应用" aria-label="搜索我的评论" />
-      <label>起始日期 <input v-model="fromDate" type="date" /></label>
-      <label>结束日期 <input v-model="untilDate" type="date" /></label>
-      <AppButton v-if="filtersActive" size="sm" variant="ghost" @click="resetFilters">清除筛选</AppButton>
     </div>
 
     <DemoLoginState v-if="authStore.isWebDemo && !authStore.isLoggedIn" />
@@ -55,12 +105,19 @@
         <p v-if="!visibleItems.length" class="no-more">已加载的评论中暂无符合条件的内容</p>
         <template v-if="apkComments">
           <article v-for="(item, index) in visibleItems" :key="dedupeKey(item) || index" class="apk-comment-row">
-            <header>
-              <RouterLink v-if="item.appRoute" :to="{ path: item.appRoute, query: { tab: 'comments' } }">{{ item.appTitle }}</RouterLink>
-              <span v-else>{{ item.appTitle }}</span>
-              <time v-if="item.time">{{ item.time }}</time>
+            <header class="apk-comment-header">
+              <RouterLink v-if="item.appRoute" class="apk-comment-app-link" :to="{ path: item.appRoute, query: { tab: 'comments' } }">
+                <i class="fas fa-cube" aria-hidden="true"></i>
+                <span>{{ item.appTitle }}</span>
+                <i class="fas fa-chevron-right apk-comment-chevron" aria-hidden="true"></i>
+              </RouterLink>
+              <span v-else class="apk-comment-app-name">
+                <i class="fas fa-cube" aria-hidden="true"></i>
+                <span>{{ item.appTitle }}</span>
+              </span>
+              <time v-if="item.time" class="apk-comment-time">{{ item.time }}</time>
             </header>
-            <p v-html="highlightApkComment(item.message)"></p>
+            <p class="apk-comment-body" v-html="highlightApkComment(item.message)"></p>
           </article>
         </template>
         <template v-else>
@@ -96,7 +153,23 @@ import { highlightRenderedHtml } from '../utils/sanitizeHtml';
 import { formatFeedInteractionDate } from '../utils/feedInteractions';
 
 const authStore = useAuthStore();
-const { embedded = false } = defineProps<{ embedded?: boolean }>();
+const props = withDefaults(defineProps<{ embedded?: boolean; filterOpen?: boolean }>(), {
+  embedded: false,
+  filterOpen: undefined,
+});
+const emit = defineEmits<{
+  (e: 'update:filterOpen', value: boolean): void;
+  (e: 'update:filtersActive', value: boolean): void;
+}>();
+const localFilterOpen = ref(false);
+const isFilterOpen = computed(() => props.filterOpen !== undefined ? props.filterOpen : localFilterOpen.value);
+function setFilterOpen(next: boolean) {
+  localFilterOpen.value = next;
+  emit('update:filterOpen', next);
+}
+function toggleFilterPanel() {
+  setFilterOpen(!isFilterOpen.value);
+}
 type CommentListKind = 'sent' | 'received' | 'apk';
 const activeList = ref<CommentListKind>('sent');
 const accountUid = computed(() => authStore.isLoggedIn ? String(authStore.user?.uid || '') : '');
@@ -111,6 +184,13 @@ const filterKeyword = ref('');
 const fromDate = ref('');
 const untilDate = ref('');
 const filtersActive = computed(() => Boolean(filterKeyword.value || fromDate.value || untilDate.value));
+watch(filtersActive, (active) => emit('update:filtersActive', active), { immediate: true });
+const activeFilterSummary = computed(() => {
+  const parts: string[] = [];
+  if (filterKeyword.value) parts.push(`“${filterKeyword.value}”`);
+  if (fromDate.value || untilDate.value) parts.push(`${fromDate.value || '不限'} ~ ${untilDate.value || '至今'}`);
+  return parts.join(' · ');
+});
 const visibleItems = computed(() => {
   if (!filtersActive.value) return items.value;
   const query = filterKeyword.value.toLowerCase();
@@ -278,18 +358,288 @@ async function refreshMobilePage() { await load(true); }
 </script>
 
 <style scoped>
-.my-comment-filters { max-width: var(--feed-max-width); margin: 0 auto 12px; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-.my-comment-filters label { display: flex; align-items: center; gap: 5px; font-size: 13px; }
-.my-comment-filters input { min-width: 0; min-height: 36px; padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--radius-control); color: var(--text-primary); background: var(--surface); }
-.my-comment-filters input[type="search"] { flex: 1 1 220px; }
-@media (pointer: coarse) { .my-comment-filters input { min-height: 40px; } }
-.apk-comment-row { padding: 14px; border-bottom: 1px solid var(--border-light); background: var(--surface); overflow-wrap: anywhere; }
-.apk-comment-row header { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; font-weight: 600; }
-.apk-comment-row a { color: var(--brand-primary); }
-.apk-comment-row time { color: var(--text-secondary); font-size: 12px; font-weight: 400; }
-.apk-comment-row p { margin: 8px 0 0; white-space: pre-wrap; }
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.header-filter-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text-secondary);
+  font-size: 13.5px;
+  cursor: pointer;
+  transition: border-color var(--duration-fast) var(--ease-default), background var(--duration-fast) var(--ease-default), color var(--duration-fast) var(--ease-default);
+}
+.header-filter-btn:hover,
+.header-filter-btn.is-open,
+.header-filter-btn.is-active {
+  border-color: var(--brand-primary);
+  background: var(--brand-soft, rgba(15, 157, 88, 0.1));
+  color: var(--brand-primary);
+}
+.header-filter-dot {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--brand-primary);
+}
+.my-comment-filters {
+  width: 100%;
+  box-sizing: border-box;
+  margin: 0 0 8px;
+  padding: 12px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border-light, var(--border));
+  font-size: 13px;
+}
+.page-container:not(.is-embedded) .my-comment-filters {
+  max-width: var(--feed-max-width);
+  margin: 0 auto 14px;
+  border: 1px solid var(--border-light, var(--border));
+  border-radius: 12px;
+}
+.comment-filter-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+.comment-filter-search-box {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+}
+.comment-filter-search-icon {
+  position: absolute;
+  left: 11px;
+  color: var(--text-tertiary);
+  font-size: 12.5px;
+  pointer-events: none;
+}
+.comment-filter-search-box input[type="search"] {
+  width: 100%;
+  height: 34px;
+  box-sizing: border-box;
+  padding: 0 30px 0 32px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text-primary);
+  background: var(--background-secondary);
+  font-size: 13px;
+  outline: none;
+  transition: border-color var(--duration-fast) var(--ease-default), box-shadow var(--duration-fast) var(--ease-default), background-color var(--duration-fast) var(--ease-default);
+}
+.comment-filter-search-box input[type="search"]::placeholder {
+  color: var(--text-tertiary);
+}
+.comment-filter-search-box input[type="search"]:focus {
+  border-color: var(--brand-primary);
+  background: var(--surface);
+  box-shadow: 0 0 0 2px var(--brand-soft, rgba(15, 157, 88, 0.12));
+}
+.comment-filter-clear-btn {
+  position: absolute;
+  right: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-tertiary);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.comment-filter-clear-btn:hover {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+.comment-filter-label {
+  width: 56px;
+  flex-shrink: 0;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+.comment-filter-date-range {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.comment-filter-date-sep {
+  font-size: 12px;
+  color: var(--text-tertiary);
+}
+.my-comment-filters input[type="date"] {
+  height: 30px;
+  box-sizing: border-box;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text-primary);
+  background: var(--background-secondary);
+  padding: 0 8px;
+  font-size: 12.5px;
+  outline: none;
+  color-scheme: light;
+  transition: border-color var(--duration-fast) var(--ease-default), box-shadow var(--duration-fast) var(--ease-default);
+}
+:global([data-theme="dark"] .my-comment-filters input[type="date"]) {
+  color-scheme: dark;
+}
+.my-comment-filters input[type="date"]:focus {
+  border-color: var(--brand-primary);
+  box-shadow: 0 0 0 2px var(--brand-soft, rgba(15, 157, 88, 0.12));
+}
+.comment-filter-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+.comment-filter-count {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--brand-soft, rgba(15, 157, 88, 0.12));
+  color: var(--brand-primary);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.my-comment-active-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 14px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border-light, var(--border));
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+.page-container:not(.is-embedded) .my-comment-active-bar {
+  max-width: var(--feed-max-width);
+  margin: 0 auto 12px;
+  border: 1px solid var(--border-light, var(--border));
+  border-radius: 10px;
+}
+.active-filter-text {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.active-filter-text i {
+  color: var(--brand-primary);
+  font-size: 11.5px;
+  flex-shrink: 0;
+}
+.active-filter-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.active-filter-btn {
+  border: 0;
+  background: transparent;
+  padding: 2px 6px;
+  border-radius: 6px;
+  color: var(--brand-primary);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.active-filter-btn:hover {
+  background: var(--brand-soft, rgba(15, 157, 88, 0.1));
+}
+.active-filter-btn.is-reset {
+  color: var(--text-secondary);
+}
+.active-filter-btn.is-reset:hover {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+.apk-comment-row {
+  padding: 14px 16px;
+  border: 1px solid var(--border-light, var(--border));
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  overflow-wrap: anywhere;
+  transition: border-color var(--duration-fast) var(--ease-default);
+}
+.apk-comment-row:hover {
+  border-color: var(--border);
+}
+.apk-comment-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+}
+.apk-comment-app-link,
+.apk-comment-app-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13.5px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.apk-comment-app-link {
+  color: var(--brand-primary);
+}
+.apk-comment-app-link:hover {
+  text-decoration: underline;
+}
+.apk-comment-app-name {
+  color: var(--text-primary);
+}
+.apk-comment-chevron {
+  font-size: 10px;
+  opacity: 0.72;
+}
+.apk-comment-time {
+  color: var(--text-tertiary);
+  font-size: 12px;
+  font-weight: 400;
+}
+.apk-comment-body {
+  margin: 8px 0 0;
+  color: var(--text-primary);
+  font-size: 14px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+}
+.apk-comment-body :deep(mark) {
+  background: var(--brand-soft, rgba(15, 157, 88, 0.18));
+  color: inherit;
+  border-radius: 3px;
+  padding: 0 2px;
+}
 .page-container { width: 100%; height: 100%; overflow-y: auto; padding: var(--space-5); box-sizing: border-box; }
-.page-container.is-embedded { height: auto; overflow: visible; padding: var(--space-3) var(--space-4) var(--space-5); }
+.page-container.is-embedded { height: auto; overflow: visible; padding: 0; }
 .page-header { max-width: var(--feed-max-width); margin: 0 auto var(--space-4); }
 .header-main { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); }
 .header-titles { display: flex; flex-direction: column; gap: 4px; }
@@ -353,24 +703,6 @@ async function refreshMobilePage() { await load(true); }
   color: var(--text-tertiary);
   font-size: 12.5px;
 }
-.comment-refresh-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-height: 32px;
-  padding: 0 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-pill);
-  background: var(--surface);
-  color: var(--text-secondary);
-  font-size: 12.5px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: border-color var(--duration-fast) var(--ease-default), color var(--duration-fast) var(--ease-default), background-color var(--duration-fast) var(--ease-default);
-}
-.comment-refresh-btn:hover:not(:disabled) { border-color: var(--brand-primary); color: var(--brand-primary); background: var(--brand-soft); }
-.comment-refresh-btn:disabled { opacity: 0.55; cursor: not-allowed; }
-.comment-refresh-btn:focus-visible { outline: 2px solid var(--brand-primary); outline-offset: 2px; }
 .entity-list { width: 100%; max-width: var(--feed-max-width); margin: 0 auto; }
 .empty-wrapper { display: flex; flex-direction: column; align-items: center; gap: var(--space-4); padding: var(--space-10) 0; }
 .pagination-footer { padding: var(--space-5) 0; text-align: center; }
@@ -399,10 +731,17 @@ async function refreshMobilePage() { await load(true); }
 @media (max-width: 720px) {
   .page-container { padding: var(--space-3); }
   .page-container.is-embedded { padding: 0; }
-  .page-container.is-embedded .comment-list-bar { padding: 10px 16px 0; }
+  .page-container.is-embedded .comment-list-bar { padding: 10px 12px 0; }
+  .my-comment-filters { padding: 10px 12px; gap: 8px; }
+  .comment-filter-label { width: auto; }
+  .comment-filter-row-date { align-items: flex-start; flex-direction: column; gap: 6px; }
+  .comment-filter-date-range { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
+  .my-comment-filters input[type="date"] { width: 100%; height: 34px; }
+  .comment-filter-actions { width: 100%; justify-content: flex-end; margin-left: 0; padding-top: 4px; border-top: 1px solid var(--border-light, var(--border)); }
   .comment-list-hint { display: none; }
-  .comment-list-switch button { min-height: 38px; padding: 0 14px; font-size: 13.5px; }
-  .comment-refresh-btn { min-height: 38px; padding: 0 12px; }
+  .comment-list-switch { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+  .comment-list-switch::-webkit-scrollbar { display: none; }
+  .comment-list-switch button { min-height: 36px; padding: 0 11px; font-size: 13px; white-space: nowrap; }
   .retry-inline,
   .load-more-inline { min-height: 40px; }
 }

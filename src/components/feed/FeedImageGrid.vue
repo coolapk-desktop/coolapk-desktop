@@ -155,33 +155,6 @@ function openViewer(index: number, event?: MouseEvent) {
   width: 100%;
 }
 
-.variant-comment {
-  max-width: 420px;
-  gap: 6px;
-  margin-top: 6px;
-  margin-bottom: 4px;
-}
-
-.variant-comment .grid-item {
-  border-radius: 9px;
-  box-shadow: none;
-}
-
-.variant-comment.count-1 {
-  max-width: 240px;
-}
-
-.variant-comment.count-1 .grid-item {
-  min-height: 80px;
-  max-height: 260px !important;
-  overflow: hidden;
-}
-
-.variant-comment .grid-item.has-natural-size {
-  max-height: 260px !important;
-  overflow: hidden;
-}
-
 .count-1 {
   grid-template-columns: 1fr;
   max-width: 380px;
@@ -255,6 +228,44 @@ function openViewer(index: number, event?: MouseEvent) {
 .count-4 {
   grid-template-columns: repeat(2, 1fr);
   max-width: 380px;
+}
+
+/* 评论/回复配图统一采用紧凑缩略图尺寸，点击后进入大图查看器。 */
+.feed-image-grid.variant-comment {
+  max-width: 280px;
+  gap: 6px;
+  margin-top: 6px;
+  margin-bottom: 8px;
+}
+
+.feed-image-grid.variant-comment .grid-item {
+  border-radius: 9px;
+  box-shadow: none;
+}
+
+.feed-image-grid.variant-comment.count-1 {
+  max-width: 148px;
+}
+
+.feed-image-grid.variant-comment.count-1 .grid-item,
+.feed-image-grid.variant-comment.count-1 .grid-item.has-natural-size:not(.is-long-image) {
+  min-height: 60px;
+  max-height: 160px !important;
+  overflow: hidden;
+}
+
+.feed-image-grid.variant-comment.count-1 .grid-item.is-long-image {
+  height: 160px;
+  max-height: 160px !important;
+}
+
+.feed-image-grid.variant-comment.count-1 :deep(.live-photo-preview.is-single .grid-img img) {
+  max-height: 160px;
+  border-radius: 9px;
+}
+
+.feed-image-grid.variant-comment.count-1 :deep(.live-photo-preview.is-single.is-long .grid-img img) {
+  height: 160px;
 }
 
 /* 以接近原三列缩略图的尺寸填满可用空间，不受窗口宽度或三列上限限制。 */

@@ -6,18 +6,18 @@
       manager-mode="picker"
       @update:active-key="selectSection"
     >
-      <template v-if="activeSection === 'my_feeds'" #trailing>
+      <template v-if="activeSection === 'my_feeds' || activeSection === 'my_comments'" #trailing>
         <button
           type="button"
           class="tab-filter-btn"
-          :class="{ 'is-open': myFeedsFilterOpen, 'is-active': myFeedsFiltersActive }"
-          :aria-expanded="myFeedsFilterOpen"
-          aria-label="筛选我的动态"
-          title="筛选我的动态"
-          @click="myFeedsFilterOpen = !myFeedsFilterOpen"
+          :class="{ 'is-open': sectionFilterOpen, 'is-active': sectionFiltersActive }"
+          :aria-expanded="sectionFilterOpen"
+          :aria-label="activeSection === 'my_comments' ? '筛选我的评论' : '筛选我的动态'"
+          :title="activeSection === 'my_comments' ? '筛选我的评论' : '筛选我的动态'"
+          @click="sectionFilterOpen = !sectionFilterOpen"
         >
           <i class="fas fa-search" aria-hidden="true"></i>
-          <span v-if="myFeedsFiltersActive" class="tab-filter-dot" aria-hidden="true"></span>
+          <span v-if="sectionFiltersActive" class="tab-filter-dot" aria-hidden="true"></span>
         </button>
       </template>
     </FeedTabs>
@@ -27,8 +27,8 @@
         :is="currentComponent"
         :key="activeSection"
         v-bind="currentProps"
-        @update:filter-open="myFeedsFilterOpen = $event"
-        @update:filters-active="myFeedsFiltersActive = $event"
+        @update:filter-open="sectionFilterOpen = $event"
+        @update:filters-active="sectionFiltersActive = $event"
       />
     </main>
   </div>
@@ -68,8 +68,8 @@ const moreTabs = computed<ConfigPageTab[]>(() => visibleMoreNavs.value.map((item
 })));
 
 const activeSection = ref(visibleMoreNavs.value[0]?.key || 'my_likes');
-const myFeedsFilterOpen = ref(false);
-const myFeedsFiltersActive = ref(false);
+const sectionFilterOpen = ref(false);
+const sectionFiltersActive = ref(false);
 const dataModeByKey: Record<string, string> = {
   followed_nodes: 'nodes',
   followed_topics: 'topics',
@@ -105,15 +105,15 @@ const componentByKey: Record<string, Component> = {
 const currentComponent = computed(() => componentByKey[activeSection.value] || MyLikesPage);
 const currentProps = computed(() => ({
   embedded: true,
-  ...(activeSection.value === 'my_feeds' ? { filterOpen: myFeedsFilterOpen.value } : {}),
+  ...(activeSection.value === 'my_feeds' || activeSection.value === 'my_comments' ? { filterOpen: sectionFilterOpen.value } : {}),
   ...(dataModeByKey[activeSection.value] ? { mode: dataModeByKey[activeSection.value] } : {}),
 }));
 
 function selectSection(key: string) {
   if (visibleMoreNavs.value.some((item) => item.key === key)) {
     if (key !== activeSection.value) {
-      myFeedsFilterOpen.value = false;
-      myFeedsFiltersActive.value = false;
+      sectionFilterOpen.value = false;
+      sectionFiltersActive.value = false;
     }
     activeSection.value = key;
   }

@@ -122,7 +122,7 @@
     <FeedContent v-else
       :feed-id="feed.id"
       :title="feedContentTitle"
-      :message="feed.message || feed.message_raw_output"
+      :message="feedContentMessage"
       :username="feed.username || feed.userInfo?.username"
       :force-expanded="detailMode"
       :max-lines="maxLines"
@@ -151,7 +151,8 @@
       v-model:image-ratios="feedImageRatios"
       :images="feedImages"
       :content-id="feed.id"
-      content-type="feed"
+      :content-type="replyMode ? 'reply' : 'feed'"
+      :variant="replyMode ? 'comment' : 'feed'"
     />
 
     <a v-if="sharedLink" :href="sharedLink.url" class="shared-link-card" @click.stop.prevent="openSharedLink">
@@ -173,6 +174,7 @@
         <span class="quoted-author">@{{ quotedAuthor }}</span>
       </div>
       <div
+        v-if="formattedQuotedMessage"
         class="quoted-message"
         v-html="formattedQuotedMessage"
       ></div>
@@ -412,6 +414,7 @@ import type { FeedItem } from '../../types/feed';
 import { navigateBack } from '../../utils/navigation';
 import { getNotificationFeedId, getNotificationReplyId } from '../../utils/notificationNavigation';
 import { useOfficialMobileFeedDetail, useMobileLayout } from '../../composables/useOfficialMobileFeedDetail';
+import { useNoImageMode } from '../../composables/useNoImageMode';
 import { openDesktopFeedCommentsKey } from '../../utils/desktopFeedComments';
 import OfficialFeedProductCard from './OfficialFeedProductCard.vue';
 import FeedHeader from './FeedHeader.vue';
@@ -596,6 +599,12 @@ async function openReplyDetail() {
 async function scrollToMobileComments() { void openComments(); await nextTick(); cardRef.value?.querySelector('.comment-toolbar')?.scrollIntoView({ block: 'start', behavior: settingsStore.settings.reduceMotion ? 'auto' : 'smooth' }); }
 async function writeMobileComment() { if (!authStore.isLoggedIn) { authStore.openLoginModal(); return; } void openComments(); await nextTick(); commentSectionRef.value?.openComposer(); }
 const isAnswerCard = computed(() => Boolean(props.answerMode) || isAnswerSearchEntity(props.feed as any));
+const noImageMode = useNoImageMode();
+const feedContentMessage = computed(() => {
+  const raw = String(props.feed.message || props.feed.message_raw_output || '');
+  if (!raw || !props.replyMode || noImageMode.value || feedImages.value.length === 0) return raw;
+  return raw.replace(/\[\s*图片\s*\]/gi, '').trim();
+});
 const feedContentTitle = computed(() => {
   const feed = props.feed;
   const title = feed.title || feed.message_title || feed.messageTitle;
@@ -890,8 +899,13 @@ const quotedAuthor = computed(() => {
 const formattedQuotedMessage = computed(() => {
   const t = targetRow.value;
   if (!t) return '原动态内容';
-  const text = t.message || t.content || t.text || t.title || '原动态内容';
-  return renderCoolapkRichText(text);
+  const raw = String(t.message || t.content || t.text || t.title || '');
+  if (raw && !noImageMode.value && quotedImages.value.length > 0) {
+    const cleaned = raw.replace(/\[\s*图片\s*\]/gi, '').trim();
+    return cleaned ? renderCoolapkRichText(cleaned) : '';
+  }
+  const text = raw || (quotedImages.value.length > 0 && !noImageMode.value ? '' : '原动态内容');
+  return text ? renderCoolapkRichText(text) : '';
 });
 
 const quotedImages = computed<FeedImageInput[]>(() => {

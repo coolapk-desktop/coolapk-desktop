@@ -245,9 +245,9 @@
               <span>编辑</span>
             </button>
 
-            <!-- 多选操作：仅对当前有管理权限的收藏单展示（官方 APK 的批量移除入口） -->
+            <!-- 多选操作：本人收藏单（含默认收藏单）均支持批量复制、移动与移出 -->
             <button
-              v-if="canManageCollection(collectionDetail) && !collectionMultiSelectMode"
+              v-if="isOwnerCollection(collectionDetail) && !collectionMultiSelectMode"
               type="button"
               class="toolbar-btn btn-multi-select"
               title="批量选择内容"
@@ -596,14 +596,23 @@
 
     </template>
 
-    <AppDialog :is-open="collectionTransferMode !== null" :title="collectionTransferMode === 'move' ? '移动到收藏单' : '复制到收藏单'" :width="420" :close-on-backdrop="!collectionTransferBusy" @close="closeCollectionTransfer">
-      <label class="collection-transfer-target">目标收藏单
-        <select v-model="collectionTransferTarget" :disabled="collectionTransferBusy">
-          <option value="" disabled>请选择</option>
-          <option v-for="item in transferTargets" :key="collectionId(item)" :value="collectionId(item)">{{ item.title }}</option>
-        </select>
-      </label>
-      <p v-if="collectionTransferError" role="alert">{{ collectionTransferError }}</p>
+    <AppDialog :is-open="collectionTransferMode !== null" :title="collectionTransferMode === 'move' ? '移动到收藏单' : '复制到收藏单'" :width="440" :close-on-backdrop="!collectionTransferBusy" @close="closeCollectionTransfer">
+      <div class="collection-transfer-body">
+        <p class="collection-transfer-hint">
+          将选中的 <strong>{{ collectionSelectedIds.size }}</strong> 项{{ collectionTransferMode === 'move' ? '移动到其他收藏单（移出当前收藏单）' : '复制到其他收藏单' }}
+        </p>
+        <label class="collection-transfer-target">
+          <span class="collection-transfer-label">目标收藏单</span>
+          <select v-model="collectionTransferTarget" class="collection-transfer-select" :disabled="collectionTransferBusy">
+            <option value="" disabled>请选择目标收藏单</option>
+            <option v-for="item in transferTargets" :key="collectionId(item)" :value="collectionId(item)">{{ item.title }}</option>
+          </select>
+        </label>
+        <p v-if="collectionTransferError" class="collection-transfer-error" role="alert">
+          <i class="fas fa-circle-exclamation" aria-hidden="true"></i>
+          <span>{{ collectionTransferError }}</span>
+        </p>
+      </div>
       <template #footer>
         <AppButton variant="secondary" :disabled="collectionTransferBusy" @click="closeCollectionTransfer">取消</AppButton>
         <AppButton :loading="collectionTransferBusy" :disabled="!collectionTransferTarget" @click="transferSelectedCollectionItems">{{ collectionTransferMode === 'move' ? '移动' : '复制' }}</AppButton>
@@ -685,7 +694,7 @@
 <script setup lang="ts">
 import DemoLoginState from '../components/common/DemoLoginState.vue';
 import { vPullRefresh } from '../directives/pullRefresh';
-import { ref, shallowRef, computed, watch, onMounted, onBeforeUnmount } from 'vue';
+import { ref, shallowRef, computed, watch, onMounted, onActivated, onDeactivated, onBeforeUnmount } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import FeedCard from '../components/feed/FeedCard.vue';
 import RatingCard from '../components/feed/RatingCard.vue';
@@ -1820,12 +1829,30 @@ watch(
 
 watch(collectionContentSearchKeyword, () => scheduleCollectionContentSearch());
 
+let activatedOnce = false;
 onMounted(() => {
   if (authStore.isLoggedIn) {
     void fetchCollections();
     // 回填历史收藏的正文索引并剪枝已移除内容：24h 门控 + 内部增量补齐，重复进入页面不产生请求风暴。
     void syncFavoriteContentIndexIfNeeded(favoriteAccountId()).catch((error) => console.warn('收藏正文索引同步失败:', error));
   }
+});
+
+onActivated(() => {
+  if (!activatedOnce) {
+    activatedOnce = true;
+    return;
+  }
+  // KeepAlive 多实例下（列表页与详情页各自缓存），回到收藏单时刷新收藏单列表，避免新建/删除收藏单后转存目标过期。
+  if (authStore.isLoggedIn && !collectionsLoading.value) {
+    void fetchCollections();
+  }
+});
+
+onDeactivated(() => {
+  collectionMoreMenuOpen.value = false;
+  closeCollectionSortMenu();
+  if (!collectionTransferBusy.value) collectionTransferMode.value = null;
 });
 
 onBeforeUnmount(() => {
@@ -1839,9 +1866,67 @@ async function refreshMobilePage() { if (activeCollectionId.value) { await fetch
 </script>
 
 <style scoped>
-.collection-transfer-target { display: grid; gap: 8px; }
-.collection-transfer-target select { min-height: 40px; padding: 6px; border: 1px solid var(--border); border-radius: 6px; color: var(--text-primary); background: var(--surface); }
-.collection-multi-select-actionbar { flex-wrap: wrap; }
+.collection-transfer-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  font-size: 13.5px;
+}
+.collection-transfer-hint {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.collection-transfer-hint strong {
+  color: var(--brand-primary);
+  font-weight: 600;
+}
+.collection-transfer-target {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.collection-transfer-label {
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+.collection-transfer-select {
+  width: 100%;
+  height: 38px;
+  box-sizing: border-box;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text-primary);
+  background: var(--background-secondary);
+  font-family: inherit;
+  font-size: 13.5px;
+  outline: none;
+  color-scheme: light;
+  transition: border-color var(--duration-fast) var(--ease-default), box-shadow var(--duration-fast) var(--ease-default);
+}
+:global([data-theme="dark"] .collection-transfer-select) {
+  color-scheme: dark;
+}
+.collection-transfer-select:focus {
+  border-color: var(--brand-primary);
+  background: var(--surface);
+  box-shadow: 0 0 0 2px var(--brand-soft, rgba(15, 157, 88, 0.12));
+}
+.collection-transfer-error {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(239, 68, 68, 0.1);
+  color: var(--danger, #dc2626);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
 .page-container {
   width: 100%;
   max-width: 100%;
@@ -3199,11 +3284,11 @@ async function refreshMobilePage() { if (activeCollectionId.value) { await fetch
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
-  padding: var(--space-2) var(--space-3);
+  padding: 6px 12px;
   margin-bottom: var(--space-3);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  background: var(--color-bg-secondary, var(--color-bg));
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface);
 }
 
 .multi-select-toggle-all {
@@ -3212,11 +3297,18 @@ async function refreshMobilePage() { if (activeCollectionId.value) { await fetch
   gap: 6px;
   border: none;
   background: transparent;
-  color: var(--color-primary);
+  color: var(--brand-primary);
   font-size: 13px;
+  font-weight: 500;
   cursor: pointer;
-  min-height: 36px;
-  padding: 0 var(--space-2);
+  min-height: 34px;
+  padding: 0 6px;
+  border-radius: var(--radius-control);
+  transition: background-color var(--duration-fast) var(--ease-default);
+}
+
+.multi-select-toggle-all:hover:not(:disabled) {
+  background: var(--brand-soft, rgba(15, 157, 88, 0.1));
 }
 
 .multi-select-toggle-all:disabled {
@@ -3225,8 +3317,8 @@ async function refreshMobilePage() { if (activeCollectionId.value) { await fetch
 }
 
 .multi-select-bar-count {
-  font-size: 12px;
-  color: var(--color-text-secondary);
+  font-size: 12.5px;
+  color: var(--text-secondary);
 }
 
 .collection-feed-item {
@@ -3235,69 +3327,117 @@ async function refreshMobilePage() { if (activeCollectionId.value) { await fetch
 
 .multi-select-hitbox {
   position: absolute;
-  inset: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   z-index: 5;
   display: flex;
   align-items: flex-start;
+  justify-content: flex-end;
+  gap: 6px;
   padding: var(--space-3);
   cursor: pointer;
-  border: none;
+  border: 1.5px solid transparent;
+  border-radius: var(--radius-card);
   background: transparent;
-  color: var(--color-primary);
+  color: var(--brand-primary);
+  font-size: 12.5px;
+  font-weight: 600;
+  transition: background-color var(--duration-fast) var(--ease-default), border-color var(--duration-fast) var(--ease-default);
+}
+
+.multi-select-hitbox > span {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
 }
 
 .multi-select-hitbox.is-selected {
-  background: color-mix(in srgb, var(--color-primary) 8%, transparent);
+  border-color: var(--brand-primary);
+  background: rgba(16, 185, 129, 0.08);
+}
+
+:global([data-theme="dark"] .multi-select-hitbox.is-selected) {
+  background: rgba(16, 185, 129, 0.14);
+}
+
+.multi-select-hitbox.is-selected > span {
+  background: var(--brand-primary);
+  border-color: var(--brand-primary);
+  color: #fff;
 }
 
 .multi-select-checkbox {
   font-size: 20px;
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+  line-height: 1;
+  background: var(--surface);
+  border-radius: 4px;
+  padding: 1px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.14);
 }
 
 .collection-multi-select-actionbar {
   position: sticky;
-  bottom: 0;
+  bottom: 12px;
   z-index: 10;
   display: flex;
   align-items: center;
-  gap: var(--space-3);
-  padding: var(--space-3);
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 14px;
   margin-top: var(--space-3);
-  border-radius: var(--radius-md);
-  background: var(--color-bg-elevated, var(--color-bg));
-  box-shadow: 0 -4px 12px rgba(0, 0, 0, 0.12);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.14);
 }
 
 .multi-select-selected-count {
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 600;
-  color: var(--color-text);
+  color: var(--text-primary);
   margin-right: auto;
+  white-space: nowrap;
 }
 
 .btn-batch-remove,
 .btn-batch-cancel {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
   border: none;
-  border-radius: var(--radius-md);
-  padding: 0 var(--space-4);
-  min-height: 40px;
-  font-size: 14px;
+  border-radius: var(--radius-control);
+  padding: 0 12px;
+  height: 32px;
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
   cursor: pointer;
+  transition: opacity var(--duration-fast) var(--ease-default), background-color var(--duration-fast) var(--ease-default);
 }
 
 .btn-batch-remove {
-  background: var(--color-danger, #e5484d);
+  background: var(--danger, #e5484d);
   color: #fff;
 }
 
+.btn-batch-remove:hover:not(:disabled) {
+  opacity: 0.9;
+}
+
 .btn-batch-cancel {
-  background: var(--color-bg-secondary);
-  color: var(--color-text);
-  border: 1px solid var(--color-border);
+  background: var(--background-secondary);
+  color: var(--text-primary);
+  border: 1px solid var(--border);
+}
+
+.btn-batch-cancel:hover:not(:disabled) {
+  background: var(--surface-hover);
 }
 
 .btn-batch-remove:disabled,

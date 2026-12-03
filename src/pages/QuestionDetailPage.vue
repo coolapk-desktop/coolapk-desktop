@@ -133,7 +133,7 @@
 <script setup lang="ts">
 import NodeFollowersDialog from '../components/user/NodeFollowersDialog.vue';
 import { vPullRefresh } from '../directives/pullRefresh';
-import { computed, nextTick, ref, watch } from 'vue';
+import { computed, nextTick, onDeactivated, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { provideDetailImageScope } from '../composables/useNoImageMode';
 import { CoolapkTauriAPI } from '../api/coolapk';
@@ -459,6 +459,11 @@ watch(questionId, (nextId) => {
   void loadAnswers(true);
 }, { immediate: true });
 
+
+onDeactivated(() => {
+  followersOpen.value = false;
+  if (!invitePending.value) inviteDialogOpen.value = false;
+});
 
 // 移动端下拉刷新复用当前页面的数据加载，保留筛选与页面实例。
 const mobileRefreshBusy = computed(() => questionLoading.value || answersLoading.value);

@@ -27,8 +27,20 @@
       </div>
 
       <div v-if="!isNotLoggedIn && !selectingSessions" class="inbox-filters">
-        <input v-model.trim="inboxQuery" type="search" placeholder="搜索联系人" aria-label="搜索私信联系人" />
-        <div class="inbox-filter-options" aria-label="会话筛选">
+        <div class="inbox-search-box">
+          <i class="fas fa-search inbox-search-icon" aria-hidden="true"></i>
+          <input v-model.trim="inboxQuery" type="search" placeholder="搜索联系人" aria-label="搜索私信联系人" />
+          <button
+            v-if="inboxQuery"
+            type="button"
+            class="inbox-search-clear"
+            aria-label="清空联系人搜索"
+            @click="inboxQuery = ''"
+          >
+            <i class="fas fa-times" aria-hidden="true"></i>
+          </button>
+        </div>
+        <div class="inbox-filter-options" role="group" aria-label="会话筛选">
           <button v-for="option in inboxFilterOptions" :key="option.key" type="button" :aria-pressed="inboxFilter === option.key" @click="inboxFilter = option.key">{{ option.label }}</button>
         </div>
       </div>
@@ -118,11 +130,19 @@
       <AppDialog v-if="inboxSearchOpen" :is-open="true" title="搜索私信" :width="540" @close="inboxSearchOpen = false">
         <div class="chat-index-search-box">
           <i class="fas fa-search chat-index-search-icon" aria-hidden="true"></i>
-          <input v-model.trim="inboxMessageQuery" class="chat-index-search" type="search" placeholder="输入关键词" aria-label="搜索已加载的私信" />
+          <input v-model.trim="inboxMessageQuery" class="chat-index-search" type="search" placeholder="输入关键词查找已加载私信…" aria-label="搜索已加载的私信" />
         </div>
-        <p v-if="!inboxMessageQuery" class="chat-index-empty">搜索当前账号已加载的聊天记录</p>
-        <p v-else-if="!inboxMessageResults.length" class="chat-index-empty">已加载的聊天记录中暂无结果</p>
-        <div v-else class="chat-index-results">
+        <div v-if="!inboxMessageQuery" class="chat-index-empty">
+          <i class="fas fa-magnifying-glass" aria-hidden="true"></i>
+          <p>搜索当前账号已加载的聊天记录</p>
+          <span>支持跨会话匹配消息正文与分享卡片</span>
+        </div>
+        <div v-else-if="!inboxMessageResults.length" class="chat-index-empty">
+          <i class="far fa-comment-dots" aria-hidden="true"></i>
+          <p>已加载的聊天记录中暂无结果</p>
+          <span>打开对应会话加载更多记录后可扩大查找范围</span>
+        </div>
+        <div v-else class="chat-index-results custom-scrollbar">
           <button v-for="row in inboxMessageResults" :key="row.sessionKey + ':' + row.messageKey" type="button" class="inbox-message-result" @click="openInboxMessageResult(row)">
             <span class="inbox-message-result-header"><strong>{{ row.name }}</strong><time>{{ formatMessageTime(row.time) }}</time></span>
             <span class="inbox-message-preview">{{ row.text }}</span>
@@ -3085,12 +3105,101 @@ async function refreshMobilePage() { await loadSessions(); }
   }
 }
 
-.inbox-filters { display: grid; gap: 6px; padding: 0 12px 8px; }
-.inbox-filters input { width: 100%; min-height: 36px; padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--radius-control); color: var(--text-primary); background: var(--surface); }
-.inbox-filter-options { display: flex; gap: 4px; }
-.inbox-filter-options button { min-height: 32px; padding: 4px 8px; border: 0; border-radius: var(--radius-control); background: transparent; color: var(--text-secondary); cursor: pointer; }
-.inbox-filter-options button[aria-pressed="true"] { background: var(--brand-soft); color: var(--brand-primary); }
-@media (pointer: coarse) { .inbox-filters input, .inbox-filter-options button { min-height: 40px; } }
+.inbox-filters {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 0 12px 10px;
+}
+.inbox-search-box {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.inbox-search-icon {
+  position: absolute;
+  left: 10px;
+  color: var(--text-tertiary);
+  font-size: 12px;
+  pointer-events: none;
+}
+.inbox-search-box input {
+  width: 100%;
+  height: 32px;
+  box-sizing: border-box;
+  padding: 0 26px 0 29px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text-primary);
+  background: var(--background-secondary);
+  font-size: 12.5px;
+  outline: none;
+  transition: border-color var(--duration-fast) var(--ease-default), box-shadow var(--duration-fast) var(--ease-default), background-color var(--duration-fast) var(--ease-default);
+}
+.inbox-search-box input::placeholder {
+  color: var(--text-tertiary);
+}
+.inbox-search-box input:focus {
+  border-color: var(--brand-primary);
+  background: var(--surface);
+  box-shadow: 0 0 0 2px var(--brand-soft, rgba(15, 157, 88, 0.12));
+}
+.inbox-search-clear {
+  position: absolute;
+  right: 5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-tertiary);
+  font-size: 11px;
+  cursor: pointer;
+}
+.inbox-search-clear:hover {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+.inbox-filter-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 3px;
+  padding: 3px;
+  border-radius: 8px;
+  background: var(--background-secondary);
+}
+.inbox-filter-options button {
+  height: 28px;
+  min-width: 0;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  transition: background-color var(--duration-fast) var(--ease-default), color var(--duration-fast) var(--ease-default), box-shadow var(--duration-fast) var(--ease-default);
+}
+.inbox-filter-options button:hover {
+  color: var(--text-primary);
+}
+.inbox-filter-options button[aria-pressed="true"] {
+  background: var(--surface);
+  color: var(--brand-primary);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+@media (pointer: coarse) {
+  .inbox-search-box input { height: 38px; font-size: 13.5px; }
+  .inbox-filter-options button { height: 34px; font-size: 13px; }
+}
 
 .session-list {
   flex: 1;
@@ -3305,11 +3414,57 @@ async function refreshMobilePage() { await loadSessions(); }
   gap: var(--space-1);
 }
 
-.inbox-message-result { display: grid; gap: 5px; border: 0; border-bottom: 1px solid var(--border-light); padding: 10px 6px; text-align: left; color: var(--text-primary); background: transparent; cursor: pointer; }
-.inbox-message-result:hover, .inbox-message-result:focus-visible { background: var(--surface-hover); }
-.inbox-message-result-header { display: flex; gap: 8px; align-items: baseline; justify-content: space-between; }
-.inbox-message-result time { color: var(--text-secondary); font-size: 12px; }
-.inbox-message-preview { overflow-wrap: anywhere; }
+.inbox-message-result {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px solid var(--border-light, var(--border));
+  border-radius: 10px;
+  padding: 10px 12px;
+  text-align: left;
+  color: var(--text-primary);
+  background: var(--background-secondary);
+  font-size: 13px;
+  cursor: pointer;
+  transition: background-color var(--duration-fast) var(--ease-default), border-color var(--duration-fast) var(--ease-default);
+}
+.inbox-message-result:hover,
+.inbox-message-result:focus-visible {
+  background: var(--surface-hover);
+  border-color: var(--brand-primary);
+}
+.inbox-message-result-header {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+}
+.inbox-message-result-header strong {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.inbox-message-result time {
+  flex-shrink: 0;
+  color: var(--text-tertiary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.inbox-message-preview {
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
 .chat-index-actions {
   display: flex;
   align-items: center;
