@@ -137,8 +137,30 @@
           <h3 class="header-username">{{ getUsername(currentSession) }}</h3>
           <i class="fas fa-chevron-right header-link-icon"></i>
         </div>
+        <div class="chat-index-actions">
+          <button type="button" title="聊天图片和链接" aria-label="聊天图片和链接" @click="openChatIndex('images')"><i class="far fa-images" aria-hidden="true"></i></button>
+        </div>
       </div>
       
+      <AppDialog v-if="chatIndexMode" :is-open="true" title="聊天图片和链接" :width="540" @close="chatIndexMode = null">
+        <div class="chat-index-tabs" aria-label="媒体分类">
+          <button type="button" :aria-pressed="chatIndexMode === 'images'" @click="chatIndexMode = 'images'">图片</button>
+          <button type="button" :aria-pressed="chatIndexMode === 'links'" @click="chatIndexMode = 'links'">链接</button>
+        </div>
+        <p v-if="!chatIndexRows.length" class="chat-index-empty">已加载的消息中暂无结果</p>
+        <div v-else class="chat-index-results" :class="{ 'chat-index-gallery': chatIndexMode === 'images' }">
+          <div v-for="row in chatIndexRows" :key="row.key" class="chat-index-result">
+            <button v-if="chatIndexMode === 'images'" type="button" aria-label="查看图片" @click="openMessageImage(row.message, $event)"><AppImage :src="row.image" alt="聊天图片" fit="cover" /></button>
+            <div v-else-if="chatIndexMode === 'links'">
+              <button v-for="link in row.links" :key="link" type="button" class="chat-index-link" @click="openIndexedChatLink(link)">{{ link }}</button>
+            </div>
+            <button type="button" class="chat-index-location" @click="goToChatMessage(row.key)">定位原消息</button>
+          </div>
+        </div>
+        <p v-if="historyLoadMoreError" role="alert">{{ historyLoadMoreError }}</p>
+        <template #footer><button v-if="hasMoreHistory" type="button" class="chat-index-more" :disabled="loadingHistory || loadingMoreHistory" @click="loadMoreHistory">{{ loadingMoreHistory ? '正在加载…' : '加载更早的消息' }}</button></template>
+      </AppDialog>
+
       <div 
         class="chat-area" 
         :class="{ 'is-ready': isChatPositionReady }" 
@@ -191,7 +213,7 @@
                 title="查看个人主页"
                 @click="navigateToUser(getSessionPartnerUid(currentSession))"
               />
-              <div class="message-content" data-context-kind="chat-message"
+              <div class="message-content" data-context-kind="chat-message" :data-chat-history-key="getChatHistoryItemKey(msg)" :class="{ 'is-chat-index-target': chatIndexTarget === getChatHistoryItemKey(msg) }"
                 :data-context-message-text="getMessageText(msg)"
                 :data-context-message-id="getDeletableChatMessageId(msg)"
                 :data-context-message-key="getSessionKey(currentSession)">
@@ -367,6 +389,8 @@ import { useSettingsStore } from '../stores/settings';
 import { useUserRelationsStore } from '../stores/userRelations';
 import { useShortcutHints } from '../composables/useShortcutHints';
 import AppAvatar from '../components/common/AppAvatar.vue';
+import { extractChatLinks } from '../utils/chatHistoryIndex';
+import AppDialog from '../components/common/AppDialog.vue';
 import PrivateFeedCard from '../components/feed/PrivateFeedCard.vue';
 import { parsePrivateFeedCard } from '../utils/privateFeedCard';
 import AppImage from '../components/common/AppImage.vue';
@@ -490,6 +514,37 @@ const getEntityTemplate = (item: any) => String(item?.entityTemplate ?? item?.en
 const isFollowTipEntity = (item: any) => getEntityType(item) === 'messageExtra' && getEntityTemplate(item) === 'float';
 const followTipEntity = computed(() => chatHistory.value.find(isFollowTipEntity) || null);
 const renderableChatHistory = computed(() => chatHistory.value.filter((item) => !isFollowTipEntity(item)));
+const chatIndexMode = ref<'images' | 'links' | null>(null);
+const chatIndexTarget = ref('');
+const chatIndexRows = computed(() => {
+  const mode = chatIndexMode.value;
+  if (!mode) return [];
+  return renderableChatHistory.value.slice().reverse().flatMap(message => {
+    const key = getChatHistoryItemKey(message);
+    if (!key || getEntityType(message) === 'messageExtra') return [];
+    const image = mode === 'images' ? getPicUrl(message) : '';
+    const links = mode === 'links' ? extractChatLinks(String(getMessageText(message))) : [];
+    if (!(image || links.length)) return [];
+    return [{ key, message, image, links }];
+  });
+});
+
+function openChatIndex(mode: 'images') {
+  chatIndexMode.value = mode;
+}
+
+async function goToChatMessage(key: string) {
+  chatIndexMode.value = null;
+  chatIndexTarget.value = key;
+  await nextTick();
+  const target = Array.from(chatAreaRef.value?.querySelectorAll<HTMLElement>('[data-chat-history-key]') ?? [])
+    .find(node => node.dataset.chatHistoryKey === key);
+  target?.scrollIntoView({ block: 'center', behavior: 'instant' });
+}
+
+function openIndexedChatLink(link: string) {
+  void CoolapkTauriAPI.openUrl(link, settingsStore.settings.externalLinkMode);
+}
 interface ChatHistoryPaginationState {
   nextPage: number;
   firstItem: string;
@@ -2589,6 +2644,11 @@ const sendMessage = async () => {
   }
 };
 
+watch([() => getConversationKey(), () => currentUserUid.value], () => {
+  chatIndexMode.value = null;
+  chatIndexTarget.value = '';
+});
+
 // --- 生命周期 ---
 function bindGlobalListeners() {
   window.addEventListener('coolapk-context-delete-message', handleDeleteMessageContext);
@@ -3097,6 +3157,19 @@ async function refreshMobilePage() { await loadSessions(); }
   justify-content: center;
   gap: var(--space-1);
 }
+
+.chat-index-actions { display: flex; gap: 2px; margin-left: auto; flex-shrink: 0; }
+.chat-index-actions button, .chat-index-tabs button, .chat-index-more { min-height: 40px; min-width: 38px; border: 0; border-radius: 8px; background: var(--surface); color: var(--text-primary); font: inherit; cursor: pointer; }
+.chat-index-actions button:hover, .chat-index-tabs button[aria-pressed="true"] { background: var(--surface-hover); color: var(--brand-primary); }
+.chat-index-tabs { display: flex; gap: 8px; }
+.chat-index-results { max-height: min(62dvh, 450px); overflow: auto; display: grid; gap: 6px; margin-top: 8px; }
+.chat-index-gallery { grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)); }
+.chat-index-result { min-width: 0; padding: 8px; border-bottom: 1px solid var(--border-light); }
+.chat-index-result button { background: transparent; color: var(--text-primary); border: 0; cursor: pointer; }
+.chat-index-gallery .chat-index-result button:first-child { width: 100%; aspect-ratio: 1; overflow: hidden; padding: 0; border-radius: 8px; }
+.chat-index-link { display: block; text-align: left; padding: 4px 0; overflow-wrap: anywhere; }
+.chat-index-result .chat-index-location, .chat-index-empty { color: var(--text-secondary); font-size: 12px; }
+.is-chat-index-target { outline: 1px solid var(--brand-primary); outline-offset: 4px; border-radius: 8px; }
 
 .session-header {
   display: flex;
