@@ -7456,6 +7456,21 @@ impl CoolapkClient {
     }
 
     pub(super) async fn send_private_message_for_account(&self, uid: &str, message: &str, expected_uid: Option<&str>) -> Result<Value, String> {
+        self.send_private_message_payload(uid, message, expected_uid, None).await
+    }
+
+    pub async fn send_private_feed_card(&self, uid: &str, message: &str, card: Value, account_uid: &str) -> Result<Value, String> {
+        let path = card.get("url").and_then(Value::as_str).unwrap_or_default();
+        let valid_path = path.strip_prefix("/feed/").is_some_and(|id| !id.is_empty() && id.bytes().all(|part| part.is_ascii_digit()));
+        let valid_link = reqwest::Url::parse(message).is_ok_and(|link| link.scheme() == "https" && matches!(link.host_str(), Some("www.coolapk.com" | "coolapk.com" | "m.coolapk.com")) && link.path() == path && link.username().is_empty() && link.password().is_none());
+        let payload = card.to_string();
+        if !valid_path || !valid_link || card.get("type").and_then(Value::as_str) != Some("feed") || payload.len() > 8192 || account_uid.trim().is_empty() {
+            return Err("分享卡片资料无效".to_string());
+        }
+        self.send_private_message_payload(uid, message, Some(account_uid), Some(payload)).await
+    }
+
+    async fn send_private_message_payload(&self, uid: &str, message: &str, expected_uid: Option<&str>, card: Option<String>) -> Result<Value, String> {
         let uid = uid.trim();
         if uid.is_empty() || !uid.chars().all(|ch| ch.is_ascii_digit()) {
             return Err("目标用户 UID 格式无效".to_string());
@@ -7467,13 +7482,16 @@ impl CoolapkClient {
         let token = self.get_token()?;
         let mut url = reqwest::Url::parse("https://api.coolapk.com/v6/message/send")
             .map_err(|e| format!("私信接口地址无效: {e}"))?;
-        url.query_pairs_mut()
-            .append_pair("uid", uid)
-            .append_pair("quick_reply", "1");
-        let form = reqwest::multipart::Form::new()
+        url.query_pairs_mut().append_pair("uid", uid);
+        let mut form = reqwest::multipart::Form::new()
             .text("message", message.to_string())
             .text("message_pic", "")
             .text("message_extra", "");
+        if let Some(card) = card {
+            form = form.text("message_card", card);
+        } else {
+            url.query_pairs_mut().append_pair("quick_reply", "1");
+        }
 
         let mut request = self.apply_device_profile(
             self.api_client()?

@@ -1309,6 +1309,10 @@ async fn delete_message_chat(state,
     state.client.delete_message_chat(&ukey).await
 }
 
+async fn send_private_feed_card(state, uid: String, message: String, card: Value, account_uid: String) -> Value {
+    state.client.send_private_feed_card(&uid, &message, card, &account_uid).await
+}
+
 async fn send_private_message(state,
     uid: String,
     message: String,

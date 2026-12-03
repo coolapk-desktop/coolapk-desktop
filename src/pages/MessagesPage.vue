@@ -196,7 +196,8 @@
                 :data-context-message-id="getDeletableChatMessageId(msg)"
                 :data-context-message-key="getSessionKey(currentSession)">
                 <!-- 纯图片消息 -->
-                <div v-if="getPicUrl(msg) && !getMessageText(msg)" class="msg-pic-only-card" :data-context-image-url="getPicUrl(msg)" @click.stop="openMessageImage(msg, $event)">
+                <PrivateFeedCard v-if="parsePrivateFeedCard(msg.message_card || msg.messageCard)" :raw="msg.message_card || msg.messageCard" />
+                <div v-else-if="getPicUrl(msg) && !getMessageText(msg)" class="msg-pic-only-card" :data-context-image-url="getPicUrl(msg)" @click.stop="openMessageImage(msg, $event)">
                   <AppImage :src="getPicUrl(msg)" fit="contain" image-class="msg-pure-img" />
                 </div>
                 <!-- 包含文本或文本+图片混合消息 -->
@@ -366,6 +367,8 @@ import { useSettingsStore } from '../stores/settings';
 import { useUserRelationsStore } from '../stores/userRelations';
 import { useShortcutHints } from '../composables/useShortcutHints';
 import AppAvatar from '../components/common/AppAvatar.vue';
+import PrivateFeedCard from '../components/feed/PrivateFeedCard.vue';
+import { parsePrivateFeedCard } from '../utils/privateFeedCard';
 import AppImage from '../components/common/AppImage.vue';
 import LoadingState from '../components/common/LoadingState.vue';
 import EmptyState from '../components/common/EmptyState.vue';

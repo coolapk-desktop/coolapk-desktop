@@ -969,6 +969,10 @@ export class CoolapkTauriAPI {
     return await invokeNative('delete_message_chat', { ukey });
   }
 
+  static async sendPrivateFeedCard(uid: string, message: string, card: import('../utils/privateFeedCard').PrivateFeedCard, accountUid: string) {
+    return await invokeNative('send_private_feed_card', { uid, message, card, accountUid }, { retry: false });
+  }
+
   static async sendPrivateMessage(uid: string, message: string, options?: { retry: boolean }) {
     return await invokeNative('send_private_message', { uid, message }, options);
   }
