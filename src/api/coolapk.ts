@@ -1075,6 +1075,7 @@ export class CoolapkTauriAPI {
     cancelIds: string,
     feedType: string = 'feed',
     trace: string = '',
+    accountUid?: string,
   ) {
     return await invokeNative('update_collection_item', {
       targetId,
@@ -1082,7 +1083,8 @@ export class CoolapkTauriAPI {
       cancelIds,
       feedType,
       trace,
-    });
+      accountUid,
+    }, accountUid ? { retry: false } : undefined);
   }
 
   // 收藏单管理：字段和酷安 APK 的 collection/create、collection/update 保持一致。

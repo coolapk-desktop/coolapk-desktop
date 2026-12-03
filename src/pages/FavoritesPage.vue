@@ -443,10 +443,12 @@
         <!-- 多选模式：底部固定操作条 -->
         <div v-if="collectionMultiSelectMode" class="collection-multi-select-actionbar">
           <span class="multi-select-selected-count">已选 {{ collectionSelectedIds.size }} 项</span>
+          <AppButton size="sm" variant="secondary" :disabled="!collectionSelectedIds.size || collectionBatchRemoving || collectionTransferBusy || !transferTargets.length" @click="openCollectionTransfer('copy')">复制到</AppButton>
+          <AppButton size="sm" variant="secondary" :disabled="!collectionSelectedIds.size || collectionBatchRemoving || collectionTransferBusy || !transferTargets.length" @click="openCollectionTransfer('move')">移动到</AppButton>
           <button
             type="button"
             class="btn-batch-remove"
-            :disabled="collectionSelectedIds.size === 0 || collectionBatchRemoving"
+            :disabled="collectionSelectedIds.size === 0 || collectionBatchRemoving || collectionTransferBusy"
             @click="removeSelectedCollectionItems"
           >
             <i v-if="collectionBatchRemoving" class="fas fa-spinner fa-spin"></i>
@@ -456,7 +458,7 @@
           <button
             type="button"
             class="btn-batch-cancel"
-            :disabled="collectionBatchRemoving"
+            :disabled="collectionBatchRemoving || collectionTransferBusy"
             @click="exitCollectionMultiSelect"
           >
             取消
@@ -594,6 +596,20 @@
 
     </template>
 
+    <AppDialog :is-open="collectionTransferMode !== null" :title="collectionTransferMode === 'move' ? '移动到收藏单' : '复制到收藏单'" :width="420" :close-on-backdrop="!collectionTransferBusy" @close="closeCollectionTransfer">
+      <label class="collection-transfer-target">目标收藏单
+        <select v-model="collectionTransferTarget" :disabled="collectionTransferBusy">
+          <option value="" disabled>请选择</option>
+          <option v-for="item in transferTargets" :key="collectionId(item)" :value="collectionId(item)">{{ item.title }}</option>
+        </select>
+      </label>
+      <p v-if="collectionTransferError" role="alert">{{ collectionTransferError }}</p>
+      <template #footer>
+        <AppButton variant="secondary" :disabled="collectionTransferBusy" @click="closeCollectionTransfer">取消</AppButton>
+        <AppButton :loading="collectionTransferBusy" :disabled="!collectionTransferTarget" @click="transferSelectedCollectionItems">{{ collectionTransferMode === 'move' ? '移动' : '复制' }}</AppButton>
+      </template>
+    </AppDialog>
+
     <!-- 编辑/新建收藏单弹窗 -->
     <AppDialog :is-open="collectionEditorOpen" :title="editingCollectionId ? '编辑收藏单' : '新建收藏单'" :width="500" :close-on-backdrop="!collectionActionLoading" @close="closeCollectionEditor">
       <form class="collection-form" @submit.prevent="saveCollection">
@@ -694,6 +710,8 @@ import { getErrorMessage } from '../utils/errors';
 import { showToast } from '../utils/toast';
 import { isRatingFeedEntity } from '../utils/rating';
 import { favoriteFeedCursorId, favoriteFeedId, loadAllFavoriteCollections } from '../utils/favoriteFeeds';
+import { getFeedInteractionType } from '../utils/feedInteractions';
+import { getSearchEntityKind } from '../utils/searchEntities';
 import {
   normalizeFavoriteSearchText,
   removeFavoriteContentIndexEntry,
@@ -1009,6 +1027,11 @@ const collectionPinRequest = shallowRef<{ itemId: string } | null>(null);
 const collectionMultiSelectMode = ref(false);
 const collectionSelectedIds = ref<Set<string>>(new Set());
 const collectionBatchRemoving = ref(false);
+const collectionTransferMode = ref<'copy' | 'move' | null>(null);
+const collectionTransferTarget = ref('');
+const collectionTransferBusy = ref(false);
+const collectionTransferError = ref('');
+const transferTargets = computed(() => collections.value.filter(item => collectionId(item) && collectionId(item) !== activeCollectionId.value && isOwnerCollection(item)));
 const collectionActionError = ref('');
 const collectionMoreMenuOpen = ref(false);
 const collectionForm = ref({ title: '', description: '', cover: '', isOpen: true });
@@ -1134,6 +1157,7 @@ const allCollectionItemsSelected = computed(() => collectionMultiSelectTotal.val
 
 /** 清空多选状态（含选择集合），切换单、刷新、退出详情时必须调用，避免选择跨收藏单残留。 */
 function clearCollectionMultiSelect() {
+  collectionTransferMode.value = null;
   collectionMultiSelectMode.value = false;
   collectionSelectedIds.value = new Set();
   collectionBatchRemoving.value = false;
@@ -1244,18 +1268,22 @@ function backToCollections() {
   void router.push({ path: route.path, query });
 }
 
+let collectionsRequest = 0;
 async function fetchCollections() {
   const uid = authStore.user?.uid;
   if (!uid) return;
+  const request = ++collectionsRequest;
+  const current = () => request === collectionsRequest && authStore.user?.uid === uid;
   collectionsLoading.value = true;
   try {
     const result = await loadAllFavoriteCollections();
+    if (!current()) return;
     collections.value = result.collections;
     if (!result.complete) console.warn('收藏单列表分页未完整结束');
   } catch (err) {
-    console.warn('获取收藏单失败', err);
+    if (current()) console.warn('获取收藏单失败', err);
   } finally {
-    collectionsLoading.value = false;
+    if (current()) collectionsLoading.value = false;
   }
 }
 
@@ -1453,6 +1481,68 @@ async function removeSelectedCollectionItems() {
   showToast('已移除 ' + removed + ' 条，失败 ' + failed + ' 条', 'error', 5000, [
     { label: '重试失败项', onClick: () => { void removeSelectedCollectionItems(); } },
   ]);
+}
+
+function openCollectionTransfer(mode: 'copy' | 'move') {
+  if (collectionTransferBusy.value || !collectionSelectedIds.value.size || !transferTargets.value.length) return;
+  collectionTransferTarget.value = '';
+  collectionTransferError.value = '';
+  collectionTransferMode.value = mode;
+}
+
+function closeCollectionTransfer() {
+  if (!collectionTransferBusy.value) collectionTransferMode.value = null;
+}
+
+async function transferSelectedCollectionItems() {
+  const mode = collectionTransferMode.value;
+  const uid = favoriteAccountId();
+  const source = activeCollectionId.value;
+  const destination = collectionTransferTarget.value;
+  if (!mode || !uid || !source || collectionTransferBusy.value || !transferTargets.value.some(item => collectionId(item) === destination)) return;
+  collectionTransferBusy.value = true;
+  collectionTransferError.value = '';
+  const current = () => favoriteAccountId() === uid && activeCollectionId.value === source && collectionTransferMode.value === mode;
+  let completed = 0;
+  let failed = 0;
+  try {
+    for (const itemId of Array.from(collectionSelectedIds.value)) {
+      if (!current()) return;
+      const item = collectionItems.value.find(row => collectionItemId(row) === itemId);
+      const feedId = favoriteFeedId(item);
+      if (!/^[1-9]\d*$/.test(feedId) || !['feed', 'answer', 'question'].includes(getSearchEntityKind(item))) { failed++; continue; }
+      try {
+        const options = await CoolapkTauriAPI.getFeedCollectionOptions(feedId);
+        if (!current()) return;
+        const alreadySaved = options.some((option: any) => collectionId(option) === destination && toBool(option.isBeCollected ?? option.is_be_collected));
+        const type = getFeedInteractionType(item);
+        const trace = String(item.trace || '');
+        if (!alreadySaved) {
+          const result = await CoolapkTauriAPI.updateCollectionItem(feedId, destination, '', type, trace, uid);
+          if (result?.code !== 200) throw new Error(result?.message || '无法保存到目标收藏单');
+        }
+        if (!current()) return;
+        // 目标已有收藏或写入成功后才移出来源，失败可重试且保留原收藏。
+        if (mode === 'move') {
+          const result = await CoolapkTauriAPI.updateCollectionItem(feedId, '', source, type, trace, uid);
+          if (result?.code !== 200) throw new Error(result?.message || '无法从原收藏单移出');
+          if (!current()) return;
+          collectionItems.value = collectionItems.value.filter(row => collectionItemId(row) !== itemId);
+          syncCollectionItemCount(1);
+        }
+        collectionSelectedIds.value.delete(itemId);
+        completed++;
+      } catch { failed++; }
+    }
+    if (!current()) return;
+    if (completed) {
+      void syncFavoriteContentIndex(uid).catch(error => console.warn('转存后同步收藏正文索引失败', error));
+      void fetchCollections();
+      showToast('已' + (mode === 'move' ? '移动' : '复制') + ' ' + completed + ' 项', 'success');
+    }
+    if (failed) collectionTransferError.value = failed + ' 项未转存，仍保留在原收藏单。';
+    else clearCollectionMultiSelect();
+  } finally { collectionTransferBusy.value = false; }
 }
 
 function openCollection(collection: any) {
@@ -1721,6 +1811,7 @@ watch(
   () => authStore.user?.uid,
   () => {
     collectionPinRequest.value = null;
+    clearCollectionMultiSelect();
     if (authStore.isLoggedIn) {
       void fetchCollections();
     }
@@ -1748,6 +1839,9 @@ async function refreshMobilePage() { if (activeCollectionId.value) { await fetch
 </script>
 
 <style scoped>
+.collection-transfer-target { display: grid; gap: 8px; }
+.collection-transfer-target select { min-height: 40px; padding: 6px; border: 1px solid var(--border); border-radius: 6px; color: var(--text-primary); background: var(--surface); }
+.collection-multi-select-actionbar { flex-wrap: wrap; }
 .page-container {
   width: 100%;
   max-width: 100%;

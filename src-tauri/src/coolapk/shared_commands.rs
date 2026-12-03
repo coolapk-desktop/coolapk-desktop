@@ -540,15 +540,17 @@ async fn update_collection_item(state,
     target_id: String,
     feed_type: String,
     trace: String,
+    account_uid: Option<String>,
 ) -> Value {
     state
         .client
-        .update_collection_item(
+        .update_collection_item_for_account(
             &collection_ids,
             &cancel_ids,
             &target_id,
             &feed_type,
             &trace,
+            account_uid.as_deref(),
         )
         .await
 }

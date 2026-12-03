@@ -6075,6 +6075,11 @@ impl CoolapkClient {
         feed_type: &str,
         trace: &str,
     ) -> Result<Value, String> {
+        self.update_collection_item_for_account(collection_ids, cancel_ids, target_id, feed_type, trace, None).await
+    }
+
+    pub(super) async fn update_collection_item_for_account(&self, collection_ids: &str, cancel_ids: &str, target_id: &str,
+        feed_type: &str, trace: &str, account_uid: Option<&str>) -> Result<Value, String> {
         let form = [
             ("id", collection_ids.to_string()),
             ("cancelId", cancel_ids.to_string()),
@@ -6082,7 +6087,8 @@ impl CoolapkClient {
             ("type", feed_type.to_string()),
             ("trace", trace.to_string()),
         ];
-        wrap_api_data(self.api_post("/v6/collection/addItem", &[], &form).await?)
+        wrap_api_data(self.request_api_from_with_validation("https://api.coolapk.com", Method::POST,
+            "/v6/collection/addItem", &[], Some(&form), None, account_uid).await?)
     }
 
     /// 收藏单（收藏夹）列表
