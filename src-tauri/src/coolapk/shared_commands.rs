@@ -1882,6 +1882,10 @@ async fn get_goods_list(state,
     state.client.get_goods_list(&uid, &goods_id, page).await
 }
 
+async fn edit_goods_store(state, store_name: String, cover: String, description: String, top_ids: Vec<String>, account_uid: String) -> Value {
+    state.client.edit_goods_store(&store_name, &cover, &description, &top_ids, &account_uid).await
+}
+
 async fn get_goods_store_items(state,
     uid: String,
     page: u32,

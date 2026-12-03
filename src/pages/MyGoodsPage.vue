@@ -32,6 +32,9 @@
         </button>
       </div>
 
+      <div v-if="activeTab === 'store'" class="store-editor-entry"><AppButton size="sm" variant="secondary" @click="editStoreOpen = true">编辑我的店铺</AppButton></div>
+      <GoodsStoreEditDialog v-if="editStoreOpen" :goods="activeTab === 'store' ? items : []" @close="editStoreOpen = false" @saved="editStoreOpen = false; load(true)" />
+
       <div v-if="loading && items.length === 0" class="state-wrapper">
         <LoadingState :text="tabLoadingText" />
       </div>
@@ -132,9 +135,11 @@ import AppImage from '../components/common/AppImage.vue';
 import LoadingState from '../components/common/LoadingState.vue';
 import ErrorState from '../components/common/ErrorState.vue';
 import EmptyState from '../components/common/EmptyState.vue';
+import GoodsStoreEditDialog from '../components/goods/GoodsStoreEditDialog.vue';
 import { useAuthStore } from '../stores/auth';
 
 const authStore = useAuthStore();
+const editStoreOpen = ref(false);
 const router = useRouter();
 
 type GoodsTabKey = 'all' | 'wish' | 'buy' | 'store' | 'album';
@@ -515,6 +520,7 @@ async function refreshMobilePage() { await load(true); }
   font-size: var(--font-size-caption);
 }
 
+.store-editor-entry { display: flex; justify-content: flex-end; padding: 10px 16px; }
 .store-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));

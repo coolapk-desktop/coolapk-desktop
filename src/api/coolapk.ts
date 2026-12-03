@@ -2162,6 +2162,10 @@ export class CoolapkTauriAPI {
     }, { retry: true, kind: 'feed' });
   }
 
+  static async editGoodsStore(storeName: string, cover: string, description: string, topIds: string[], accountUid: string) {
+    return await invokeNative('edit_goods_store', { storeName, cover, description, topIds, accountUid }, { retry: false });
+  }
+
   static async getGoodsStoreItems(uid: string, page: number = 1) {
     return await invokeNative('get_goods_store_items', { uid, page }, { retry: true, kind: 'feed' });
   }

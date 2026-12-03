@@ -10352,6 +10352,26 @@ impl CoolapkClient {
         Ok(json!({ "code": 200, "data": Self::extract_entity_rows(&raw) }))
     }
 
+    /// 店铺编辑复用官方个人资料返回的 goods_store_row。
+    pub async fn edit_goods_store(&self, store_name: &str, cover: &str, description: &str, top_ids: &[String], account_uid: &str) -> Result<Value, String> {
+        let store_name = store_name.trim();
+        if store_name.is_empty() || store_name.encode_utf16().count() > 30 || description.encode_utf16().count() > 200
+            || top_ids.len() > 100 || top_ids.iter().any(|id| id.is_empty() || id.len() > 20 || !id.bytes().all(|ch| ch.is_ascii_digit())) {
+            return Err("店铺资料格式无效".into());
+        }
+        if !cover.is_empty() {
+            let url = reqwest::Url::parse(cover).map_err(|_| "店铺封面地址无效")?;
+            if !matches!(url.scheme(), "http" | "https") || !url.username().is_empty() || url.password().is_some()
+                || !url.host_str().is_some_and(|host| host == "coolapk.com" || host.ends_with(".coolapk.com")) {
+                return Err("店铺封面须使用酷安图片地址".into());
+            }
+        }
+        let form = [("store_name", store_name.to_string()), ("cover", cover.to_string()),
+            ("description", description.trim().to_string()), ("top_ids", top_ids.join(","))];
+        wrap_api_data(self.request_api_from_with_validation("https://api.coolapk.com", Method::POST,
+            "/v6/goods/editGoodsStoreInfo", &[], Some(&form), None, Some(account_uid)).await?)
+    }
+
     /// 用户商品店铺条目列表
     /// 数据来源: GET /v6/goods/goodsStoreItemList
     pub async fn get_goods_store_items(&self, uid: &str, page: u32) -> Result<Value, String> {
