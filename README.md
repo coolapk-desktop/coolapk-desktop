@@ -170,7 +170,7 @@ docker run --rm --name coolapk-web -p 127.0.0.1:17521:8080 -v "${PWD}/data/web:/
 
 服务器部署运行 `docker compose up -d`，启动后访问 `http://127.0.0.1:17521`。数据保存在 `./data/web`。需要公网访问时，将 HTTPS 反向代理或 Cloudflare Tunnel 指向本机映射端口。
 
-Compose 默认使用正式版镜像 `:latest`，首次正式版镜像发布后可拉取。升级运行 `docker compose pull && docker compose up -d`。需要固定版本时，在 `.env` 中设置 `COOLAPK_WEB_IMAGE`。
+Compose 默认使用正式版镜像 `:latest`。多架构镜像发布后，Docker 会按宿主机架构拉取 `linux/amd64` 或 `linux/arm64` 镜像。升级运行 `docker compose pull && docker compose up -d`。需要固定版本时，在 `.env` 中设置 `COOLAPK_WEB_IMAGE`。
 
 ### Web 演示模式
 
