@@ -10210,6 +10210,16 @@ impl CoolapkClient {
 
     /// 应用礼品列表
     /// 数据来源: GET /v6/apk/giftList
+    /// 已领取礼包包含兑换码，仅在当前账号与请求账号一致时查询。
+    pub async fn get_my_gift_list(&self, account_uid: &str, page: u32, first_item: &str, last_item: &str) -> Result<Value, String> {
+        if !valid_notification_action_id(account_uid) { return Err("酷安账号尚未登录".into()); }
+        let mut query = vec![("uid", account_uid.to_string()), ("page", page.max(1).to_string())];
+        if !first_item.is_empty() { query.push(("firstItem", first_item.to_string())); }
+        if !last_item.is_empty() { query.push(("lastItem", last_item.to_string())); }
+        wrap_api_data(self.request_api_from_with_validation("https://api.coolapk.com", Method::GET,
+            "/v6/user/giftList", &query, None, None, Some(account_uid)).await?)
+    }
+
     pub async fn get_apk_gift_list(
         &self,
         apk_id: Option<&str>,

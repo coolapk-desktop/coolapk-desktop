@@ -2106,6 +2106,10 @@ export class CoolapkTauriAPI {
     return await invokeNative('get_apk_recommend_list', { apkType, title, page })
   }
 
+  static async getMyGiftList(accountUid: string, page = 1, firstItem = '', lastItem = '') {
+    return await invokeNative('get_my_gift_list', { accountUid, page, firstItem, lastItem });
+  }
+
   static async getApkGiftList(apkId: string | null = null, page: number = 1) {
     return await invokeNative('get_apk_gift_list', { apkId, page })
   }

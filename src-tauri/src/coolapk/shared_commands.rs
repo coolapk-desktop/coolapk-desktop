@@ -1815,6 +1815,10 @@ async fn get_apk_related_apps(state,
         .await
 }
 
+async fn get_my_gift_list(state, account_uid: String, page: u32, first_item: String, last_item: String) -> Value {
+    state.client.get_my_gift_list(&account_uid, page, &first_item, &last_item).await
+}
+
 async fn get_apk_gift_list(state,
     apk_id: Option<String>,
     page: u32,
