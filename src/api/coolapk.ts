@@ -398,7 +398,7 @@ export class CoolapkTauriAPI {
     return await invokeNative('get_apk_rating_user_list', { apkId, page, firstItem, lastItem });
   }
 
-  // 旧应用星级接口，仅保留调用兼容；产品点评使用 createProductRating。
+  // 应用星级评分，传 0 撤回。
   static async changeRatingStatus(productId: string, value: number, uid: string, buyStatus?: number, isOwner?: number) {
     const args: any = { productId, value, uid };
     if (buyStatus !== undefined) args.buyStatus = buyStatus;

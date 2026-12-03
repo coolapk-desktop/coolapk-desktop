@@ -151,7 +151,7 @@
           <p class="qr-hint">使用手机扫码即可下载安装该应用</p>
         </div>
       </AppDialog>
-      <AppRatingUsersDialog v-if="ratingUsersOpen && followersApkId" :apk-id="followersApkId" :score="ratingScore" :count="ratingCount" @close="ratingUsersOpen = false" />
+      <AppRatingUsersDialog v-if="ratingUsersOpen && followersApkId" :key="followAccount ?? ''" :apk-id="followersApkId" :score="ratingScore" :count="ratingCount" :my-rating="myRating" @close="ratingUsersOpen = false" @rated="applyAppRating" />
       <NodeFollowersDialog v-if="followersOpen && followersApkId" kind="apk" :target="followersApkId" @close="followersOpen = false" />
 
       <AddAppToAlbumDialog v-if="albumPickerOpen" :package-name="packageName" :title="appTitle" :logo="logoUrl" @close="albumPickerOpen = false" @saved="refreshRelatedAlbumsAfterSave" />
@@ -716,6 +716,18 @@ const ratingCount = computed(() => {
   const count = appInfo.value?.votenum ?? appInfo.value?.score_count ?? appInfo.value?.rating_count;
   return count !== undefined && count !== null && count !== '' && Number.isFinite(Number(count)) ? Number(count) : null;
 });
+const myRating = computed(() => {
+  const value = Number(appInfo.value?.userAction?.rating);
+  return Number.isInteger(value) && value >= 1 && value <= 5 ? value : 0;
+});
+
+function applyAppRating(value: number, data?: { score?: string; votenum?: string }) {
+  if (!appInfo.value) return;
+  const info = appInfo.value;
+  info.userAction = { ...info.userAction, rating: value };
+  if (data?.score != null) info.score = data.score;
+  if (data?.votenum != null) info.votenum = data.votenum;
+}
 const downloadCount = computed(() => appInfo.value?.downCount || appInfo.value?.downCountFormatted || appInfo.value?.down_count || '10万+');
 
 // 归一化为 5 星制评分 (0.0 ~ 5.0)

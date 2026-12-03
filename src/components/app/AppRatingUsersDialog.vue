@@ -1,9 +1,25 @@
 <template>
-  <AppDialog :is-open="true" title="应用评分明细" :width="460" @close="emit('close')">
+  <AppDialog :is-open="true" title="应用评分明细" :width="460" @close="!ratingPending && emit('close')">
     <div v-if="score !== '—' || count !== null" class="app-rating-summary">
       <strong v-if="score !== '—'">{{ score }} 分</strong>
       <span v-if="count !== null">{{ count }} 人评分</span>
     </div>
+    <section class="my-app-rating" aria-label="我的评分">
+      <template v-if="authStore.isLoggedIn">
+        <strong>我的评分</strong>
+        <div class="rating-stars" role="group" aria-label="给应用打星">
+          <button v-for="star in 5" :key="star" type="button" :aria-label="`${star} 星`" :aria-pressed="draftRating === star" :disabled="ratingPending" @click="draftRating = star">
+            <i :class="star <= draftRating ? 'fas fa-star' : 'far fa-star'" aria-hidden="true"></i>
+          </button>
+        </div>
+        <div class="rating-actions">
+          <AppButton v-if="myRating" size="sm" variant="secondary" :disabled="ratingPending" @click="saveRating(0)">撤回评分</AppButton>
+          <AppButton size="sm" variant="primary" :disabled="!draftRating || draftRating === myRating || ratingPending" @click="saveRating(draftRating)">提交评分</AppButton>
+        </div>
+        <p v-if="ratingError" class="rating-load-error" role="alert">{{ ratingError }}</p>
+      </template>
+      <AppButton v-else size="sm" variant="secondary" @click="loginToRate">登录后评分</AppButton>
+    </section>
     <LoadingState v-if="loading && !rows.length" text="正在加载评分用户…" />
     <ErrorState v-else-if="error && !rows.length" title="无法加载评分用户" :message="error" @retry="load" />
     <EmptyState v-else-if="!rows.length" title="暂无评分用户" />
@@ -26,7 +42,9 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref, watch } from 'vue';
 import { CoolapkTauriAPI } from '../../api/coolapk';
+import { useAuthStore } from '../../stores/auth';
 import { getErrorMessage } from '../../utils/errors';
+import { showToast } from '../../utils/toast';
 import { getUserUid } from '../../utils/userRoute';
 import AppAvatar from '../common/AppAvatar.vue';
 import AppButton from '../common/AppButton.vue';
@@ -35,13 +53,45 @@ import EmptyState from '../common/EmptyState.vue';
 import ErrorState from '../common/ErrorState.vue';
 import LoadingState from '../common/LoadingState.vue';
 
-const props = defineProps<{ apkId: string; score: string; count: number | null }>();
-const emit = defineEmits<{ close: [] }>();
+const props = defineProps<{ apkId: string; score: string; count: number | null; myRating: number }>();
+type RatingSummary = { score?: string; votenum?: string };
+const emit = defineEmits<{ close: []; rated: [value: number, summary?: RatingSummary] }>();
+const authStore = useAuthStore();
+const draftRating = ref(props.myRating);
+const ratingPending = ref(false);
+const ratingError = ref('');
+let disposed = false;
 const rows = ref<{ uid: string; name: string; avatar: string }[]>([]);
 const loading = ref(false);
 const error = ref('');
 const hasMore = ref(true);
 let firstItem = '', lastItem = '', page = 1, revision = 0;
+
+function loginToRate() {
+  emit('close');
+  authStore.openLoginModal();
+}
+
+async function saveRating(value: number) {
+  const account = String(authStore.user?.uid ?? '');
+  if (!account || ratingPending.value || value === props.myRating) return;
+  const apkId = props.apkId;
+  ratingPending.value = true;
+  ratingError.value = '';
+  try {
+    const result = await CoolapkTauriAPI.changeRatingStatus(apkId, value, account);
+    if (account !== String(authStore.user?.uid ?? '') || props.apkId !== apkId) return;
+    if (result?.code !== 200) throw new Error(result?.message || '评分操作失败');
+    if (disposed) return;
+    emit('rated', value, result.data);
+    showToast(value ? '评分已提交' : '评分已撤回', 'success');
+    resetUsers();
+  } catch (failure) {
+    if (!disposed) ratingError.value = getErrorMessage(failure, '评分操作失败');
+  } finally {
+    ratingPending.value = false;
+  }
+}
 
 async function load() {
   if (!props.apkId || loading.value || !hasMore.value) return;
@@ -79,7 +129,7 @@ async function load() {
   }
 }
 
-watch(() => props.apkId, () => {
+function resetUsers() {
   revision++;
   rows.value = [];
   loading.value = false;
@@ -87,8 +137,10 @@ watch(() => props.apkId, () => {
   firstItem = lastItem = '';
   page = 1;
   void load();
-}, { immediate: true });
-onBeforeUnmount(() => { revision++; });
+}
+watch(() => props.apkId, resetUsers, { immediate: true });
+watch(() => props.myRating, value => { draftRating.value = value; });
+onBeforeUnmount(() => { disposed = true; revision++; });
 </script>
 
 <style scoped>
@@ -100,4 +152,9 @@ onBeforeUnmount(() => { revision++; });
 .app-rating-users a span { min-width: 0; flex: 1; overflow-wrap: anywhere; }
 .app-rating-users i { color: var(--text-secondary); font-size: 12px; }
 .rating-load-error { color: var(--danger); }
+.my-app-rating { margin: 12px 0; padding: 12px 0; border-block: 1px solid var(--border); }
+.rating-stars, .rating-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.rating-stars button { width: 40px; height: 42px; padding: 0; color: var(--brand-primary); border: 0; border-radius: 8px; background: transparent; font-size: 21px; }
+.rating-stars button:hover { background: var(--surface-hover); }
+.rating-stars button:disabled { opacity: .6; }
 </style>

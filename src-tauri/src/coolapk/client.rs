@@ -9605,10 +9605,7 @@ impl CoolapkClient {
         wrap_api_data(self.api_get("/v6/apk/ratingUserList", &query).await?)
     }
 
-    /// 提交/取消产品评分（需登录；value=0 表示取消评分）。
-    ///
-    /// 产品评分与动态评分使用不同接口。APK 使用 GET /v6/apk/rating，
-    /// 仅传产品 ID 和评分值；动态评分接口会将产品评分误判为无权限操作。
+    /// 应用评分使用 1–5 星，撤回时走独立接口。
     pub async fn change_rating_status(
         &self,
         product_id: &str,
@@ -9617,6 +9614,12 @@ impl CoolapkClient {
         _buy_status: Option<i32>,
         _is_owner: Option<i32>,
     ) -> Result<Value, String> {
+        if value == 0 {
+            return wrap_api_data(self.api_get("/v6/apk/unrating", &[("id", product_id.to_string())]).await?);
+        }
+        if !(1..=5).contains(&value) {
+            return Err("应用评分须为 1–5 星".to_string());
+        }
         let query = build_product_rating_query(product_id, value);
         wrap_api_data(self.api_get("/v6/apk/rating", &query).await?)
     }
