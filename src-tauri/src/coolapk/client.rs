@@ -6078,7 +6078,7 @@ impl CoolapkClient {
         self.update_collection_item_for_account(collection_ids, cancel_ids, target_id, feed_type, trace, None).await
     }
 
-    pub(super) async fn update_collection_item_for_account(&self, collection_ids: &str, cancel_ids: &str, target_id: &str,
+    pub(crate) async fn update_collection_item_for_account(&self, collection_ids: &str, cancel_ids: &str, target_id: &str,
         feed_type: &str, trace: &str, account_uid: Option<&str>) -> Result<Value, String> {
         let form = [
             ("id", collection_ids.to_string()),
@@ -6886,7 +6886,7 @@ impl CoolapkClient {
         Ok(json!({ "code": 200, "data": nodes }))
     }
 
-    /// 账号屏蔽词与屏蔽节点保存在同一配置中，只返回 word 条目。
+    /// 账号屏蔽词与屏蔽节点保存在同一配置中；服务端在 spam_word_config.custom 中返回自定义屏蔽词，同时兼容 word 字段。
     pub async fn get_cloud_blocked_keywords(&self, account_uid: &str) -> Result<Value, String> {
         let response = wrap_api_data(self.request_api_from_with_validation("https://api.coolapk.com", Method::GET,
             "/v6/user/spamWordList", &[], None, None, Some(account_uid)).await?)?;
@@ -6902,9 +6902,15 @@ impl CoolapkClient {
             None => config,
         };
         if !config.is_null() && !config.is_object() { return Err("屏蔽词配置格式无效".into()); }
-        let words: Vec<&str> = config.get("word").and_then(Value::as_array).into_iter().flatten()
+        let mut seen = std::collections::HashSet::new();
+        let words: Vec<&str> = ["custom", "word"]
+            .into_iter()
+            .filter_map(|key| config.get(key).and_then(Value::as_array))
+            .flatten()
             .filter_map(|row| row.as_str().or_else(|| row.get("title").and_then(Value::as_str)))
-            .map(str::trim).filter(|word| !word.is_empty()).collect();
+            .map(str::trim)
+            .filter(|word| !word.is_empty() && seen.insert(*word))
+            .collect();
         Ok(json!({ "code": 200, "data": words }))
     }
 

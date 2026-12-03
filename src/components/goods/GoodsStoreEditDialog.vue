@@ -1,21 +1,79 @@
 <template>
   <AppDialog :is-open="true" title="编辑我的商品店铺" :width="520" :close-on-backdrop="!saving" @close="close">
-    <p v-if="loading" role="status">正在读取店铺信息…</p>
-    <p v-if="error" role="alert">{{ error }}</p>
-    <AppButton v-if="!loaded && !loading" size="sm" variant="secondary" @click="load">重试</AppButton>
-    <div v-if="loaded" class="store-edit-form">
-      <label>店铺名称 <input v-model.trim="name" maxlength="30" :disabled="saving" /></label>
-      <label>店铺简介 <textarea v-model.trim="description" rows="3" maxlength="200" :disabled="saving" /></label>
-      <label>店铺封面 <input type="file" accept="image/jpeg,image/png,image/webp" :disabled="saving" @change="pickCover" /></label>
-      <AppImage v-if="preview || cover" :src="preview || cover" alt="店铺封面" class="store-edit-cover" fit="cover" />
-      <fieldset v-if="options.length || topIds.length" :disabled="saving">
-        <legend>置顶商品</legend>
-        <label v-for="item in options" :key="item.id" class="store-edit-item"><input v-model="topIds" type="checkbox" :value="item.id" /> {{ item.title }}</label>
-      </fieldset>
+    <div v-if="loading" class="store-edit-state" role="status">
+      <LoadingState text="正在读取店铺信息…" />
     </div>
+    <div v-else-if="!loaded" class="store-edit-unavailable">
+      <div class="store-unavailable-icon" :class="{ 'is-error': error && !isNoStoreError }" aria-hidden="true">
+        <i :class="isNoStoreError ? 'fas fa-store-slash' : 'fas fa-circle-exclamation'"></i>
+      </div>
+      <p class="store-unavailable-msg" role="alert">{{ error || '未能读取店铺信息' }}</p>
+      <p v-if="isNoStoreError" class="store-unavailable-hint">开通商品店铺后，可在此编辑店铺名称、简介、封面和置顶商品</p>
+      <AppButton size="sm" variant="secondary" @click="load">重试</AppButton>
+    </div>
+    <div v-else class="store-edit-form">
+      <p v-if="error" class="store-form-error" role="alert">
+        <i class="fas fa-circle-exclamation" aria-hidden="true"></i>
+        <span>{{ error }}</span>
+      </p>
+
+      <div class="store-field">
+        <div class="store-field-head">
+          <label for="store-edit-name">店铺名称</label>
+          <span class="store-char-count">{{ name.length }} / 30</span>
+        </div>
+        <input id="store-edit-name" v-model.trim="name" class="store-input" maxlength="30" placeholder="输入店铺名称" :disabled="saving" />
+      </div>
+
+      <div class="store-field">
+        <div class="store-field-head">
+          <label for="store-edit-desc">店铺简介</label>
+          <span class="store-char-count">{{ description.length }} / 200</span>
+        </div>
+        <textarea id="store-edit-desc" v-model.trim="description" class="store-textarea" rows="3" maxlength="200" placeholder="介绍一下你的小店…" :disabled="saving" />
+      </div>
+
+      <div class="store-field">
+        <div class="store-field-head">
+          <span class="store-field-label">店铺封面</span>
+          <span class="store-char-count">JPG / PNG / WebP，最大 20 MB</span>
+        </div>
+        <div class="store-cover-row">
+          <AppImage v-if="preview || cover" :src="preview || cover" alt="店铺封面" class="store-edit-cover" fit="cover" />
+          <div v-else class="store-edit-cover store-cover-placeholder" aria-hidden="true">
+            <i class="far fa-image"></i>
+          </div>
+          <label class="store-upload-trigger" :class="{ 'is-disabled': saving }">
+            <i class="fas fa-upload" aria-hidden="true"></i>
+            <span>{{ preview || cover ? '更换封面图片' : '选择封面图片' }}</span>
+            <input type="file" accept="image/jpeg,image/png,image/webp" :disabled="saving" @change="pickCover" />
+          </label>
+        </div>
+      </div>
+
+      <div v-if="options.length || topIds.length" class="store-field">
+        <div class="store-field-head">
+          <span class="store-field-label">置顶商品</span>
+          <span v-if="topIds.length" class="store-top-count">已选 {{ topIds.length }} 件</span>
+        </div>
+        <fieldset :disabled="saving" class="store-top-fieldset custom-scrollbar">
+          <legend class="sr-only">置顶商品</legend>
+          <label
+            v-for="item in options"
+            :key="item.id"
+            class="store-edit-item"
+            :class="{ 'is-checked': topIds.includes(item.id) }"
+          >
+            <input v-model="topIds" type="checkbox" :value="item.id" />
+            <span class="store-edit-item-title">{{ item.title }}</span>
+          </label>
+        </fieldset>
+      </div>
+    </div>
+
     <template #footer>
-      <AppButton variant="secondary" :disabled="saving" @click="close">取消</AppButton>
-      <AppButton :disabled="!loaded || !name" :loading="saving" @click="save">保存</AppButton>
+      <AppButton variant="secondary" :disabled="saving" @click="close">{{ loaded ? '取消' : '关闭' }}</AppButton>
+      <AppButton v-if="loaded" :disabled="!name" :loading="saving" @click="save">保存</AppButton>
     </template>
   </AppDialog>
 </template>
@@ -28,6 +86,7 @@ import { getErrorMessage } from '../../utils/errors';
 import AppButton from '../common/AppButton.vue';
 import AppDialog from '../common/AppDialog.vue';
 import AppImage from '../common/AppImage.vue';
+import LoadingState from '../common/LoadingState.vue';
 
 const props = defineProps<{ goods: any[] }>();
 const emit = defineEmits<{ close: []; saved: [] }>();
@@ -40,6 +99,9 @@ const oldTopIds = ref<string[]>([]);
 const loading = ref(false), loaded = ref(false), saving = ref(false);
 const error = ref('');
 let revision = 0;
+
+const isNoStoreError = computed(() => error.value.includes('没有可编辑的商品店铺'));
+
 const options = computed(() => {
   const result = new Map<string, { id: string; title: string }>();
   for (const item of props.goods) {
@@ -122,10 +184,231 @@ onBeforeUnmount(() => { revision++; if (preview.value) URL.revokeObjectURL(previ
 </script>
 
 <style scoped>
-.store-edit-form { display: grid; gap: 12px; }
-.store-edit-form label { display: grid; gap: 4px; }
-.store-edit-form label > input:not([type="checkbox"]), textarea { width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 6px; color: inherit; background: var(--surface); }
-.store-edit-cover { width: 100px; height: 72px; overflow: hidden; border-radius: 8px; }
-.store-edit-form fieldset { max-height: 180px; overflow: auto; border: 1px solid var(--border); border-radius: 6px; }
-.store-edit-form .store-edit-item { display: flex; padding: 5px; overflow-wrap: anywhere; }
+.store-edit-state {
+  padding: 20px 0;
+}
+.store-edit-unavailable {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 24px 16px 12px;
+  text-align: center;
+}
+.store-unavailable-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: var(--background-secondary);
+  color: var(--text-tertiary);
+  font-size: 20px;
+  margin-bottom: 4px;
+}
+.store-unavailable-icon.is-error {
+  background: rgba(239, 68, 68, 0.1);
+  color: var(--danger);
+}
+.store-unavailable-msg {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+  line-height: 1.45;
+}
+.store-unavailable-hint {
+  margin: 0 0 6px;
+  max-width: 390px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  line-height: 1.5;
+}
+.store-edit-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.store-form-error {
+  margin: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  padding: 8px 11px;
+  border-radius: 8px;
+  background: rgba(239, 68, 68, 0.08);
+  color: var(--danger);
+  font-size: 13px;
+  line-height: 1.45;
+}
+.store-form-error i {
+  margin-top: 2px;
+  flex-shrink: 0;
+}
+.store-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.store-field-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.store-field-head label,
+.store-field-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.store-char-count {
+  font-size: 11.5px;
+  color: var(--text-tertiary);
+}
+.store-top-count {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--brand-soft, rgba(15, 157, 88, 0.12));
+  color: var(--brand-primary);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+.store-input,
+.store-textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 9px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text-primary);
+  background: var(--surface);
+  font-size: 14px;
+  line-height: 1.45;
+  outline: none;
+  transition: border-color var(--duration-fast) var(--ease-default), box-shadow var(--duration-fast) var(--ease-default);
+}
+.store-textarea {
+  resize: vertical;
+  min-height: 78px;
+}
+.store-input:focus,
+.store-textarea:focus {
+  border-color: var(--brand-primary);
+  box-shadow: 0 0 0 3px var(--brand-soft, rgba(15, 157, 88, 0.12));
+}
+.store-cover-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.store-edit-cover {
+  width: 112px;
+  height: 72px;
+  flex-shrink: 0;
+  overflow: hidden;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+}
+.store-cover-placeholder {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--background-secondary);
+  color: var(--text-tertiary);
+  font-size: 22px;
+  border-style: dashed;
+}
+.store-upload-trigger {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  overflow: hidden;
+  transition: border-color var(--duration-fast) var(--ease-default), background var(--duration-fast) var(--ease-default);
+}
+.store-upload-trigger:hover:not(.is-disabled) {
+  border-color: var(--brand-primary);
+  background: var(--surface-hover);
+  color: var(--brand-primary);
+}
+.store-upload-trigger.is-disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.store-upload-trigger input {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  opacity: 0;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+}
+.store-top-fieldset {
+  margin: 0;
+  padding: 6px;
+  max-height: 180px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--background-secondary);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+.store-edit-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: var(--surface);
+  border: 1px solid transparent;
+  font-size: 13.5px;
+  color: var(--text-primary);
+  cursor: pointer;
+  transition: border-color var(--duration-fast) var(--ease-default), background var(--duration-fast) var(--ease-default);
+}
+.store-edit-item:hover {
+  background: var(--surface-hover);
+}
+.store-edit-item.is-checked {
+  border-color: var(--brand-primary);
+  background: var(--brand-soft, rgba(15, 157, 88, 0.08));
+}
+.store-edit-item input[type="checkbox"] {
+  accent-color: var(--brand-primary);
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  flex-shrink: 0;
+}
+.store-edit-item-title {
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+}
 </style>

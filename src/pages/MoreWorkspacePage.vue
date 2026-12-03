@@ -5,10 +5,31 @@
       :tabs="moreTabs"
       manager-mode="picker"
       @update:active-key="selectSection"
-    />
+    >
+      <template v-if="activeSection === 'my_feeds'" #trailing>
+        <button
+          type="button"
+          class="tab-filter-btn"
+          :class="{ 'is-open': myFeedsFilterOpen, 'is-active': myFeedsFiltersActive }"
+          :aria-expanded="myFeedsFilterOpen"
+          aria-label="筛选我的动态"
+          title="筛选我的动态"
+          @click="myFeedsFilterOpen = !myFeedsFilterOpen"
+        >
+          <i class="fas fa-search" aria-hidden="true"></i>
+          <span v-if="myFeedsFiltersActive" class="tab-filter-dot" aria-hidden="true"></span>
+        </button>
+      </template>
+    </FeedTabs>
 
     <main class="more-content custom-scrollbar">
-      <component :is="currentComponent" :key="activeSection" v-bind="currentProps" />
+      <component
+        :is="currentComponent"
+        :key="activeSection"
+        v-bind="currentProps"
+        @update:filter-open="myFeedsFilterOpen = $event"
+        @update:filters-active="myFeedsFiltersActive = $event"
+      />
     </main>
   </div>
 </template>
@@ -47,6 +68,8 @@ const moreTabs = computed<ConfigPageTab[]>(() => visibleMoreNavs.value.map((item
 })));
 
 const activeSection = ref(visibleMoreNavs.value[0]?.key || 'my_likes');
+const myFeedsFilterOpen = ref(false);
+const myFeedsFiltersActive = ref(false);
 const dataModeByKey: Record<string, string> = {
   followed_nodes: 'nodes',
   followed_topics: 'topics',
@@ -82,11 +105,18 @@ const componentByKey: Record<string, Component> = {
 const currentComponent = computed(() => componentByKey[activeSection.value] || MyLikesPage);
 const currentProps = computed(() => ({
   embedded: true,
+  ...(activeSection.value === 'my_feeds' ? { filterOpen: myFeedsFilterOpen.value } : {}),
   ...(dataModeByKey[activeSection.value] ? { mode: dataModeByKey[activeSection.value] } : {}),
 }));
 
 function selectSection(key: string) {
-  if (visibleMoreNavs.value.some((item) => item.key === key)) activeSection.value = key;
+  if (visibleMoreNavs.value.some((item) => item.key === key)) {
+    if (key !== activeSection.value) {
+      myFeedsFilterOpen.value = false;
+      myFeedsFiltersActive.value = false;
+    }
+    activeSection.value = key;
+  }
 }
 
 watch(() => route.query.section, (section) => {
@@ -108,6 +138,40 @@ watch(visibleMoreNavs, (items) => {
   min-height: 0;
   overflow: hidden;
   background: var(--background-secondary);
+}
+
+.tab-filter-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 14px;
+  cursor: pointer;
+  transition: background var(--duration-fast) var(--ease-default), color var(--duration-fast) var(--ease-default);
+}
+
+.tab-filter-btn:hover,
+.tab-filter-btn.is-open,
+.tab-filter-btn.is-active {
+  background: var(--surface-hover);
+  color: var(--brand-primary);
+}
+
+.tab-filter-dot {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--brand-primary);
 }
 
 .more-content {
