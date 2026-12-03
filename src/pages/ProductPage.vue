@@ -31,7 +31,7 @@
           <div class="product-stats">
             <span v-if="productDetail.hot_num_txt || productDetail.hot_num">{{ productDetail.hot_num_txt || formatCount(productDetail.hot_num) }} 热度</span>
             <span v-if="productDetail.feed_comment_num_txt || productDetail.feed_comment_num">{{ productDetail.feed_comment_num_txt || productDetail.feed_comment_num }} 讨论</span>
-            <span v-if="productDetail.follow_num_txt || productDetail.follow_num">{{ productDetail.follow_num_txt || productDetail.follow_num }} 关注</span>
+            <button v-if="followersTarget" type="button" class="product-followers" aria-label="查看产品关注者" @click="followersOpen = true">{{ productDetail.follow_num_txt || productDetail.follow_num || 0 }} 关注</button>
           </div>
         </div>
 
@@ -53,6 +53,7 @@
       <EmptyState title="未找到该产品信息" description="该产品可能已下架或ID不正确" />
     </div>
 
+    <NodeFollowersDialog v-if="followersOpen && followersTarget" kind="product" :target="followersTarget" @close="followersOpen = false" />
     <div v-if="productDetail && productScore > 0" class="product-score-card">
       <div class="product-score-head"><strong>酷安评分</strong><button type="button" @click="selectTab('rating')">详细数据 <i class="fas fa-chevron-right"></i></button></div>
       <div class="product-score-body">
@@ -419,6 +420,7 @@
 </template>
 
 <script setup lang="ts">
+import NodeFollowersDialog from '../components/user/NodeFollowersDialog.vue';
 import { vPullRefresh } from '../directives/pullRefresh';
 import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
@@ -804,6 +806,9 @@ const myRatingFeedId = computed(() => {
 
 const wishPending = ref(false);
 const followPending = ref(false);
+const followersOpen = ref(false);
+const followersTarget = computed(() => String(productDetail.value?.id || productId.value || '').match(/^[1-9]\d*$/)?.[0] || '');
+watch(productId, () => { followersOpen.value = false; });
 
 function requireLogin(): boolean {
   if (authStore.isLoggedIn) return true;
@@ -1273,6 +1278,8 @@ async function refreshMobilePage() { await fetchProductHeader(true); if (selecte
 </script>
 
 <style scoped>
+.product-followers { padding: 2px 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.product-followers:hover, .product-followers:focus-visible { color: var(--brand-primary); text-decoration: underline; }
 .page-container {
   width: 100%;
   height: 100%;

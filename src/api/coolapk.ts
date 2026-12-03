@@ -2088,7 +2088,7 @@ export class CoolapkTauriAPI {
   }
 
   // === 应用补充 ===
-  static async getNodeFollowers(kind: 'apk' | 'topic', target: string, page = 1, firstItem = '', lastItem = '') {
+  static async getNodeFollowers(kind: 'apk' | 'topic' | 'question' | 'product', target: string, page = 1, firstItem = '', lastItem = '') {
     return await invokeNative('get_node_followers', { kind, target, page, firstItem, lastItem });
   }
 

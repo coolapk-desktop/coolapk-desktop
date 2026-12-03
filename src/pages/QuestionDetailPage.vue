@@ -19,6 +19,7 @@
           @toggle-follow="toggleFollow"
           @invite="openInviteDialog"
           @view-answers="scrollToAnswers"
+          @view-followers="followersOpen = true"
           @add-answer="openAnswerDialog"
         />
 
@@ -84,6 +85,7 @@
       </div>
     </div>
 
+    <NodeFollowersDialog v-if="followersOpen" kind="question" :target="questionId" @close="followersOpen = false" />
     <AppDialog :is-open="inviteDialogOpen" title="邀请回答" :width="460" @close="closeInviteDialog">
       <div class="invite-dialog-body">
         <p class="invite-description">输入酷安用户 UID，可使用逗号或空格分隔多个用户。</p>
@@ -129,6 +131,7 @@
 </template>
 
 <script setup lang="ts">
+import NodeFollowersDialog from '../components/user/NodeFollowersDialog.vue';
 import { vPullRefresh } from '../directives/pullRefresh';
 import { computed, nextTick, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
@@ -187,6 +190,7 @@ const noMoreAnswers = ref(false);
 const sort = ref<QuestionSort>('reply');
 const isFollowed = ref(false);
 const followCount = ref(0);
+const followersOpen = ref(false);
 const followPending = ref(false);
 const inviteDialogOpen = ref(false);
 const inviteUids = ref('');
@@ -440,6 +444,7 @@ async function submitInvite() {
 }
 
 watch(questionId, (nextId) => {
+  followersOpen.value = false;
   question.value = normalizeQuestionDetail(appStore.getFeedDetailContext(nextId), nextId);
   questionLoading.value = Boolean(nextId);
   questionError.value = '';

@@ -45,10 +45,10 @@
           <span>{{ answerCount }} 个回答</span>
         </button>
         <span class="count-divider" aria-hidden="true">·</span>
-        <span class="question-count-item">
+        <button type="button" class="question-count-item question-count-clickable" aria-label="查看问题关注者" @click="$emit('view-followers')">
           <i class="fas fa-user-group" aria-hidden="true"></i>
           <span>{{ followCount }} 人关注</span>
-        </span>
+        </button>
       </div>
       <div class="question-header-actions">
         <button
@@ -105,6 +105,7 @@ defineEmits<{
   (event: 'toggle-follow'): void;
   (event: 'invite'): void;
   (event: 'view-answers'): void;
+  (event: 'view-followers'): void;
   (event: 'add-answer'): void;
 }>();
 

@@ -39,7 +39,7 @@ import EmptyState from '../common/EmptyState.vue';
 import ErrorState from '../common/ErrorState.vue';
 
 interface Follower { uid: string; name: string; avatar: string; level: number; subtitle: string }
-const props = defineProps<{ kind: 'apk' | 'topic'; target: string }>();
+const props = defineProps<{ kind: 'apk' | 'topic' | 'question' | 'product'; target: string }>();
 const emit = defineEmits<{ close: [] }>();
 const router = useRouter();
 const users = ref<Follower[]>([]);

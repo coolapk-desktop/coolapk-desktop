@@ -10119,17 +10119,19 @@ impl CoolapkClient {
 
     /// 应用发现者列表
     /// 数据来源: GET /v6/apk/discovererList
-    /// 应用按 apk ID、话题按名称读取关注者；游标使用列表首尾酷友 UID。
+    /// 话题按名称，其余对象按 ID 读取关注者；分页游标使用首尾酷友 UID。
     pub async fn get_node_followers(&self, kind: &str, target: &str, page: u32, first_item: &str, last_item: &str) -> Result<Value, String> {
-        let (path, key) = match kind {
-            "apk" if valid_notification_action_id(target) => ("/v6/apk/followerList", "id"),
-            "topic" if !target.trim().is_empty() => ("/v6/topic/followList", "tag"),
+        let (path, key, method) = match kind {
+            "apk" if valid_notification_action_id(target) => ("/v6/apk/followerList", "id", Method::GET),
+            "topic" if !target.trim().is_empty() => ("/v6/topic/followList", "tag", Method::GET),
+            "question" if valid_notification_action_id(target) => ("/v6/question/followList", "id", Method::GET),
+            "product" if valid_notification_action_id(target) => ("/v6/product/followList", "id", Method::POST),
             _ => return Err("关注者查询对象无效".into()),
         };
         let mut query = vec![(key, target.to_string()), ("page", page.max(1).to_string())];
         if !first_item.is_empty() { query.push(("firstItem", first_item.to_string())); }
         if !last_item.is_empty() { query.push(("lastItem", last_item.to_string())); }
-        wrap_api_data(self.api_get(path, &query).await?)
+        wrap_api_data(self.request_api_from_with_validation("https://api.coolapk.com", method, path, &query, None, None, None).await?)
     }
 
     pub async fn get_apk_discoverers(
