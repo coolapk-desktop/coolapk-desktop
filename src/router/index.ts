@@ -21,6 +21,7 @@ const HistoryPage = () => import('../pages/HistoryPage.vue');
 const FollowingPage = () => import('../pages/FollowingPage.vue');
 const UserPage = () => import('../pages/UserPage.vue');
 const UserRelationsPage = () => import('../pages/UserRelationsPage.vue');
+const ReplyConversationPage = () => import('../pages/ReplyConversationPage.vue');
 const FeedDetailPage = () => import('../pages/FeedDetailPage.vue');
 const QuestionDetailPage = () => import('../pages/QuestionDetailPage.vue');
 const LiveDetailPage = () => import('../pages/LiveDetailPage.vue');
@@ -137,6 +138,7 @@ const routes = [
   { path: '/messages', name: 'Messages', component: MessagesPage },
   { path: '/user/:uid', name: 'User', component: UserPage },
   { path: '/user/:uid/relations/:relation(follow|fans)', name: 'UserRelations', component: UserRelationsPage },
+  { path: '/feed/:feedId/replies/:replyId', name: 'ReplyConversation', component: ReplyConversationPage, props: true },
   { path: '/feed/:feedId', name: 'FeedDetail', component: FeedDetailPage, props: true },
   { path: '/question/:questionId', name: 'QuestionDetail', component: QuestionDetailPage, props: true },
   { path: '/live/:liveId', name: 'LiveDetail', component: LiveDetailPage, props: true },

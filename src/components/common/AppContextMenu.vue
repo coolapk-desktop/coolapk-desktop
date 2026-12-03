@@ -433,6 +433,9 @@ function createItems(state: ContextState): MenuItem[] {
       item('reply-comment', '回复评论', 'fas fa-reply', () => replyComment(state)),
       item('copy-comment', '复制评论', 'far fa-copy', () => copyText(state.commentText)),
     ];
+    if (comment?.dataset.canShareReply === 'true' && /^[1-9]\d*$/.test(state.commentId) && /^[1-9]\d*$/.test(state.feedId)) {
+      items.push(item('view-reply-conversation', '查看会话', 'far fa-comments', () => router.push({ name: 'ReplyConversation', params: { feedId: state.feedId, replyId: state.commentId } })));
+    }
     if (comment?.dataset.canShareReply === 'true') {
       items.push(
         separator('reply-sharing-separator'),

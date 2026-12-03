@@ -695,6 +695,7 @@ const props = withDefaults(
   defineProps<{
     feedId?: string | number;
     targetReplyId?: string;
+    conversationReplyId?: string;
     officialDetail?: boolean;
     standaloneTarget?: { rid?: string; username: string };
     defaultSortMode?: CommentSortMode;
@@ -1007,13 +1008,13 @@ async function restoreDraft() {
   const token = ++draftRestoreToken;
   const account = currentDraftAccount();
   const feedId = props.feedId;
-  const replyId = replyTargetId.value || undefined;
+  const replyId = replyTargetId.value || props.conversationReplyId || undefined;
   const draft = await loadCommentDraft(account, feedId, replyId);
   if (token !== draftRestoreToken) return;
   // 编辑器已有内容或本次编辑已产生输入时不覆盖，避免异步返回的草稿盖掉用户刚打的字。
   if (draftDirty || inputMsg.value.trim()) return;
   if (String(props.feedId) !== String(feedId)) return;
-  if ((replyTargetId.value || undefined) !== replyId) return;
+  if ((replyTargetId.value || props.conversationReplyId || undefined) !== replyId) return;
   if (draft && inputMsg.value !== draft) {
     // 恢复草稿自身的赋值不写回磁盘，其余任何输入仍照常防抖落盘。
     draftJustRestored = draft;
@@ -1040,7 +1041,7 @@ watch(inputMsg, (val) => {
   pendingDraft = {
     account: currentDraftAccount(),
     feedId: props.feedId,
-    replyId: replyTargetId.value || undefined,
+    replyId: replyTargetId.value || props.conversationReplyId || undefined,
     text: val,
   };
   if (draftSaveTimer) clearTimeout(draftSaveTimer);
@@ -1557,6 +1558,13 @@ watch(
     deletedCommentIds.value = new Set();
   },
 );
+
+// 会话页只显示所选评论与它后续的回复，沿用原有楼中楼分页。
+watch(() => props.comments[0], floor => {
+  if (!props.conversationReplyId || String(floor?.id) !== props.conversationReplyId) return;
+  expandedFloorIds.value.add(props.conversationReplyId);
+  if (!ensureSubReplyState(floor)?.loaded) void loadSubReplies(floor, true);
+}, { immediate: true });
 
 let emojiInsertionRange: Range | null = null;
 function toggleEmojiPicker() {
@@ -2395,7 +2403,7 @@ async function handleSend() {
 
       // 官方 ReplyActivity 为纯图片回复补上 [图片]，服务端不接受空正文。
       const finalMessage = buildFinalMessage(rawMsg || (pic ? '[图片]' : ''));
-      const targetRid = replyTargetId.value || undefined;
+      const targetRid = replyTargetId.value || props.conversationReplyId || undefined;
       const executeReply = async (postToken?: string) => {
         if (props.standaloneTarget && (!authStore.isLoggedIn || currentDraftAccount() !== draftAccount)) {
           throw new Error('登录账号已切换，请重新打开回复');
