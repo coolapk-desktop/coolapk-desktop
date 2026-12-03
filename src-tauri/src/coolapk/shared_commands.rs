@@ -1825,6 +1825,10 @@ async fn claim_apk_gift(state, doc_id: String, account_uid: String) -> Value {
     state.client.claim_apk_gift(&doc_id, &account_uid).await
 }
 
+async fn delete_my_gift(state, doc_id: String, gift: Option<String>, account_uid: String) -> Value {
+    state.client.delete_my_gift(&doc_id, gift.as_deref(), &account_uid).await
+}
+
 async fn get_apk_gift_list(state,
     apk_id: Option<String>,
     page: u32,

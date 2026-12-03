@@ -24,6 +24,7 @@
             <RouterLink v-if="gift.appRoute" :to="gift.appRoute">{{ gift.appTitle || '查看应用' }}</RouterLink>
             <span v-else-if="gift.appTitle">{{ gift.appTitle }}</span>
           </div>
+          <AppButton v-if="!publicCatalog && giftDocId(gift.source)" class="gift-remove" variant="ghost" size="sm" icon="fas fa-trash-can" aria-label="移除礼包记录" title="移除礼包记录" :disabled="Boolean(giftRemoval)" @click="removeGift(gift)" />
         </div>
         <div v-if="publicCatalog && gift.remaining !== null" class="gift-stock">
           {{ gift.remaining ? `剩余 ${gift.remaining} 份` : '已领完' }}
@@ -54,8 +55,10 @@ import { CoolapkTauriAPI } from '../api/coolapk';
 import { vPullRefresh } from '../directives/pullRefresh';
 import { useAuthStore } from '../stores/auth';
 import { getErrorMessage } from '../utils/errors';
+import { requestConfirmation } from '../utils/confirm';
 import { htmlToPlainText } from '../utils/htmlText';
-import { copyGiftCode, GIFT_CLAIMED_EVENT } from '../utils/gameGifts';
+import { copyGiftCode, giftDocId, GIFT_CLAIMED_EVENT } from '../utils/gameGifts';
+import { showToast } from '../utils/toast';
 import GiftClaimButton from '../components/app/GiftClaimButton.vue';
 import AppButton from '../components/common/AppButton.vue';
 import AppImage from '../components/common/AppImage.vue';
@@ -74,6 +77,7 @@ const gifts = ref<Gift[]>([]);
 const loading = ref(false);
 const hasMore = ref(true);
 const error = ref('');
+const giftRemoval = ref<symbol | null>(null);
 let firstItem = '', lastItem = '', page = 1, revision = 0;
 
 function normalize(row: Record<string, unknown>): Gift | null {
@@ -145,12 +149,36 @@ function markGiftClaimed(gift: Gift) {
   if (gift.remaining != null && gift.remaining > 0) gift.remaining--;
 }
 
+async function removeGift(gift: Gift) {
+  const uid = accountUid.value;
+  const docId = giftDocId(gift.source);
+  if (!uid || !docId || giftRemoval.value) return;
+  const mutation = Symbol();
+  giftRemoval.value = mutation;
+  const isCurrent = () => giftRemoval.value === mutation && accountUid.value === uid;
+  try {
+    const confirmed = await requestConfirmation({ title: '移除礼包记录', message: `从我的礼包中移除「${gift.title}」？`, confirmText: '移除', danger: true });
+    if (!confirmed || !isCurrent()) return;
+    const code = gift.source.gift_data ?? gift.source.giftData;
+    const result = await CoolapkTauriAPI.deleteMyGift(docId, typeof code === 'string' ? code : undefined, uid);
+    if (!isCurrent()) return;
+    if (result?.code !== 200) throw new Error(result?.message || '移除礼包记录失败');
+    showToast('已移除礼包记录', 'success');
+    // 重新取得服务端游标，避免已删除的记录继续作为下一页的起点。
+    await refresh();
+  } catch (failure) {
+    if (isCurrent()) showToast(getErrorMessage(failure, '移除礼包记录失败'), 'error');
+  } finally {
+    if (giftRemoval.value === mutation) giftRemoval.value = null;
+  }
+}
+
 function refreshAfterClaim(event: Event) {
   if (!props.publicCatalog && accountUid.value && (event as CustomEvent<string>).detail === accountUid.value) void refresh();
 }
-watch([accountUid, () => props.publicCatalog], refresh, { immediate: true });
+watch([accountUid, () => props.publicCatalog], () => { giftRemoval.value = null; void refresh(); }, { immediate: true });
 onMounted(() => window.addEventListener(GIFT_CLAIMED_EVENT, refreshAfterClaim));
-onBeforeUnmount(() => { revision++; window.removeEventListener(GIFT_CLAIMED_EVENT, refreshAfterClaim); });
+onBeforeUnmount(() => { revision++; giftRemoval.value = null; window.removeEventListener(GIFT_CLAIMED_EVENT, refreshAfterClaim); });
 </script>
 
 <style scoped>
@@ -167,6 +195,7 @@ onBeforeUnmount(() => { revision++; window.removeEventListener(GIFT_CLAIMED_EVEN
 .my-gift-card { display: grid; gap: 10px; padding: 14px; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface); }
 .my-gift-heading, .my-gift-code { display: flex; align-items: center; gap: 10px; }
 .my-gift-heading > div { min-width: 0; overflow-wrap: anywhere; }
+.gift-remove { flex: 0 0 auto; min-width: 40px; min-height: 40px; margin-left: auto; }
 .my-gift-heading h2 { font-size: var(--font-size-body); margin: 0 0 3px; }
 .my-gift-heading a { color: var(--brand-primary); }
 .my-gift-logo { flex: 0 0 40px; width: 40px; height: 40px; border-radius: 8px; overflow: hidden; }

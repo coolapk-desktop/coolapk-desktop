@@ -1657,6 +1657,7 @@ pub fn run() {
             coolapk::commands::get_node_followers,
             get_apk_gift_list,
             coolapk::commands::claim_apk_gift,
+            coolapk::commands::delete_my_gift,
             coolapk::commands::get_my_gift_list,
             get_apk_recommend_list,
             get_apk_related_apps,

@@ -10252,6 +10252,14 @@ impl CoolapkClient {
             "/v6/apk/getGift", &[("docId", doc_id.to_string())], None, None, Some(account_uid)).await?)
     }
 
+    pub async fn delete_my_gift(&self, doc_id: &str, gift: Option<&str>, account_uid: &str) -> Result<Value, String> {
+        if !valid_notification_action_id(doc_id) { return Err("礼包 ID 无效".into()); }
+        let mut query = vec![("docId", doc_id.to_string())];
+        if let Some(gift) = gift { query.push(("gift", gift.to_string())); }
+        wrap_api_data(self.request_api_from_with_validation("https://api.coolapk.com", Method::GET,
+            "/v6/user/delGift", &query, None, None, Some(account_uid)).await?)
+    }
+
     /// 下载版本列表
     /// 数据来源: GET /v6/apk/detail（取应用数字 ID）→ GET /v6/apk/downloadVersionList?id={数字ID}
     /// 注意：downloadVersionList 的 id 参数是应用数字 ID，传包名会恒返回"没有历史版本"
