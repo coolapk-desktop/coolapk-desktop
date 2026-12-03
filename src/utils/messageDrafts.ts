@@ -78,6 +78,12 @@ function ensureReady(): Promise<void> {
   return readyPromise;
 }
 
+export async function listMessageDraftKeys(userUid: string | number): Promise<Set<string>> {
+  await ensureReady();
+  const prefix = storageKey(userUid, '');
+  return new Set(Object.keys(drafts).filter(key => key.startsWith(prefix)).map(key => key.slice(prefix.length)));
+}
+
 export async function loadMessageDraft(userUid: string | number, conversationKey: string | number): Promise<string> {
   await ensureReady();
   return drafts[storageKey(userUid, conversationKey)]?.text || '';

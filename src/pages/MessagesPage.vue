@@ -25,6 +25,12 @@
         </div>
       </div>
 
+      <div v-if="!isNotLoggedIn && !selectingSessions" class="inbox-filters">
+        <input v-model.trim="inboxQuery" type="search" placeholder="搜索联系人" aria-label="搜索私信联系人" />
+        <div class="inbox-filter-options" aria-label="会话筛选">
+          <button v-for="option in inboxFilterOptions" :key="option.key" type="button" :aria-pressed="inboxFilter === option.key" @click="inboxFilter = option.key">{{ option.label }}</button>
+        </div>
+      </div>
       <div v-if="!isNotLoggedIn && selectingSessions" class="session-batch-bar">
         <button
           type="button"
@@ -49,7 +55,7 @@
       
       <div class="session-list" v-if="sessions.length" data-resource-scroll-root @scroll.passive="handleSessionScroll">
         <div 
-          v-for="session in displayedSessions"
+          v-for="session in filteredInboxSessions"
           :key="session.ukey || session.id" 
           class="session-item"
           :data-context-kind="selectingSessions ? undefined : 'message'"
@@ -83,6 +89,7 @@
           </div>
           <span v-if="getSessionUnreadCount(session) > 0" class="session-unread-badge" aria-label="未读消息数">{{ getSessionUnreadLabel(session) }}</span>
         </div>
+        <p v-if="!filteredInboxSessions.length" class="session-pagination-status">已加载的会话中暂无匹配项</p>
         <div v-if="loadingMoreSessions" class="session-pagination-status">加载更多会话...</div>
         <button v-else-if="sessionsMoreError" class="session-pagination-action" type="button" @click="loadMoreSessions">
           加载失败，点击重试
@@ -409,7 +416,7 @@ import { isSystemEmoji, type EmojiPicture } from '../utils/emojiPanel';
 import { renderCoolapkRichText } from '../utils/richText';
 import { coolapkHtmlToPlainText } from '../utils/sanitizeHtml';
 import { handleAnchorClick } from '../utils/anchorClick';
-import { clearMessageDraft, loadMessageDraft, saveMessageDraft } from '../utils/messageDrafts';
+import { clearMessageDraft, listMessageDraftKeys, loadMessageDraft, saveMessageDraft } from '../utils/messageDrafts';
 import { isTouchMobilePlatform } from '../utils/platform';
 import { requestConfirmation } from '../utils/confirm';
 import { showToast } from '../utils/toast';
@@ -437,6 +444,20 @@ const settingsStore = useSettingsStore();
 const userRelations = useUserRelationsStore();
 const showShortcutHints = useShortcutHints();
 const currentUserUid = computed(() => authStore.user?.uid || '');
+const inboxQuery = ref('');
+const inboxFilterOptions = [{ key: 'all', label: '全部' }, { key: 'unread', label: '仅未读' }, { key: 'drafts', label: '有草稿' }] as const;
+const inboxFilter = ref<typeof inboxFilterOptions[number]['key']>('all');
+const inboxDraftKeys = ref(new Set<string>());
+const filteredInboxSessions = computed(() => {
+  const query = inboxQuery.value.normalize('NFKC').toLowerCase();
+  return displayedSessions.value.filter(session => {
+    if (inboxFilter.value === 'unread' && !isSessionUnread(session)) return false;
+    if (inboxFilter.value === 'drafts' && !inboxDraftKeys.value.has(getConversationKey(session))) return false;
+    if (!query) return true;
+    return [getUsername(session), session.remarkName, session.remark_name, session.messageRemarkName, session.message_remark_name, session.userInfo?.remarkName]
+      .some(value => typeof value === 'string' && value.normalize('NFKC').toLowerCase().includes(query));
+  });
+});
 
 const navigateToUser = (uid?: string | number) => {
   if (uid === undefined || uid === null || uid === '') return;
@@ -1993,7 +2014,7 @@ const retryCurrentSession = () => {
 };
 
 const selectableSessionKeys = computed(() =>
-  displayedSessions.value.map(getBatchSessionKey).filter(Boolean),
+  filteredInboxSessions.value.map(getBatchSessionKey).filter(Boolean),
 );
 const allSessionsSelected = computed(() =>
   selectableSessionKeys.value.length > 0
@@ -2657,6 +2678,16 @@ watch([() => getConversationKey(), () => currentUserUid.value], () => {
   chatIndexTarget.value = '';
 });
 
+// 草稿列表与搜索条件随账号隔离，发送清空草稿后重新计算筛选结果。
+watch(currentUserUid, () => { inboxQuery.value = ''; inboxFilter.value = 'all'; inboxDraftKeys.value = new Set(); });
+watch([currentUserUid, inboxFilter, draftSaved, draftSaving], async ([uid, filter], _, onCleanup) => {
+  if (!uid || filter !== 'drafts') return;
+  let current = true;
+  onCleanup(() => { current = false; });
+  const keys = await listMessageDraftKeys(uid);
+  if (current) inboxDraftKeys.value = keys;
+});
+
 // --- 生命周期 ---
 function bindGlobalListeners() {
   window.addEventListener('coolapk-context-delete-message', handleDeleteMessageContext);
@@ -2952,6 +2983,13 @@ async function refreshMobilePage() { await loadSessions(); }
     min-height: 36px;
   }
 }
+
+.inbox-filters { display: grid; gap: 6px; padding: 0 12px 8px; }
+.inbox-filters input { width: 100%; min-height: 36px; padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--radius-control); color: var(--text-primary); background: var(--surface); }
+.inbox-filter-options { display: flex; gap: 4px; }
+.inbox-filter-options button { min-height: 32px; padding: 4px 8px; border: 0; border-radius: var(--radius-control); background: transparent; color: var(--text-secondary); cursor: pointer; }
+.inbox-filter-options button[aria-pressed="true"] { background: var(--brand-soft); color: var(--brand-primary); }
+@media (pointer: coarse) { .inbox-filters input, .inbox-filter-options button { min-height: 40px; } }
 
 .session-list {
   flex: 1;
