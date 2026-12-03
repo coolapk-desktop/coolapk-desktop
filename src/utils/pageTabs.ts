@@ -186,7 +186,7 @@ export function describePageTab(route: TabRoute): PageTabDescriptor {
   if (name === 'My' && section) title = mySectionTitles.get(section) ?? title;
   else if (name === 'Following' && category) title = ({ users: '关注的用户', topics: '关注的话题', apps: '关注的应用' } as Record<string, string>)[category] || '关注的动态';
   else if (name === 'Goods' && tab) title = ({ search: '好物搜索', mine: '我的好物', lists: '好物清单', ranking: '好物榜' } as Record<string, string>)[tab] || title;
-  else if (name === 'User' && tab) title = `${title} · ${({ home: '主页', feed: '动态', like: '赞过', reply: '回复', rating: '点评', album: '图集', developer_apps: '开发者应用', apk_follow: '关注的应用', discovery: '发现', goods_store: '商品店铺' } as Record<string, string>)[tab] || tab}`;
+  else if (name === 'User' && tab) title = `${title} · ${({ home: '主页', feed: '动态', like: '赞过', reply: '回复', rating: '点评', apk_comment: '应用评论', album: '图集', developer_apps: '开发者应用', apk_follow: '关注的应用', discovery: '发现', goods_store: '商品店铺' } as Record<string, string>)[tab] || tab}`;
   else if (name === 'Product' && tab) title = `${title} · ${({ feed: '讨论', answer: '问答', article: '图文', video: '视频', trade: '交易', config: '参数', media: '媒体', rating: '评分' } as Record<string, string>)[tab] || tab}`;
   else if (name === 'Favorites' && decodeRouteText(route.query.collectionId)) title = '收藏单';
   else if (name === 'Messages' && decodeRouteText(route.query.targetUid)) title = '私信会话';

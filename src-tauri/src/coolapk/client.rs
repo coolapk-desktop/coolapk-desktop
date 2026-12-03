@@ -5796,6 +5796,8 @@ impl CoolapkClient {
                 self.api_get("/v6/user/feedList", &query).await?
             }
             "reply" => self.api_get("/v6/user/replyList", &query).await?,
+            // 应用短评有独立的公开列表，保留账号可见范围和接口错误。
+            "apk_comment" => return wrap_api_data(self.api_get("/v6/user/apkCommentList", &query).await?),
             "collection" => self.api_get("/v6/collection/list", &query).await?,
             "goods_store" => self.api_get("/v6/goods/goodsStoreItemList", &query).await?,
             "goods_rank" => self.api_get("/v6/goodsList/list", &query).await?,

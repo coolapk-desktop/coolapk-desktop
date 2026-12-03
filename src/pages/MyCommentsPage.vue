@@ -54,14 +54,7 @@
       <div v-else :key="activeList" class="entity-list">
         <p v-if="!visibleItems.length" class="no-more">已加载的评论中暂无符合条件的内容</p>
         <template v-if="apkComments">
-          <article v-for="(item, index) in visibleItems" :key="dedupeKey(item) || index" class="apk-comment-row">
-            <header>
-              <RouterLink v-if="item.appRoute" :to="{ path: item.appRoute, query: { tab: 'comments' } }">{{ item.appTitle }}</RouterLink>
-              <span v-else>{{ item.appTitle }}</span>
-              <time v-if="item.time">{{ item.time }}</time>
-            </header>
-            <p v-html="highlightApkComment(item.message)"></p>
-          </article>
+          <AppCommentHistoryRow v-for="(item, index) in visibleItems" :key="dedupeKey(item) || index" :item="item" :highlight-keyword="filterKeyword" />
         </template>
         <template v-else>
           <UserEntityCard v-for="(item, index) in visibleItems" :key="dedupeKey(item) || index" :entity="item" tab="reply" :highlight-keyword="filterKeyword" @deleted="removeItem" />
@@ -90,10 +83,9 @@ import { CoolapkTauriAPI } from '../api/coolapk';
 import { useAuthStore } from '../stores/auth';
 import { normalizeCoolapkFeedLink } from '../utils/coolapkRoute';
 import { getErrorMessage } from '../utils/errors';
-import { getAppEntityRoute } from '../utils/searchEntities';
+import AppCommentHistoryRow from '../components/app/AppCommentHistoryRow.vue';
+import { normalizeApkCommentHistory } from '../utils/apkCommentHistory';
 import { htmlToPlainText } from '../utils/htmlText';
-import { highlightRenderedHtml } from '../utils/sanitizeHtml';
-import { formatFeedInteractionDate } from '../utils/feedInteractions';
 
 const authStore = useAuthStore();
 const { embedded = false } = defineProps<{ embedded?: boolean }>();
@@ -133,11 +125,6 @@ const visibleItems = computed(() => {
 
 function resetFilters() { filterKeyword.value = ''; fromDate.value = ''; untilDate.value = ''; }
 
-function highlightApkComment(text: string) {
-  const node = document.createElement('span');
-  node.textContent = text;
-  return highlightRenderedHtml(node.innerHTML, [filterKeyword.value]);
-}
 const loading = computed(() => currentList.value.loading);
 const loadingMore = computed(() => currentList.value.loadingMore);
 const noMore = computed(() => currentList.value.noMore);
@@ -204,23 +191,8 @@ function requestComments(kind: CommentListKind, uid: string, page: number, first
 
 function normalizeRow(kind: CommentListKind, item: any) {
   if (kind === 'received') return normalizeReceivedReply(item);
-  if (kind === 'apk') return normalizeApkComment(item);
+  if (kind === 'apk') return normalizeApkCommentHistory(item);
   return normalizeComment(item);
-}
-
-function normalizeApkComment(item: any) {
-  const id = String(item?.id ?? item?.entityId ?? '');
-  if (!/^[1-9]\d*$/.test(id) || String(item?.entityType ?? '').startsWith('card')) return null;
-  const app = item.apk ?? item.app ?? item.targetRow ?? {};
-  const appRoute = getAppEntityRoute(app) ?? getAppEntityRoute(item);
-  return {
-    id,
-    appRoute,
-    appTitle: String(app.title || app.appName || item.appName || item.apkTitle || '应用详情'),
-    message: htmlToPlainText(String(item.message ?? item.content ?? ''), true),
-    dateline: item.dateline ?? item.created_at,
-    time: formatFeedInteractionDate(item.dateline ?? item.created_at),
-  };
 }
 
 function normalizeComment(item: any) {
@@ -283,11 +255,6 @@ async function refreshMobilePage() { await load(true); }
 .my-comment-filters input { min-width: 0; min-height: 36px; padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--radius-control); color: var(--text-primary); background: var(--surface); }
 .my-comment-filters input[type="search"] { flex: 1 1 220px; }
 @media (pointer: coarse) { .my-comment-filters input { min-height: 40px; } }
-.apk-comment-row { padding: 14px; border-bottom: 1px solid var(--border-light); background: var(--surface); overflow-wrap: anywhere; }
-.apk-comment-row header { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; font-weight: 600; }
-.apk-comment-row a { color: var(--brand-primary); }
-.apk-comment-row time { color: var(--text-secondary); font-size: 12px; font-weight: 400; }
-.apk-comment-row p { margin: 8px 0 0; white-space: pre-wrap; }
 .page-container { width: 100%; height: 100%; overflow-y: auto; padding: var(--space-5); box-sizing: border-box; }
 .page-container.is-embedded { height: auto; overflow: visible; padding: var(--space-3) var(--space-4) var(--space-5); }
 .page-header { max-width: var(--feed-max-width); margin: 0 auto var(--space-4); }

@@ -204,6 +204,14 @@
         <div v-else class="empty-wrapper"><EmptyState title="暂无主页卡片" /></div>
       </div>
 
+      <div v-else-if="activeTab === 'apk_comment'" class="user-apk-comments">
+        <LoadingState v-if="loadingFeeds" text="正在加载应用评论…" />
+        <div v-else-if="apkCommentHistory.length" class="feed-list">
+          <AppCommentHistoryRow v-for="comment in apkCommentHistory" :key="comment.id" :item="comment" />
+        </div>
+        <EmptyState v-else-if="!activeTabState.error" title="暂无公开应用评论" />
+      </div>
+
       <!-- 2. 「点评」视图 (带机主评分、多维参数打分及二级筛选) -->
       <div v-else-if="activeTab === 'rating'" class="rating-tab-view">
         <!-- 二级筛选分类条 (全部 / 只看应用 / 只看数码) -->
@@ -247,8 +255,9 @@
 
       <!-- 保留分页页脚高度，避免加载结束时滚动到底的页面突然回跳。 -->
       <div v-if="hasUserFeedContent" class="user-feed-footer" :class="{ 'no-more-footer': showUserFeedsEnd }">
-        <template v-if="userFeedsLoadingMore"><i class="fas fa-circle-notch fa-spin"></i> 正在读取下一页动态...</template>
-        <template v-else-if="showUserFeedsEnd">已无更多动态内容</template>
+        <template v-if="userFeedsLoadingMore"><i class="fas fa-circle-notch fa-spin"></i> {{ activeTab === 'apk_comment' ? '正在读取下一页应用评论…' : '正在读取下一页动态...' }}</template>
+        <button v-else-if="activeTab === 'apk_comment' && !userFeedsNoMore" type="button" class="tab-retry-button" @click="fetchTabFeeds(false)">{{ activeTabState.error ? '重试' : '加载更多' }}</button>
+        <template v-else-if="showUserFeedsEnd">{{ activeTab === 'apk_comment' ? '已加载全部公开应用评论' : '已无更多动态内容' }}</template>
       </div>
     </div>
   </template>
@@ -571,6 +580,8 @@ import { showToast } from '../utils/toast';
 import { getErrorMessage } from '../utils/errors';
 import { requestConfirmation } from '../utils/confirm';
 import { asUserSpaceProfile, mergeEntityPageItems, normalizeEntityPage } from '../types/userSpace';
+import AppCommentHistoryRow from '../components/app/AppCommentHistoryRow.vue';
+import { normalizeApkCommentHistory, type ApkCommentHistoryItem } from '../utils/apkCommentHistory';
 import { getCachedUserProfileSync } from '../utils/userProfilePreloader';
 import { usePageTabTitle } from '../composables/usePageTabTitle';
 import { isTouchMobilePlatform } from '../utils/platform';
@@ -666,6 +677,7 @@ const tabs = computed(() => {
     ...(isSelf || isModerator ? [{ key: 'reply', label: '回复' }] : []),
     ...(isModerator ? [{ key: 'blacklist', label: '黑名单' }] : []),
     { key: 'rating', label: '评分' },
+    { key: 'apk_comment', label: '应用评论' },
     { key: 'article', label: '图文' },
     { key: 'qa', label: '问答' },
     { key: 'coolpic', label: '酷图' },
@@ -704,6 +716,7 @@ function getTabState(key: string): UserTabState {
 
 const activeTabState = computed(() => getTabState(activeTab.value));
 const userFeeds = computed(() => activeTabState.value.items);
+const apkCommentHistory = computed(() => userFeeds.value.map(normalizeApkCommentHistory).filter((row): row is ApkCommentHistoryItem => row !== null));
 const homeExtraFeeds = computed(() => getTabState('home').items);
 const loadingFeeds = computed(() => activeTabState.value.loading);
 const userFeedsLoadingMore = computed(() => activeTabState.value.loadingMore);
@@ -1090,7 +1103,10 @@ async function fetchTabFeeds(isRefresh = true, tabKey = activeTab.value) {
     const apiTab = tabKey === 'home' ? 'feed' : (tabKey === 'picture' ? 'coolpic' : tabKey);
     const ratingTarget = activeRatingFilter.value === 'app' ? 'apk' : activeRatingFilter.value === 'digital' ? 'product' : 'all';
     const response: any = await CoolapkTauriAPI.getUserTabData(targetUid, apiTab, state.page, state.firstItem, state.lastItem, ratingTarget);
-    const normalized = normalizeEntityPage(response, state.page);
+    if (targetUid !== effectiveUid.value || state !== getTabState(tabKey)) return;
+    if (tabKey === 'apk_comment' && (response?.code !== 200 || !Array.isArray(response.data))) throw new Error(response?.message || '无法读取应用评论');
+    // 官方应用评论按实体 ID 翻页，短页也可能还有后续内容。
+    const normalized = normalizeEntityPage(response, state.page, tabKey === 'apk_comment' ? 1 : undefined);
     const merged = mergeEntityPageItems(state.items, normalized, { refresh: isRefresh });
     state.items = merged.items;
     state.firstItem = normalized.firstItem;
@@ -1434,6 +1450,8 @@ watch(activeRatingFilter, () => {
 watch(tabs, ensureActiveTabVisible);
 
 watch(() => authStore.user?.uid, (accountUid) => {
+  tabStates.delete('apk_comment');
+  if (activeTab.value === 'apk_comment') void fetchTabFeeds(true);
   const uid = effectiveUid.value;
   if (!accountUid || !uid || !profile.value) return;
   applyCachedUserRemark(uid);
