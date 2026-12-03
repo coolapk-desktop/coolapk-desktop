@@ -92,3 +92,12 @@ it('取消选区后关闭菜单，桌面右键仍按鼠标位置显示', async (
     expect(menu.style.top).toBe('330px');
   } finally { desktop.dispose(); }
 });
+
+it('手机选区菜单文案精简为「复制/酷安内搜索/浏览器搜索/复制为 Markdown」', async () => {
+  const view = await renderMenu();
+  try {
+    const labels = Array.from(document.querySelectorAll<HTMLElement>('.app-context-menu .context-menu-item'))
+      .map(el => el.textContent?.trim());
+    expect(labels).toEqual(['复制', '酷安内搜索', '浏览器搜索', '复制为 Markdown']);
+  } finally { view.dispose(); }
+});
