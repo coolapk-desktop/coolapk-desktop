@@ -10025,7 +10025,14 @@ impl CoolapkClient {
         )
     }
 
-    /// 向专辑添加应用
+    /// 读取单个应用的收录记录，保留已有推荐语和顺序。
+    pub async fn get_album_app(&self, album_id: &str, package_name: &str, account_uid: &str) -> Result<Value, String> {
+        let query = [("id", album_id.to_string()), ("apkname", package_name.to_string())];
+        wrap_api_data(self.request_api_from_with_validation("https://api.coolapk.com", Method::GET,
+            "/v6/album/checkApkIsInAlbum", &query, None, None, Some(account_uid)).await?)
+    }
+
+    /// 向应用集添加应用或更新已有收录记录
     pub async fn add_album_apk(
         &self,
         album_id: &str,
@@ -10035,6 +10042,7 @@ impl CoolapkClient {
         note: &str,
         display_order: i32,
         logo: &str,
+        account_uid: Option<&str>,
     ) -> Result<Value, String> {
         let form = vec![
             ("packageName", package_name.to_string()),
@@ -10044,10 +10052,9 @@ impl CoolapkClient {
             ("displayOrder", display_order.to_string()),
             ("logo", logo.to_string()),
         ];
-        wrap_api_data(
-            self.api_post("/v6/album/addApk", &[("id", album_id.to_string())], &form)
-                .await?,
-        )
+        let query = [("id", album_id.to_string())];
+        wrap_api_data(self.request_api_from_with_validation("https://api.coolapk.com", Method::POST,
+            "/v6/album/addApk", &query, Some(&form), None, account_uid).await?)
     }
 
     /// 从专辑移除应用

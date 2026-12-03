@@ -2036,6 +2036,10 @@ export class CoolapkTauriAPI {
     return await invokeNative('edit_album', { albumId, title, intro, cover });
   }
 
+  static async getAlbumApp(albumId: string, packageName: string, accountUid: string) {
+    return await invokeNative('get_album_app', { albumId, packageName, accountUid });
+  }
+
   static async addAlbumApk(
     albumId: string,
     packageName: string,
@@ -2044,6 +2048,7 @@ export class CoolapkTauriAPI {
     note: string = '',
     displayOrder: number = 0,
     logo: string = '',
+    accountUid?: string,
   ) {
     return await invokeNative('add_album_apk', {
       albumId,
@@ -2053,6 +2058,7 @@ export class CoolapkTauriAPI {
       note,
       displayOrder,
       logo,
+      accountUid,
     });
   }
 

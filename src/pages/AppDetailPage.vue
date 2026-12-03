@@ -138,6 +138,7 @@
               二维码
             </AppButton>
             <AppButton v-if="followersApkId" variant="secondary" size="sm" icon="fas fa-users" class="action-half-btn" @click="followersOpen = true">关注者</AppButton>
+            <AppButton variant="secondary" size="sm" icon="fas fa-layer-group" class="action-half-btn" @click="openAlbumPicker">加入应用集</AppButton>
           </div>
         </div>
       </div>
@@ -150,6 +151,8 @@
         </div>
       </AppDialog>
       <NodeFollowersDialog v-if="followersOpen && followersApkId" kind="apk" :target="followersApkId" @close="followersOpen = false" />
+
+      <AddAppToAlbumDialog v-if="albumPickerOpen" :package-name="packageName" :title="appTitle" :logo="logoUrl" @close="albumPickerOpen = false" @saved="refreshRelatedAlbumsAfterSave" />
 
       <!-- Tab 导航 -->
       <div class="detail-tabs">
@@ -520,6 +523,7 @@ import AppButton from '../components/common/AppButton.vue';
 import AppImage from '../components/common/AppImage.vue';
 import AppDialog from '../components/common/AppDialog.vue';
 import NodeFollowersDialog from '../components/user/NodeFollowersDialog.vue';
+import AddAppToAlbumDialog from '../components/app/AddAppToAlbumDialog.vue';
 import FeedCard from '../components/feed/FeedCard.vue';
 import FeedCommentSection from '../components/feed/FeedCommentSection.vue';
 import LoadingState from '../components/common/LoadingState.vue';
@@ -545,8 +549,18 @@ const packageName = ref((route.params.packageName as string) || '');
 const loading = ref(false);
 const appInfo = ref<any>(null);
 const followersOpen = ref(false);
+const albumPickerOpen = ref(false);
+
+function openAlbumPicker() {
+  if (!authStore.isLoggedIn) { authStore.openLoginModal(); return; }
+  albumPickerOpen.value = true;
+}
+
+function refreshRelatedAlbumsAfterSave() {
+  if (activeDetailTab.value === 'relatedAlbums') void loadRelatedAlbums(true);
+}
 const followersApkId = computed(() => String(appInfo.value?.apkId || appInfo.value?.apkid || appInfo.value?.aid || appInfo.value?.id || '').match(/^[1-9]\d*$/)?.[0] || '');
-watch(packageName, () => { followersOpen.value = false; });
+watch(packageName, () => { followersOpen.value = false; albumPickerOpen.value = false; });
 const isFollowed = ref(false);
 const followLoading = ref(false);
 const followAccount = computed(() => authStore.isLoggedIn ? String(authStore.user?.uid ?? '') : null);
@@ -1700,6 +1714,8 @@ async function refreshMobilePage() { await fetchAppDetail(); if (activeDetailTab
   grid-template-columns: 1fr 1fr;
   gap: 6px;
 }
+
+.utility-actions-row .action-half-btn:last-child { grid-column: 1 / -1; }
 
 .action-half-btn {
   width: 100%;

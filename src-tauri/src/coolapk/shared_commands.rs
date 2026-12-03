@@ -1723,6 +1723,10 @@ async fn edit_album(state,
     state.client.edit_album(&album_id, &title, &intro, &cover).await
 }
 
+async fn get_album_app(state, album_id: String, package_name: String, account_uid: String) -> Value {
+    state.client.get_album_app(&album_id, &package_name, &account_uid).await
+}
+
 async fn add_album_apk(state,
     album_id: String,
     package_name: String,
@@ -1731,10 +1735,11 @@ async fn add_album_apk(state,
     note: String,
     display_order: i32,
     logo: String,
+    account_uid: Option<String>,
 ) -> Value {
     state
         .client
-        .add_album_apk(&album_id, &package_name, &title, &url, &note, display_order, &logo)
+        .add_album_apk(&album_id, &package_name, &title, &url, &note, display_order, &logo, account_uid.as_deref())
         .await
 }
 
