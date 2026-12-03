@@ -147,4 +147,28 @@ describe('我的动态/我的评论 翻页失败可见与重试', () => {
     expect(mocks.getMyComments.mock.calls.length).toBe(callsBefore + 1);
     expect(wrapper.find('.pagination-footer .retry-inline').exists()).toBe(false);
   });
+
+  it('MyFeedsPage：默认收起筛选面板，点击搜索图标后再展开并按可见范围筛选', async () => {
+    mocks.getUserFeeds.mockReset().mockResolvedValueOnce({
+      data: [
+        { id: 'f1', message: '公开动态', feedType: 'feed', publishStatus: 0 },
+        { id: 'f2', message: '私密动态', feedType: 'feed', publishStatus: 1 },
+      ],
+    });
+    const wrapper = mountPage(MyFeedsPage);
+    await flushPromises();
+
+    expect(wrapper.find('.my-feed-filters').exists()).toBe(false);
+    expect(wrapper.findAll('.feed-card-stub')).toHaveLength(2);
+
+    await wrapper.get('.header-filter-btn').trigger('click');
+    expect(wrapper.find('.my-feed-filters').exists()).toBe(true);
+
+    const privateChip = wrapper.findAll('.filter-chip').find((btn) => btn.text() === '仅自己可见');
+    expect(privateChip).toBeDefined();
+    await privateChip!.trigger('click');
+    expect(wrapper.findAll('.feed-card-stub')).toHaveLength(1);
+    expect(wrapper.get('.feed-card-stub').text()).toBe('私密动态');
+    wrapper.unmount();
+  });
 });

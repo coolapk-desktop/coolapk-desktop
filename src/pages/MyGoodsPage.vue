@@ -32,7 +32,11 @@
         </button>
       </div>
 
-      <div v-if="activeTab === 'store'" class="store-editor-entry"><AppButton size="sm" variant="secondary" @click="editStoreOpen = true">编辑我的店铺</AppButton></div>
+      <div v-if="activeTab === 'store'" class="store-editor-entry">
+        <AppButton size="sm" variant="secondary" @click="editStoreOpen = true">
+          <i class="fas fa-store" aria-hidden="true"></i> 编辑我的店铺
+        </AppButton>
+      </div>
       <GoodsStoreEditDialog v-if="editStoreOpen" :goods="activeTab === 'store' ? items : []" @close="editStoreOpen = false" @saved="editStoreOpen = false; load(true)" />
 
       <div v-if="loading && items.length === 0" class="state-wrapper">
@@ -305,6 +309,10 @@ onMounted(() => {
   }
 });
 
+onDeactivated(() => {
+  editStoreOpen.value = false;
+});
+
 // 移动端下拉刷新复用当前页面的数据加载，保留筛选与页面实例。
 const mobileRefreshBusy = computed(() => loading.value);
 async function refreshMobilePage() { await load(true); }
@@ -520,7 +528,7 @@ async function refreshMobilePage() { await load(true); }
   font-size: var(--font-size-caption);
 }
 
-.store-editor-entry { display: flex; justify-content: flex-end; padding: 10px 16px; }
+.store-editor-entry { display: flex; justify-content: flex-end; padding: 2px 0 4px; }
 .store-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));

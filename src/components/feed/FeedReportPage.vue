@@ -96,18 +96,18 @@ void load();
 
 <style scoped>
 .feed-report-page{height:100%;overflow-y:auto;background:var(--surface);color:var(--text-primary);max-width:900px;margin:auto;padding-bottom:calc(24px + env(safe-area-inset-bottom))}
-.report-header{display:flex;align-items:center;gap:20px;position:sticky;top:0;background:var(--surface);z-index:2;padding:14px 20px;border-bottom:1px solid var(--border)}
-.report-header h1{font-size:20px;font-weight:500;margin:0}.report-header button{background:none;border:0;color:inherit;font-size:20px;padding:4px}
-.report-section-title{margin:0;padding:20px 16px 8px;background:var(--background-secondary);color:var(--text-secondary);font-size:14px;font-weight:400;border-bottom:1px solid var(--border)}
-.report-author{display:flex;align-items:center;gap:6px;padding:16px;border-bottom:1px solid var(--border);font-size:18px}
-.report-content{padding:16px 16px 20px 46px;font-size:17px;line-height:1.6;overflow-wrap:anywhere}.report-content :deep(a){color:var(--brand-primary)}
-.report-reasons{border:0;margin:0;padding:0}.report-reason{display:flex;align-items:center;gap:18px;padding:17px 16px;min-height:56px;cursor:pointer;position:relative;font-size:16px;line-height:1.5}
-.report-reason::after{content:'';position:absolute;bottom:0;left:56px;right:0;border-bottom:1px solid var(--border)}
-.report-reason input[type=radio]{appearance:none;width:21px;height:21px;border:1.5px solid var(--text-tertiary);border-radius:50%;flex-shrink:0;margin:0;display:grid;place-content:center}
-.report-reason input[type=radio]:checked{border-color:var(--brand-primary)}.report-reason input[type=radio]:checked::after{content:'';width:11px;height:11px;border-radius:50%;background:var(--brand-primary)}
+.report-header{display:flex;align-items:center;gap:12px;position:sticky;top:0;background:var(--surface);z-index:2;padding:12px 16px;border-bottom:1px solid var(--border)}
+.report-header h1{font-size:17px;font-weight:600;margin:0;line-height:1.3}.report-header button{display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:50%;background:none;border:0;color:inherit;font-size:16px;padding:0;cursor:pointer;transition:background var(--duration-fast) var(--ease-default)}.report-header button:hover{background:var(--surface-hover)}
+.report-section-title{margin:0;padding:16px 16px 8px;background:var(--background-secondary);color:var(--text-secondary);font-size:13px;font-weight:500;border-bottom:1px solid var(--border)}
+.report-author{display:flex;align-items:center;gap:8px;padding:14px 16px;border-bottom:1px solid var(--border);font-size:15px;font-weight:600}
+.report-content{padding:14px 16px 18px 48px;font-size:15px;line-height:1.6;overflow-wrap:anywhere}.report-content :deep(a){color:var(--brand-primary)}
+.report-reasons{border:0;margin:0;padding:0}.report-reason{display:flex;align-items:center;gap:14px;padding:14px 16px;min-height:50px;cursor:pointer;position:relative;font-size:15px;line-height:1.5;transition:background var(--duration-fast) var(--ease-default)}.report-reason:hover{background:var(--surface-hover)}
+.report-reason::after{content:'';position:absolute;bottom:0;left:50px;right:0;border-bottom:1px solid var(--border-light,var(--border))}
+.report-reason input[type=radio]{appearance:none;width:20px;height:20px;border:1.5px solid var(--text-tertiary);border-radius:50%;flex-shrink:0;margin:0;display:grid;place-content:center;cursor:pointer}
+.report-reason input[type=radio]:checked{border-color:var(--brand-primary)}.report-reason input[type=radio]:checked::after{content:'';width:10px;height:10px;border-radius:50%;background:var(--brand-primary)}
 .report-custom-reason{background:none;border:0;outline:0;color:inherit;font:inherit;min-width:0;width:100%}
-.report-pictures{display:flex;flex-wrap:wrap;gap:10px;padding:16px}.report-picture,.report-add-picture{position:relative;width:64px;height:64px}.report-picture img{width:100%;height:100%;object-fit:cover;border-radius:4px}.report-picture button{position:absolute;right:0;top:0;background:#0009;color:white;border:0;font-size:18px}
-.report-add-picture{border:1px solid var(--border);display:grid;place-items:center;font-size:32px;color:var(--text-tertiary)}.report-add-picture input{position:absolute;inset:0;opacity:0;width:100%;cursor:pointer}
-.report-submit-area{padding:12px 16px 24px}.report-submit{width:100%;font-size:17px}.report-error,.report-success{padding:0 16px;font-size:14px}.report-error{color:var(--danger)}.report-success{color:var(--brand-primary)}.report-state{padding:32px 16px}
-@media(min-width:721px){.feed-report-page{border:1px solid var(--border)}.report-header{padding:18px 28px}.report-content{padding-left:62px}.report-submit-area{max-width:420px;margin:auto}}
+.report-pictures{display:flex;flex-wrap:wrap;gap:10px;padding:16px}.report-picture,.report-add-picture{position:relative;width:68px;height:68px;border-radius:8px;overflow:hidden}.report-picture img{width:100%;height:100%;object-fit:cover}.report-picture button{position:absolute;right:4px;top:4px;width:20px;height:20px;display:inline-flex;align-items:center;justify-content:center;border-radius:50%;background:rgba(0,0,0,0.65);color:#fff;border:0;font-size:13px;line-height:1;cursor:pointer}
+.report-add-picture{border:1px dashed var(--border);display:grid;place-items:center;font-size:28px;color:var(--text-tertiary);cursor:pointer;transition:border-color var(--duration-fast) var(--ease-default),color var(--duration-fast) var(--ease-default)}.report-add-picture:hover{border-color:var(--brand-primary);color:var(--brand-primary)}.report-add-picture input{position:absolute;top:0;right:0;bottom:0;left:0;opacity:0;width:100%;height:100%;cursor:pointer}
+.report-submit-area{padding:12px 16px 24px}.report-submit{width:100%;font-size:15px}.report-error,.report-success{padding:0 16px;font-size:13.5px}.report-error{color:var(--danger)}.report-success{color:var(--brand-primary)}.report-state{padding:32px 16px}
+@media(min-width:721px){.feed-report-page{border-left:1px solid var(--border);border-right:1px solid var(--border)}.report-header{padding:14px 24px}.report-content{padding-left:56px}.report-submit-area{max-width:420px;margin:auto}}
 </style>

@@ -716,8 +716,8 @@ async function refreshMobilePage() { if (queryStr.value) await fetchTab(activeTa
 /* 让分类栏在工具栏内横向滚动，避免 Grid 按标签总宽度撑开。 */
 .search-toolbar-clip { min-width: 0; min-height: 0; }
 .search-toolbar { position: relative; z-index: 2; flex: 0 0 auto; background: var(--surface); border-bottom: 1px solid var(--border-light, rgba(0, 0, 0, .06)); }
-.search-toolbar-content { padding: 14px 20px 12px; }
-.search-input-area { position: relative; margin: 0; }
+.search-toolbar-content { display: flex; align-items: center; gap: 10px; padding: 14px 20px 12px; }
+.search-input-area { position: relative; flex: 1; min-width: 0; margin: 0; }
 .search-input-wrapper { display: flex; align-items: center; gap: 12px; height: 46px; box-sizing: border-box; padding: 0 16px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; transition: border-color var(--duration-fast) var(--ease-default), box-shadow var(--duration-fast) var(--ease-default); }
 .search-input-wrapper:focus-within { border-color: var(--brand-primary); box-shadow: 0 0 0 3px var(--brand-soft); }
 .search-input-icon { color: var(--text-secondary); font-size: 15px; }
@@ -777,7 +777,9 @@ async function refreshMobilePage() { if (queryStr.value) await fetchTab(activeTa
 .is-mobile-search .search-main-column { position: relative; }
 .is-mobile-search .search-toolbar-frame { position: absolute; top: 0; left: 0; right: 0; z-index: 20; display: block; }
 .is-mobile-search .search-toolbar { will-change: transform; transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1); }
-.is-mobile-search .search-toolbar-content { padding: 6px 16px; }
+.is-mobile-search .search-toolbar-content { gap: 8px; padding: 6px 16px; }
+.is-mobile-search :deep(.saved-search-button) { width: 36px; height: 36px; padding: 0; border: 0; border-radius: 8px; background: var(--surface-hover); }
+.is-mobile-search :deep(.saved-search-button span) { display: none; }
 .is-mobile-search .search-input-wrapper { height: 36px; gap: 0; padding: 0 2px; border: 0; border-radius: 8px; background: var(--surface-hover); }
 .is-mobile-search .search-field { height: 100%; font-size: 14px; }
 .is-mobile-search .clear-btn { display: none; }

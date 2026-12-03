@@ -144,24 +144,56 @@
       </div>
       
       <AppDialog v-if="chatIndexMode" :is-open="true" :title="chatIndexMode === 'search' ? '搜索聊天记录' : '聊天图片和链接'" :width="540" @close="chatIndexMode = null">
-        <input v-if="chatIndexMode === 'search'" v-model.trim="chatIndexQuery" class="chat-index-search" aria-label="搜索当前会话" placeholder="输入关键词" type="search" />
-        <div v-else class="chat-index-tabs" aria-label="媒体分类">
-          <button type="button" :aria-pressed="chatIndexMode === 'images'" @click="chatIndexMode = 'images'">图片</button>
-          <button type="button" :aria-pressed="chatIndexMode === 'links'" @click="chatIndexMode = 'links'">链接</button>
+        <div v-if="chatIndexMode === 'search'" class="chat-index-search-box">
+          <i class="fas fa-search chat-index-search-icon" aria-hidden="true"></i>
+          <input v-model.trim="chatIndexQuery" class="chat-index-search" aria-label="搜索当前会话" placeholder="输入关键词查找消息…" type="search" />
         </div>
-        <p v-if="!chatIndexRows.length" class="chat-index-empty">{{ chatIndexMode === 'search' && !chatIndexQuery ? '输入关键词查找消息' : '已加载的消息中暂无结果' }}</p>
-        <div v-else class="chat-index-results" :class="{ 'chat-index-gallery': chatIndexMode === 'images' }">
+        <div v-else class="chat-index-tabs" aria-label="媒体分类">
+          <button type="button" :aria-pressed="chatIndexMode === 'images'" @click="chatIndexMode = 'images'">
+            <i class="far fa-images" aria-hidden="true"></i>
+            <span>图片</span>
+            <span v-if="chatIndexImageCount" class="chat-index-tab-count">{{ chatIndexImageCount }}</span>
+          </button>
+          <button type="button" :aria-pressed="chatIndexMode === 'links'" @click="chatIndexMode = 'links'">
+            <i class="fas fa-link" aria-hidden="true"></i>
+            <span>链接</span>
+            <span v-if="chatIndexLinkCount" class="chat-index-tab-count">{{ chatIndexLinkCount }}</span>
+          </button>
+        </div>
+        <div v-if="!chatIndexRows.length" class="chat-index-empty">
+          <i :class="chatIndexMode === 'search' ? 'fas fa-magnifying-glass' : chatIndexMode === 'images' ? 'far fa-images' : 'fas fa-link'" aria-hidden="true"></i>
+          <p>{{ chatIndexMode === 'search' && !chatIndexQuery ? '输入关键词查找消息' : '已加载的消息中暂无结果' }}</p>
+          <span v-if="hasMoreHistory">可点击下方加载更早的消息以扩大查找范围</span>
+        </div>
+        <div v-else class="chat-index-results custom-scrollbar" :class="{ 'chat-index-gallery': chatIndexMode === 'images' }">
           <div v-for="row in chatIndexRows" :key="row.key" class="chat-index-result">
-            <button v-if="chatIndexMode === 'images'" type="button" aria-label="查看图片" @click="openMessageImage(row.message, $event)"><AppImage :src="row.image" alt="聊天图片" fit="cover" /></button>
-            <div v-else-if="chatIndexMode === 'links'">
-              <button v-for="link in row.links" :key="link" type="button" class="chat-index-link" @click="openIndexedChatLink(link)">{{ link }}</button>
+            <button v-if="chatIndexMode === 'images'" type="button" class="chat-index-thumb-btn" aria-label="查看图片" @click="openMessageImage(row.message, $event)">
+              <AppImage :src="row.image" alt="聊天图片" fit="cover" />
+            </button>
+            <div v-else-if="chatIndexMode === 'links'" class="chat-index-links-group">
+              <button v-for="link in row.links" :key="link" type="button" class="chat-index-link" @click="openIndexedChatLink(link)">
+                <i class="fas fa-arrow-up-right-from-square" aria-hidden="true"></i>
+                <span>{{ link }}</span>
+              </button>
             </div>
-            <button v-else type="button" class="chat-index-link" @click="goToChatMessage(row.key)">{{ row.text }}</button>
-            <button type="button" class="chat-index-location" @click="goToChatMessage(row.key)">{{ chatIndexMode === 'search' ? formatMessageTime(getDateline(row.message)) : '定位原消息' }}</button>
+            <button v-else type="button" class="chat-index-snippet" @click="goToChatMessage(row.key)">{{ row.text }}</button>
+            <div class="chat-index-result-footer">
+              <button type="button" class="chat-index-location" @click="goToChatMessage(row.key)">
+                <i class="fas fa-location-crosshairs" aria-hidden="true"></i>
+                <span>{{ chatIndexMode === 'search' ? formatMessageTime(getDateline(row.message)) : '定位原消息' }}</span>
+              </button>
+            </div>
           </div>
         </div>
-        <p v-if="historyLoadMoreError" role="alert">{{ historyLoadMoreError }}</p>
-        <template #footer><button v-if="hasMoreHistory" type="button" class="chat-index-more" :disabled="loadingHistory || loadingMoreHistory" @click="loadMoreHistory">{{ loadingMoreHistory ? '正在加载…' : '加载更早的消息' }}</button></template>
+        <p v-if="historyLoadMoreError" class="chat-index-error" role="alert">
+          <i class="fas fa-circle-exclamation" aria-hidden="true"></i>
+          <span>{{ historyLoadMoreError }}</span>
+        </p>
+        <template v-if="hasMoreHistory" #footer>
+          <AppButton size="sm" variant="secondary" :loading="loadingMoreHistory" :disabled="loadingHistory || loadingMoreHistory" @click="loadMoreHistory">
+            {{ loadingMoreHistory ? '正在加载…' : '加载更早的消息' }}
+          </AppButton>
+        </template>
       </AppDialog>
 
       <div 
@@ -536,6 +568,9 @@ const chatIndexRows = computed(() => {
   });
 });
 
+const chatIndexImageCount = computed(() => renderableChatHistory.value.filter(message => getEntityType(message) !== 'messageExtra' && Boolean(getPicUrl(message))).length);
+const chatIndexLinkCount = computed(() => renderableChatHistory.value.filter(message => getEntityType(message) !== 'messageExtra' && extractChatLinks(String(getMessageText(message))).length > 0).length);
+
 function openChatIndex(mode: 'search' | 'images') {
   chatIndexQuery.value = '';
   chatIndexMode.value = mode;
@@ -547,7 +582,8 @@ async function goToChatMessage(key: string) {
   await nextTick();
   const target = Array.from(chatAreaRef.value?.querySelectorAll<HTMLElement>('[data-chat-history-key]') ?? [])
     .find(node => node.dataset.chatHistoryKey === key);
-  target?.scrollIntoView({ block: 'center', behavior: 'instant' });
+  // Chrome 74 不支持 behavior: 'instant'，使用兼容性最好的 'auto'。
+  target?.scrollIntoView({ block: 'center', behavior: 'auto' });
 }
 
 function openIndexedChatLink(link: string) {
@@ -2269,6 +2305,7 @@ onActivated(() => {
 
 onDeactivated(() => {
   messagePageActive = false;
+  chatIndexMode.value = null;
   clearPendingImages();
   unbindGlobalListeners();
   stopMessagePolling();
@@ -3166,19 +3203,258 @@ async function refreshMobilePage() { await loadSessions(); }
   gap: var(--space-1);
 }
 
-.chat-index-actions { display: flex; gap: 2px; margin-left: auto; flex-shrink: 0; }
-.chat-index-actions button, .chat-index-tabs button, .chat-index-more { min-height: 40px; min-width: 38px; border: 0; border-radius: 8px; background: var(--surface); color: var(--text-primary); font: inherit; cursor: pointer; }
-.chat-index-actions button:hover, .chat-index-tabs button[aria-pressed="true"] { background: var(--surface-hover); color: var(--brand-primary); }
-.chat-index-search { width: 100%; padding: 10px; border: 1px solid var(--border); border-radius: 8px; color: inherit; background: var(--surface); }
-.chat-index-tabs { display: flex; gap: 8px; }
-.chat-index-results { max-height: min(62dvh, 450px); overflow: auto; display: grid; gap: 6px; margin-top: 8px; }
-.chat-index-gallery { grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)); }
-.chat-index-result { min-width: 0; padding: 8px; border-bottom: 1px solid var(--border-light); }
-.chat-index-result button { background: transparent; color: var(--text-primary); border: 0; cursor: pointer; }
-.chat-index-gallery .chat-index-result button:first-child { width: 100%; aspect-ratio: 1; overflow: hidden; padding: 0; border-radius: 8px; }
-.chat-index-link { display: block; text-align: left; padding: 4px 0; overflow-wrap: anywhere; }
-.chat-index-result .chat-index-location, .chat-index-empty { color: var(--text-secondary); font-size: 12px; }
-.is-chat-index-target { outline: 1px solid var(--brand-primary); outline-offset: 4px; border-radius: 8px; }
+.chat-index-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  flex-shrink: 0;
+}
+.chat-index-actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 14px;
+  cursor: pointer;
+  transition: background var(--duration-fast) var(--ease-default), color var(--duration-fast) var(--ease-default);
+}
+.chat-index-actions button:hover {
+  background: var(--surface-hover);
+  color: var(--brand-primary);
+}
+.chat-index-search-box {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.chat-index-search-icon {
+  position: absolute;
+  left: 12px;
+  color: var(--text-tertiary);
+  font-size: 13.5px;
+  pointer-events: none;
+}
+.chat-index-search {
+  width: 100%;
+  height: 38px;
+  box-sizing: border-box;
+  padding: 0 12px 0 34px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  color: var(--text-primary);
+  background: var(--background-secondary);
+  font-size: 14px;
+  outline: none;
+  transition: border-color var(--duration-fast) var(--ease-default), box-shadow var(--duration-fast) var(--ease-default);
+}
+.chat-index-search::placeholder {
+  color: var(--text-tertiary);
+}
+.chat-index-search:focus {
+  border-color: var(--brand-primary);
+  background: var(--surface);
+  box-shadow: 0 0 0 3px var(--brand-soft, rgba(15, 157, 88, 0.12));
+}
+.chat-index-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 10px;
+  background: var(--background-secondary);
+}
+.chat-index-tabs button {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 34px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 13.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background var(--duration-fast) var(--ease-default), color var(--duration-fast) var(--ease-default);
+}
+.chat-index-tabs button:hover {
+  color: var(--text-primary);
+}
+.chat-index-tabs button[aria-pressed="true"] {
+  background: var(--surface);
+  color: var(--brand-primary);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+}
+.chat-index-tab-count {
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--brand-soft, rgba(15, 157, 88, 0.12));
+  color: var(--brand-primary);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+.chat-index-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 32px 16px;
+  text-align: center;
+  color: var(--text-secondary);
+}
+.chat-index-empty i {
+  font-size: 26px;
+  color: var(--text-tertiary);
+  margin-bottom: 4px;
+}
+.chat-index-empty p {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+.chat-index-empty span {
+  font-size: 12.5px;
+  color: var(--text-tertiary);
+}
+.chat-index-results {
+  max-height: 420px;
+  max-height: min(62vh, 450px);
+  max-height: min(62dvh, 450px);
+  overflow: auto;
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+}
+.chat-index-gallery {
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  gap: 10px;
+}
+.chat-index-result {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-light, var(--border));
+  border-radius: 10px;
+  background: var(--surface);
+}
+.chat-index-gallery .chat-index-result {
+  padding: 6px;
+  gap: 6px;
+}
+.chat-index-result button {
+  background: transparent;
+  color: var(--text-primary);
+  border: 0;
+  cursor: pointer;
+}
+.chat-index-thumb-btn {
+  display: block;
+  width: 100%;
+  height: 104px;
+  overflow: hidden;
+  padding: 0;
+  border-radius: 8px;
+}
+@supports (aspect-ratio: 1) {
+  .chat-index-thumb-btn {
+    height: auto;
+    aspect-ratio: 1;
+  }
+}
+.chat-index-links-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.chat-index-link {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  width: 100%;
+  text-align: left;
+  padding: 4px 6px;
+  border-radius: 6px;
+  color: var(--brand-primary) !important;
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.chat-index-link:hover {
+  background: var(--brand-soft, rgba(15, 157, 88, 0.08));
+}
+.chat-index-link i {
+  margin-top: 3px;
+  font-size: 11px;
+  flex-shrink: 0;
+}
+.chat-index-snippet {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 0;
+  font-size: 13.5px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.chat-index-snippet:hover {
+  color: var(--brand-primary);
+}
+.chat-index-result-footer {
+  display: flex;
+  justify-content: flex-end;
+}
+.chat-index-gallery .chat-index-result-footer {
+  justify-content: center;
+}
+.chat-index-result .chat-index-location {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--background-secondary);
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  line-height: 1.4;
+  transition: background var(--duration-fast) var(--ease-default), color var(--duration-fast) var(--ease-default);
+}
+.chat-index-result .chat-index-location:hover {
+  background: var(--brand-soft, rgba(15, 157, 88, 0.12));
+  color: var(--brand-primary);
+}
+.chat-index-error {
+  margin: 10px 0 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  padding: 8px 11px;
+  border-radius: 8px;
+  background: rgba(239, 68, 68, 0.08);
+  color: var(--danger);
+  font-size: 13px;
+  line-height: 1.45;
+}
+.chat-index-error i {
+  margin-top: 2px;
+  flex-shrink: 0;
+}
+.is-chat-index-target {
+  outline: 2px solid var(--brand-primary);
+  outline-offset: 4px;
+  border-radius: 10px;
+  box-shadow: 0 0 0 5px var(--brand-soft, rgba(15, 157, 88, 0.14));
+}
 
 .session-header {
   display: flex;

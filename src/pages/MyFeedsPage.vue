@@ -6,7 +6,22 @@
           <h2 class="page-title"><i class="fas fa-stream icon"></i> 我的动态</h2>
           <span class="page-subtitle">同步酷安账号发布过的动态</span>
         </div>
-        <AppButton v-if="authStore.isLoggedIn" variant="secondary" size="sm" icon="fas fa-sync-alt" :loading="loading" @click="load(true)">刷新</AppButton>
+        <div class="header-actions">
+          <button
+            v-if="authStore.isLoggedIn"
+            type="button"
+            class="header-filter-btn"
+            :class="{ 'is-open': isFilterOpen, 'is-active': filtersActive }"
+            :aria-expanded="isFilterOpen"
+            aria-label="筛选我的动态"
+            title="筛选我的动态"
+            @click="toggleFilterPanel"
+          >
+            <i class="fas fa-search" aria-hidden="true"></i>
+            <span v-if="filtersActive" class="header-filter-dot" aria-hidden="true"></span>
+          </button>
+          <AppButton v-if="authStore.isLoggedIn" variant="secondary" size="sm" icon="fas fa-sync-alt" :loading="loading" @click="load(true)">刷新</AppButton>
+        </div>
       </div>
     </div>
 
@@ -16,12 +31,61 @@
       <AppButton variant="primary" size="sm" @click="authStore.openLoginModal()">立即登录</AppButton>
     </div>
     <template v-else>
-      <div class="my-feed-filters" aria-label="筛选我的动态">
-        <label>类型 <select v-model="contentType"><option value="all">全部</option><option value="feed">动态</option><option value="article">图文</option><option value="video">视频</option><option value="question">问答</option><option value="other">其他</option></select></label>
-        <label>可见范围 <select v-model="visibility"><option value="all">全部</option><option value="public">所有人可见</option><option value="private">仅自己可见</option></select></label>
-        <label>起始日期 <input v-model="fromDate" type="date" /></label>
-        <label>结束日期 <input v-model="untilDate" type="date" /></label>
-        <AppButton v-if="filtersActive" size="sm" variant="ghost" @click="resetFilters">清除筛选</AppButton>
+      <div v-if="isFilterOpen" class="my-feed-filters" role="region" aria-label="筛选我的动态">
+        <div class="filter-row">
+          <span class="filter-label">类型</span>
+          <div class="filter-chips" role="group" aria-label="按类型筛选">
+            <button
+              v-for="opt in contentTypeOptions"
+              :key="opt.value"
+              type="button"
+              class="filter-chip"
+              :class="{ 'is-active': contentType === opt.value }"
+              :aria-pressed="contentType === opt.value"
+              @click="contentType = opt.value"
+            >{{ opt.label }}</button>
+          </div>
+        </div>
+
+        <div class="filter-row">
+          <span class="filter-label">可见范围</span>
+          <div class="filter-chips" role="group" aria-label="按可见范围筛选">
+            <button
+              v-for="opt in visibilityOptions"
+              :key="opt.value"
+              type="button"
+              class="filter-chip"
+              :class="{ 'is-active': visibility === opt.value }"
+              :aria-pressed="visibility === opt.value"
+              @click="visibility = opt.value"
+            >{{ opt.label }}</button>
+          </div>
+        </div>
+
+        <div class="filter-row filter-row-date">
+          <span class="filter-label">发布日期</span>
+          <div class="filter-date-range">
+            <input v-model="fromDate" type="date" aria-label="起始日期" />
+            <span class="filter-date-sep" aria-hidden="true">至</span>
+            <input v-model="untilDate" type="date" aria-label="结束日期" />
+          </div>
+          <div class="filter-actions">
+            <span v-if="filtersActive" class="filter-count">匹配 {{ visibleItems.length }} / {{ items.length }} 条</span>
+            <AppButton v-if="filtersActive" size="sm" variant="ghost" @click="resetFilters">重置</AppButton>
+            <AppButton size="sm" variant="ghost" @click="setFilterOpen(false)">收起</AppButton>
+          </div>
+        </div>
+      </div>
+
+      <div v-else-if="filtersActive" class="my-feed-active-bar">
+        <span class="active-filter-text">
+          <i class="fas fa-filter" aria-hidden="true"></i>
+          <span>{{ activeFilterSummary }} · 匹配 {{ visibleItems.length }} / {{ items.length }} 条</span>
+        </span>
+        <div class="active-filter-actions">
+          <button type="button" class="active-filter-btn" @click="setFilterOpen(true)">调整</button>
+          <button type="button" class="active-filter-btn is-reset" @click="resetFilters">清除</button>
+        </div>
       </div>
       <LoadingState v-if="loading && items.length === 0" text="正在读取动态记录..." />
       <ErrorState v-else-if="error && items.length === 0" title="加载动态记录失败" :message="error" @retry="load(true)" />
@@ -57,7 +121,37 @@ import { isQuestionFeedEntity } from '../utils/question';
 import { isAnswerSearchEntity } from '../utils/searchEntities';
 
 const authStore = useAuthStore();
-const { embedded = false } = defineProps<{ embedded?: boolean }>();
+const props = withDefaults(defineProps<{ embedded?: boolean; filterOpen?: boolean }>(), {
+  embedded: false,
+  filterOpen: undefined,
+});
+const emit = defineEmits<{
+  (e: 'update:filterOpen', value: boolean): void;
+  (e: 'update:filtersActive', value: boolean): void;
+}>();
+const localFilterOpen = ref(false);
+const isFilterOpen = computed(() => props.filterOpen !== undefined ? props.filterOpen : localFilterOpen.value);
+function setFilterOpen(next: boolean) {
+  localFilterOpen.value = next;
+  emit('update:filterOpen', next);
+}
+function toggleFilterPanel() {
+  setFilterOpen(!isFilterOpen.value);
+}
+
+const contentTypeOptions = [
+  { value: 'all', label: '全部' },
+  { value: 'feed', label: '动态' },
+  { value: 'article', label: '图文' },
+  { value: 'video', label: '视频' },
+  { value: 'question', label: '问答' },
+  { value: 'other', label: '其他' },
+] as const;
+const visibilityOptions = [
+  { value: 'all', label: '全部' },
+  { value: 'public', label: '所有人可见' },
+  { value: 'private', label: '仅自己可见' },
+] as const;
 const items = ref<any[]>([]);
 const page = ref(1);
 const loading = ref(false);
@@ -68,6 +162,15 @@ const error = ref('');
 const loadMoreError = ref('');
 const contentType = ref('all'), visibility = ref('all'), fromDate = ref(''), untilDate = ref('');
 const filtersActive = computed(() => contentType.value !== 'all' || visibility.value !== 'all' || Boolean(fromDate.value || untilDate.value));
+watch(filtersActive, (active) => emit('update:filtersActive', active), { immediate: true });
+
+const activeFilterSummary = computed(() => {
+  const parts: string[] = [];
+  if (contentType.value !== 'all') parts.push(contentTypeOptions.find(o => o.value === contentType.value)?.label || contentType.value);
+  if (visibility.value !== 'all') parts.push(visibilityOptions.find(o => o.value === visibility.value)?.label || visibility.value);
+  if (fromDate.value || untilDate.value) parts.push(`${fromDate.value || '不限'} ~ ${untilDate.value || '至今'}`);
+  return parts.join(' · ');
+});
 
 function feedKind(item: any) {
   const type = getFeedInteractionType(item).toLowerCase();
@@ -165,10 +268,236 @@ async function refreshMobilePage() { await load(true); }
 </script>
 
 <style scoped>
-.my-feed-filters { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; padding: 10px 12px; color: var(--text-secondary); font-size: 13px; }
-.my-feed-filters label { display: flex; align-items: center; gap: 5px; }
-.my-feed-filters input, .my-feed-filters select { min-height: 34px; max-width: 150px; border: 1px solid var(--border); border-radius: 6px; color: var(--text-primary); background: var(--surface); padding: 4px 6px; }
-@media (pointer: coarse) { .my-feed-filters input, .my-feed-filters select { min-height: 40px; } }
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.header-filter-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text-secondary);
+  font-size: 13.5px;
+  cursor: pointer;
+  transition: border-color var(--duration-fast) var(--ease-default), background var(--duration-fast) var(--ease-default), color var(--duration-fast) var(--ease-default);
+}
+.header-filter-btn:hover,
+.header-filter-btn.is-open,
+.header-filter-btn.is-active {
+  border-color: var(--brand-primary);
+  background: var(--brand-soft, rgba(15, 157, 88, 0.1));
+  color: var(--brand-primary);
+}
+.header-filter-dot {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--brand-primary);
+}
+.my-feed-filters {
+  width: 100%;
+  box-sizing: border-box;
+  margin: 0 0 12px;
+  padding: 12px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border-light, var(--border));
+  font-size: 13px;
+}
+.page-container:not(.is-embedded) .my-feed-filters {
+  max-width: var(--feed-max-width);
+  margin: 0 auto 14px;
+  border: 1px solid var(--border-light, var(--border));
+  border-radius: 12px;
+}
+.filter-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+.filter-label {
+  width: 56px;
+  flex-shrink: 0;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+.filter-chips {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+}
+.filter-chip {
+  height: 28px;
+  padding: 0 11px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: var(--background-secondary);
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background var(--duration-fast) var(--ease-default), color var(--duration-fast) var(--ease-default), border-color var(--duration-fast) var(--ease-default);
+}
+.filter-chip:hover {
+  color: var(--text-primary);
+  background: var(--surface-hover);
+}
+.filter-chip.is-active {
+  background: var(--brand-soft, rgba(15, 157, 88, 0.12));
+  border-color: var(--brand-primary);
+  color: var(--brand-primary);
+}
+.filter-row-date {
+  padding-top: 2px;
+}
+.filter-date-range {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.filter-date-sep {
+  font-size: 12px;
+  color: var(--text-tertiary);
+}
+.my-feed-filters input[type="date"] {
+  height: 30px;
+  box-sizing: border-box;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text-primary);
+  background: var(--background-secondary);
+  padding: 0 8px;
+  font-size: 12.5px;
+  outline: none;
+  color-scheme: light;
+  transition: border-color var(--duration-fast) var(--ease-default), box-shadow var(--duration-fast) var(--ease-default);
+}
+:global([data-theme="dark"] .my-feed-filters input[type="date"]) {
+  color-scheme: dark;
+}
+.my-feed-filters input[type="date"]:focus {
+  border-color: var(--brand-primary);
+  box-shadow: 0 0 0 2px var(--brand-soft, rgba(15, 157, 88, 0.12));
+}
+.filter-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+.filter-count {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--brand-soft, rgba(15, 157, 88, 0.12));
+  color: var(--brand-primary);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.my-feed-active-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 14px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border-light, var(--border));
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+.page-container:not(.is-embedded) .my-feed-active-bar {
+  max-width: var(--feed-max-width);
+  margin: 0 auto 12px;
+  border: 1px solid var(--border-light, var(--border));
+  border-radius: 10px;
+}
+.active-filter-text {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.active-filter-text i {
+  color: var(--brand-primary);
+  font-size: 11.5px;
+  flex-shrink: 0;
+}
+.active-filter-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.active-filter-btn {
+  border: 0;
+  background: transparent;
+  padding: 2px 6px;
+  border-radius: 6px;
+  color: var(--brand-primary);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.active-filter-btn:hover {
+  background: var(--brand-soft, rgba(15, 157, 88, 0.1));
+}
+.active-filter-btn.is-reset {
+  color: var(--text-secondary);
+}
+.active-filter-btn.is-reset:hover {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+@media (max-width: 720px) {
+  .my-feed-filters {
+    padding: 10px 12px;
+    gap: 8px;
+  }
+  .filter-label {
+    width: auto;
+  }
+  .filter-row {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .filter-date-range {
+    width: 100%;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  }
+  .my-feed-filters input[type="date"] {
+    width: 100%;
+    height: 34px;
+  }
+  .filter-actions {
+    width: 100%;
+    justify-content: flex-end;
+    margin-left: 0;
+    padding-top: 4px;
+    border-top: 1px solid var(--border-light, var(--border));
+  }
+}
 .page-container { width: 100%; height: 100%; overflow-y: auto; padding: var(--space-5); box-sizing: border-box; }
 .page-container.is-embedded { height: auto; overflow: visible; padding: 0; }
 .page-header { margin-bottom: var(--space-5); }
