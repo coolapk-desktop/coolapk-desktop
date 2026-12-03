@@ -34,6 +34,13 @@
       </div>
     </div>
 
+    <div v-if="authStore.isLoggedIn" class="my-comment-filters" aria-label="筛选我的评论">
+      <input v-model.trim="filterKeyword" type="search" placeholder="搜索评论正文、昵称或应用" aria-label="搜索我的评论" />
+      <label>起始日期 <input v-model="fromDate" type="date" /></label>
+      <label>结束日期 <input v-model="untilDate" type="date" /></label>
+      <AppButton v-if="filtersActive" size="sm" variant="ghost" @click="resetFilters">清除筛选</AppButton>
+    </div>
+
     <DemoLoginState v-if="authStore.isWebDemo && !authStore.isLoggedIn" />
     <div v-else-if="!authStore.isLoggedIn" class="empty-wrapper">
       <EmptyState title="登录后查看我的评论" description="登录酷安账号后，此处会读取真实的评论记录" />
@@ -45,24 +52,25 @@
       <EmptyState v-else-if="!items.length" :title="received ? '暂无收到的回复' : apkComments ? '暂无应用评论' : '暂无评论记录'"
         :description="received ? '酷友发来的回复会出现在这里' : apkComments ? undefined : '你发布过的评论会出现在这里'" />
       <div v-else :key="activeList" class="entity-list">
+        <p v-if="!visibleItems.length" class="no-more">已加载的评论中暂无符合条件的内容</p>
         <template v-if="apkComments">
-          <article v-for="(item, index) in items" :key="dedupeKey(item) || index" class="apk-comment-row">
+          <article v-for="(item, index) in visibleItems" :key="dedupeKey(item) || index" class="apk-comment-row">
             <header>
               <RouterLink v-if="item.appRoute" :to="{ path: item.appRoute, query: { tab: 'comments' } }">{{ item.appTitle }}</RouterLink>
               <span v-else>{{ item.appTitle }}</span>
               <time v-if="item.time">{{ item.time }}</time>
             </header>
-            <p>{{ item.message }}</p>
+            <p v-html="highlightApkComment(item.message)"></p>
           </article>
         </template>
         <template v-else>
-          <UserEntityCard v-for="(item, index) in items" :key="dedupeKey(item) || index" :entity="item" tab="reply" @deleted="removeItem" />
+          <UserEntityCard v-for="(item, index) in visibleItems" :key="dedupeKey(item) || index" :entity="item" tab="reply" :highlight-keyword="filterKeyword" @deleted="removeItem" />
         </template>
         <div class="pagination-footer">
           <LoadingState v-if="loadingMore" text="正在加载更多..." />
           <button v-else-if="loadMoreError" type="button" class="retry-inline" @click="load(false)">加载失败，点击重试</button>
           <div v-else-if="noMore" class="no-more">{{ received ? '已加载全部回复' : apkComments ? '已加载全部应用评论' : '已加载全部评论记录' }}</div>
-          <button v-else-if="received || apkComments || embedded" type="button" class="load-more-inline" @click="load(false)">加载更多</button>
+          <button v-else-if="received || apkComments || embedded || filtersActive" type="button" class="load-more-inline" @click="load(false)">加载更多</button>
         </div>
       </div>
     </template>
@@ -84,6 +92,7 @@ import { normalizeCoolapkFeedLink } from '../utils/coolapkRoute';
 import { getErrorMessage } from '../utils/errors';
 import { getAppEntityRoute } from '../utils/searchEntities';
 import { htmlToPlainText } from '../utils/htmlText';
+import { highlightRenderedHtml } from '../utils/sanitizeHtml';
 import { formatFeedInteractionDate } from '../utils/feedInteractions';
 
 const authStore = useAuthStore();
@@ -98,6 +107,37 @@ function createLists() { return { sent: createList(), received: createList(), ap
 const lists = ref(createLists());
 const currentList = computed(() => lists.value[activeList.value]);
 const items = computed(() => currentList.value.items);
+const filterKeyword = ref('');
+const fromDate = ref('');
+const untilDate = ref('');
+const filtersActive = computed(() => Boolean(filterKeyword.value || fromDate.value || untilDate.value));
+const visibleItems = computed(() => {
+  if (!filtersActive.value) return items.value;
+  const query = filterKeyword.value.toLowerCase();
+  const start = fromDate.value ? new Date(fromDate.value + 'T00:00:00').getTime() : 0;
+  const end = untilDate.value ? new Date(untilDate.value + 'T00:00:00') : null;
+  // 结束日期包含选中当天，按本地时区的次日零点截断。
+  if (end) end.setDate(end.getDate() + 1);
+  return items.value.filter(item => {
+    if (start || end) {
+      const timestamp = item.dateline ?? item.created_at;
+      const numeric = Number(timestamp);
+      const time = numeric > 0 ? (numeric >= 1e12 ? numeric : numeric * 1000) : Date.parse(String(timestamp ?? ''));
+      if (!Number.isFinite(time) || time < start || (end && time >= end.getTime())) return false;
+    }
+    if (!query) return true;
+    return [item.message, item.username, item.appTitle, item.targetRow?.title, item.targetRow?.message]
+      .some(value => htmlToPlainText(String(value || '')).toLowerCase().includes(query));
+  });
+});
+
+function resetFilters() { filterKeyword.value = ''; fromDate.value = ''; untilDate.value = ''; }
+
+function highlightApkComment(text: string) {
+  const node = document.createElement('span');
+  node.textContent = text;
+  return highlightRenderedHtml(node.innerHTML, [filterKeyword.value]);
+}
 const loading = computed(() => currentList.value.loading);
 const loadingMore = computed(() => currentList.value.loadingMore);
 const noMore = computed(() => currentList.value.noMore);
@@ -178,6 +218,7 @@ function normalizeApkComment(item: any) {
     appRoute,
     appTitle: String(app.title || app.appName || item.appName || item.apkTitle || '应用详情'),
     message: htmlToPlainText(String(item.message ?? item.content ?? ''), true),
+    dateline: item.dateline ?? item.created_at,
     time: formatFeedInteractionDate(item.dateline ?? item.created_at),
   };
 }
@@ -226,6 +267,7 @@ function handleScroll(event: Event) {
 }
 
 watch(accountUid, () => {
+  resetFilters();
   lists.value = createLists();
   if (accountUid.value) void load(true);
 }, { immediate: true });
@@ -236,6 +278,11 @@ async function refreshMobilePage() { await load(true); }
 </script>
 
 <style scoped>
+.my-comment-filters { max-width: var(--feed-max-width); margin: 0 auto 12px; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.my-comment-filters label { display: flex; align-items: center; gap: 5px; font-size: 13px; }
+.my-comment-filters input { min-width: 0; min-height: 36px; padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--radius-control); color: var(--text-primary); background: var(--surface); }
+.my-comment-filters input[type="search"] { flex: 1 1 220px; }
+@media (pointer: coarse) { .my-comment-filters input { min-height: 40px; } }
 .apk-comment-row { padding: 14px; border-bottom: 1px solid var(--border-light); background: var(--surface); overflow-wrap: anywhere; }
 .apk-comment-row header { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; font-weight: 600; }
 .apk-comment-row a { color: var(--brand-primary); }

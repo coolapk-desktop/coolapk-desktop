@@ -1,5 +1,5 @@
 <template>
-  <FeedCard v-if="isFeedEntity" :feed="feedForCard" :profile-uid="profileUid" @pin-changed="emit('pin-changed')" :reply-mode="replyMode" @deleted="(id) => emit('deleted', id)" />
+  <FeedCard v-if="isFeedEntity" :feed="feedForCard" :profile-uid="profileUid" :highlight-keyword="highlightKeyword" @pin-changed="emit('pin-changed')" :reply-mode="replyMode" @deleted="(id) => emit('deleted', id)" />
   <RatingCard v-else-if="isRatingEntity" :feed="entity" />
   <CatalogAppCard v-else-if="tab === 'apk_follow'" :app="entity" @open="openEntity" />
   <article v-else class="user-entity-card" :class="`entity-${variant}`" @click="openEntity">
@@ -79,7 +79,7 @@ import { CoolapkTauriAPI } from '../../api/coolapk';
 import type { UserSpaceEntity } from '../../types/userSpace';
 import { getAppEntityRoute } from '../../utils/searchEntities';
 
-const props = defineProps<{ entity: UserSpaceEntity; tab?: string; profileUid?: string | number }>();
+const props = defineProps<{ entity: UserSpaceEntity; tab?: string; profileUid?: string | number; highlightKeyword?: string }>();
 const emit = defineEmits<{ (event: 'pin-changed'): void; (event: 'deleted', id: string | number): void }>();
 const router = useRouter();
 const entity = computed(() => props.entity as any);
