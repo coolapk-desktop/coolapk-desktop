@@ -22,7 +22,7 @@ describe('BackToTop', () => {
     const button = wrapper.find('.scroll-to-top-nav-btn');
     expect(button.exists()).toBe(true);
     expect(button.attributes('title')).toBe('回到顶部');
-    expect(button.find('i').classes()).toContain('fa-arrow-up');
+    expect(button.find('svg.sidebar-nav-icon').exists()).toBe(true);
 
     await button.trigger('click');
     expect(scrollToSpy).toHaveBeenCalledWith({ top: 0, behavior: 'smooth' });
