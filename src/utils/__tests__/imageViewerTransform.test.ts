@@ -198,6 +198,70 @@ describe('imageViewerTransform', () => {
     expect(swipeLeaveDone).toHaveBeenCalledTimes(1);
   });
 
+  it.each([60, 450, 560])('缩略图顶部为 %ipx 时，收起动效遵守列表的可见边界', top => {
+    const url = 'https://img.example/clipped.jpg';
+    const shell = document.createElement('main');
+    shell.className = 'app-shell';
+    shell.setAttribute('inert', '');
+    const list = document.createElement('div');
+    list.style.overflowX = 'hidden';
+    list.style.overflowY = 'auto';
+    mockRect(list, { left: 20, top: 100, width: 600, height: 400 });
+    Object.defineProperties(list, { clientWidth: { value: 600 }, clientHeight: { value: 400 } });
+    const thumb = document.createElement('div');
+    thumb.dataset.contextImageUrl = url;
+    thumb.style.borderTopLeftRadius = '12px';
+    mockRect(thumb, { left: 80, top, width: 120, height: 100 });
+    list.appendChild(thumb);
+    shell.appendChild(list);
+    const backdrop = document.createElement('div');
+    document.body.append(shell, backdrop);
+
+    const animations: Array<{ element: HTMLElement; frames: Keyframe[]; animation: Animation }> = [];
+    const animate = function (this: HTMLElement, frames: Keyframe[]) {
+      const animation = { cancel: vi.fn() } as unknown as Animation;
+      animations.push({ element: this, frames, animation });
+      return animation;
+    };
+    backdrop.animate = animate;
+    const createElement = document.createElement.bind(document);
+    vi.spyOn(document, 'createElement').mockImplementation((tag, options) => {
+      const node = createElement(tag, options);
+      node.animate = animate;
+      return node;
+    });
+
+    const targetThumb = findMatchingImageThumb(url);
+    expect(targetThumb?.element).toBe(thumb);
+    const done = vi.fn();
+    const cleanup = runImageViewerLeaveMorph(backdrop, {
+      targetThumb,
+      displayRect: new DOMRect(100, 90, 300, 300),
+      src: url,
+      closedBySwipe: false,
+    }, done);
+    const clip = animations.find(entry => entry.element.classList.contains('viewer-morph-clip-layer'));
+    const proxy = animations.find(entry => entry.element.classList.contains('viewer-morph-proxy'));
+    if (top >= 500) {
+      expect(clip).toBeUndefined();
+      expect(proxy).toBeUndefined();
+      expect(thumb.style.visibility).toBe('');
+    } else {
+      const visibleTop = Math.max(top, 100);
+      const visibleBottom = Math.min(top + 100, 500);
+      const corners = top < 100 ? '0px 0px 12px 12px' : '12px 12px 0px 0px';
+      expect(clip?.frames[1]?.clipPath).toBe(`inset(100px ${window.innerWidth - 620}px ${window.innerHeight - 500}px 20px)`);
+      expect(clip?.frames.at(-1)?.clipPath).toBe(`inset(${visibleTop}px ${window.innerWidth - 200}px ${window.innerHeight - visibleBottom}px 80px round ${corners})`);
+      expect(proxy?.frames.at(-1)?.transform).toContain(`translate3d(80.00px, ${top.toFixed(2)}px, 0)`);
+      expect(proxy?.element.parentElement).toBe(clip?.element);
+      expect(thumb.style.visibility).toBe('hidden');
+    }
+    cleanup();
+    expect(thumb.style.visibility).toBe('');
+    expect(document.querySelector('.viewer-morph-clip-layer')).toBeNull();
+    expect(done).toHaveBeenCalledTimes(1);
+  });
+
   it('从酷图墙、数码截图、私信与通知缩略图指针按下时自动捕获看图锚点', () => {
     const selectors = [
       { cls: 'pic-thumb', url: 'https://img.example/wall@600x800.jpg' },

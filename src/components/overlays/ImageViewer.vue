@@ -925,7 +925,11 @@ function onViewerLeave(el: Element, done: () => void) {
   };
   pendingCloseSnapshot = null;
   closingViaSwipe = false;
-  runImageViewerLeaveMorph(el, snapshot, done);
+  // 等移动详情页恢复被查看器隐藏的底栏，再读取图片缩回时的可见边界。
+  void nextTick(() => {
+    if (el.isConnected) runImageViewerLeaveMorph(el, snapshot, done);
+    else done();
+  });
 }
 
 watch(viewerData, (val, oldVal) => {

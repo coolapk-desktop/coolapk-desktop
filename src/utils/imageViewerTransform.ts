@@ -111,7 +111,8 @@ export function findMatchingImageThumb(
   for (const root of roots) {
     const candidates = Array.from(root.querySelectorAll<HTMLElement>(selector));
     for (const el of candidates) {
-      if (el.closest('.image-viewer-backdrop, [aria-hidden="true"], [inert]')) continue;
+      // 看图时外壳会暂时 inert，仍需测量其中当前页面的缩略图。
+      if (el.closest('.image-viewer-backdrop, [aria-hidden="true"], [inert]:not(.app-shell)')) continue;
       const measured = measureThumbRect(el, sourceUrl);
       if (measured) return measured;
     }
@@ -250,6 +251,76 @@ interface ProxyBoxRect {
   height: number;
 }
 
+/** 完整可见时省去裁切层，完全离屏时交给淡出。 */
+function getThumbLandingClip(thumb: ImageMorphRect): { viewport: string; landing: string } | null | undefined {
+  const element = thumb.element;
+  if (!element) return;
+  if (!element.isConnected) return null;
+  const width = document.documentElement.clientWidth || window.innerWidth;
+  const height = document.documentElement.clientHeight || window.innerHeight;
+  let left = 0, top = 0, right = width, bottom = height;
+
+  // 取滚动容器和裁切祖先的交集。首页桌面栏目的顶边就是列表的滚动边界。
+  const clips = /^(auto|scroll|hidden|clip|overlay)$/;
+  for (let parent = element.parentElement; parent && parent !== document.body; parent = parent.parentElement) {
+    const style = getComputedStyle(parent);
+    const clipsX = clips.test(style.overflowX || style.overflow);
+    const clipsY = clips.test(style.overflowY || style.overflow);
+    if (!clipsX && !clipsY) continue;
+    const rect = parent.getBoundingClientRect();
+    if (clipsX) {
+      const scale = parent.offsetWidth ? rect.width / parent.offsetWidth : 1;
+      const edge = rect.left + parent.clientLeft * scale;
+      left = Math.max(left, edge);
+      right = Math.min(right, edge + parent.clientWidth * scale);
+    }
+    if (clipsY) {
+      // 浮动栏所在页面用 scroll-padding 标记列表顶部的遮挡范围。
+      const topInset = style.scrollPaddingTop?.endsWith('px') ? parseFloat(style.scrollPaddingTop) : 0;
+      const scale = parent.offsetHeight ? rect.height / parent.offsetHeight : 1;
+      const edge = rect.top + parent.clientTop * scale;
+      top = Math.max(top, edge + topInset * scale);
+      bottom = Math.min(bottom, edge + parent.clientHeight * scale);
+    }
+  }
+
+  // 移动详情的作者栏与操作栏会盖在滚动容器内部，边界取实际渲染位置。
+  const overlapsThumb = (rect: DOMRect) => rect.height > 0 && rect.left < thumb.left + thumb.width && rect.right > thumb.left;
+  const detail = element.closest('.feed-detail-page.is-official-mobile');
+  const header = detail?.querySelector('.official-detail-author, .detail-fallback-back')?.getBoundingClientRect();
+  if (header && overlapsThumb(header)) top = Math.max(top, header.bottom);
+  const detailActions = detail && Array.from(document.querySelectorAll('body > .official-detail-actions:not([aria-hidden="true"])'))
+    .find(bar => bar.getClientRects().length > 0);
+  const footer = detailActions
+    ?? element.closest('.app-shell')?.querySelector('.mobile-bottom-nav:not([aria-hidden="true"])');
+  const footerBounds = footer?.getBoundingClientRect();
+  if (footerBounds && overlapsThumb(footerBounds) && footerBounds.bottom > top) bottom = Math.min(bottom, footerBounds.top);
+
+  const thumbRight = thumb.left + thumb.width;
+  const thumbBottom = thumb.top + thumb.height;
+  const visibleLeft = Math.max(left, thumb.left);
+  const visibleTop = Math.max(top, thumb.top);
+  const visibleRight = Math.min(right, thumbRight);
+  const visibleBottom = Math.min(bottom, thumbBottom);
+  const visibleWidth = visibleRight - visibleLeft;
+  const visibleHeight = visibleBottom - visibleTop;
+  if (visibleWidth <= 0 || visibleHeight <= 0) return null;
+  if (visibleWidth >= thumb.width - 0.5 && visibleHeight >= thumb.height - 0.5) return;
+
+  // 保留缩略图本身的圆角。被列表切断的一侧沿用直边。
+  const radius = thumb.borderRadius;
+  const topEdge = visibleTop === thumb.top;
+  const rightEdge = visibleRight === thumbRight;
+  const bottomEdge = visibleBottom === thumbBottom;
+  const leftEdge = visibleLeft === thumb.left;
+  const corners = [topEdge && leftEdge, topEdge && rightEdge, bottomEdge && rightEdge, bottomEdge && leftEdge]
+    .map(visible => `${visible ? radius : 0}px`).join(' ');
+  return {
+    viewport: `inset(${top}px ${width - right}px ${height - bottom}px ${left}px)`,
+    landing: `inset(${visibleTop}px ${width - visibleRight}px ${height - visibleBottom}px ${visibleLeft}px round ${corners})`,
+  };
+}
+
 function createMorphClipProxy(
   baseWidth: number,
   baseHeight: number,
@@ -329,6 +400,7 @@ function animateProxyMorph(
   baseW: number,
   baseH: number,
   duration: number,
+  endRadius?: number,
 ): { boxAnim: Animation; imgAnim: Animation | null } {
   const steps = 8;
   const wrapFrames: Keyframe[] = [];
@@ -344,7 +416,12 @@ function animateProxyMorph(
       height: Math.max(1, from.height + (to.height - from.height) * t),
     };
     const formatted = formatProxyTransform(sample, baseW, baseH);
-    wrapFrames.push({ transform: formatted.wrapTransform });
+    const wrapFrame: Keyframe = { transform: formatted.wrapTransform };
+    if (endRadius !== undefined) {
+      const radius = 4 + (endRadius - 4) * t;
+      wrapFrame.borderRadius = `${radius * baseW / sample.width}px / ${radius * baseH / sample.height}px`;
+    }
+    wrapFrames.push(wrapFrame);
     imgFrames.push({ transform: formatted.imgTransform });
     if (formatted.needsImgComp) needsImgComp = true;
   }
@@ -657,7 +734,8 @@ export function runImageViewerLeaveMorph(
     return () => {};
   }
 
-  if (snapshot.closedBySwipe || !snapshot.displayRect || snapshot.displayRect.width < 12 || !snapshot.targetThumb || !snapshot.src) {
+  const clip = snapshot.targetThumb && !snapshot.closedBySwipe ? getThumbLandingClip(snapshot.targetThumb) : undefined;
+  if (snapshot.closedBySwipe || !snapshot.displayRect || snapshot.displayRect.width < 12 || !snapshot.targetThumb || !snapshot.src || clip === null) {
     const anim = backdropEl.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 180, easing: FLUID_MOTION_EASING, fill: 'both' });
     let finished = false;
     const finish = () => {
@@ -681,6 +759,26 @@ export function runImageViewerLeaveMorph(
   const prevThumbVisibility = thumbEl ? thumbEl.style.visibility : '';
   if (thumbEl) thumbEl.style.visibility = 'hidden';
 
+  // 裁切层固定在视口坐标中，图片按完整缩略图的位置缩回，露出的像素由列表边界决定。
+  let clipLayer: HTMLDivElement | undefined;
+  let clipAnim: Animation | undefined;
+  if (clip) {
+    clipLayer = document.createElement('div');
+    clipLayer.className = 'viewer-morph-clip-layer';
+    clipLayer.style.cssText = 'position:fixed;inset:0;z-index:3005;pointer-events:none';
+    document.body.appendChild(clipLayer);
+    // 落位前提前收进可见缩略图边缘，让卡片的点赞与转发区尽早露出。
+    clipAnim = clipLayer.animate(
+      [
+        { clipPath: 'inset(0px)' },
+        { clipPath: clip.viewport, offset: 0.4 },
+        { clipPath: clip.landing, offset: 0.9 },
+        { clipPath: clip.landing },
+      ],
+      { duration: VIEWER_CLOSE_MS, easing: FLUID_MOTION_EASING, fill: 'both' },
+    );
+  }
+
   const { wrap, img } = createMorphClipProxy(
     from.width,
     from.height,
@@ -688,6 +786,7 @@ export function runImageViewerLeaveMorph(
     from,
     snapshot.src,
     Boolean(to.isLong),
+    clipLayer,
   );
 
   const stage = backdropEl.querySelector<HTMLElement>('.image-stage');
@@ -709,6 +808,7 @@ export function runImageViewerLeaveMorph(
     from.width,
     from.height,
     VIEWER_CLOSE_MS,
+    clip ? to.borderRadius : undefined,
   );
 
   let cleaned = false;
@@ -720,7 +820,8 @@ export function runImageViewerLeaveMorph(
     safeCancel(bgAnim);
     safeCancel(boxAnim);
     safeCancel(imgAnim);
-    wrap.remove();
+    safeCancel(clipAnim);
+    (clipLayer || wrap).remove();
     if (thumbEl) thumbEl.style.visibility = prevThumbVisibility;
     done();
   };

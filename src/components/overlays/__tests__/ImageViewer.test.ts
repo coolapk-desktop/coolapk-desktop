@@ -989,7 +989,7 @@ describe('加载失败兜底与操作反馈', () => {
       imageViewerTransform.captureImageViewerAnchor(thumbs[0]!, 'https://img.example/0.jpg');
 
       const store = useAppStore();
-      const wrapper = mount(ImageViewer, { global: { stubs: { Teleport: true, transition: false } } });
+      const wrapper = mount(ImageViewer, { attachTo: document.body, global: { stubs: { Teleport: true, transition: false } } });
       store.openImageViewer(['https://img.example/0.jpg', 'https://img.example/1.jpg', 'https://img.example/2.jpg'], 0);
       await flushPromises();
       await loadImageDimensions(wrapper, 200, 100);
