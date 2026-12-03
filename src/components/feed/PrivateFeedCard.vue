@@ -1,19 +1,19 @@
 <template>
-  <RouterLink v-if="card" class="private-feed-card" :to="card.url" @click.stop>
+  <component v-if="card" :is="preview ? 'div' : RouterLink" class="private-feed-card" v-bind="preview ? {} : { to: privateCardRoute(card) }" @click.stop>
     <AppImage v-if="card.pic" :src="card.pic" alt="" class="private-feed-cover" fit="cover" />
     <span class="private-feed-content">
       <strong>{{ card.title || card.extra_text || '酷安动态' }}</strong>
       <span v-if="card.sub_title">{{ card.sub_title }}</span>
     </span>
-  </RouterLink>
+  </component>
 </template>
 
 <script setup lang="ts">
 import { computed } from 'vue';
 import { RouterLink } from 'vue-router';
 import AppImage from '../common/AppImage.vue';
-import { parsePrivateFeedCard } from '../../utils/privateFeedCard';
-const props = defineProps<{ raw: unknown }>();
+import { parsePrivateFeedCard, privateCardRoute } from '../../utils/privateFeedCard';
+const props = defineProps<{ raw: unknown; preview?: boolean }>();
 const card = computed(() => parsePrivateFeedCard(props.raw));
 </script>
 

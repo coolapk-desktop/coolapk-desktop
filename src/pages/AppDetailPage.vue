@@ -139,6 +139,7 @@
             </AppButton>
             <AppButton v-if="followersApkId" variant="secondary" size="sm" icon="fas fa-users" class="action-half-btn" @click="followersOpen = true">关注者</AppButton>
             <AppButton variant="secondary" size="sm" icon="fas fa-layer-group" class="action-half-btn" @click="openAlbumPicker">加入应用集</AppButton>
+            <AppButton v-if="privateAppCard" variant="secondary" size="sm" icon="far fa-envelope" class="action-half-btn" @click="openPrivateShare">分享到私信</AppButton>
           </div>
         </div>
       </div>
@@ -153,6 +154,8 @@
       <NodeFollowersDialog v-if="followersOpen && followersApkId" kind="apk" :target="followersApkId" @close="followersOpen = false" />
 
       <AddAppToAlbumDialog v-if="albumPickerOpen" :package-name="packageName" :title="appTitle" :logo="logoUrl" @close="albumPickerOpen = false" @saved="refreshRelatedAlbumsAfterSave" />
+
+      <PrivateShareDialog v-if="privateShareOpen && privateAppCard" :open="true" title="分享应用到私信" :link="'https://www.coolapk.com' + privateAppCard.url" :card="privateAppCard" @close="privateShareOpen = false" />
 
       <!-- Tab 导航 -->
       <div class="detail-tabs">
@@ -524,6 +527,8 @@ import AppImage from '../components/common/AppImage.vue';
 import AppDialog from '../components/common/AppDialog.vue';
 import NodeFollowersDialog from '../components/user/NodeFollowersDialog.vue';
 import AddAppToAlbumDialog from '../components/app/AddAppToAlbumDialog.vue';
+import PrivateShareDialog from '../components/feed/PrivateShareDialog.vue';
+import { parsePrivateFeedCard } from '../utils/privateFeedCard';
 import FeedCard from '../components/feed/FeedCard.vue';
 import FeedCommentSection from '../components/feed/FeedCommentSection.vue';
 import LoadingState from '../components/common/LoadingState.vue';
@@ -550,6 +555,12 @@ const loading = ref(false);
 const appInfo = ref<any>(null);
 const followersOpen = ref(false);
 const albumPickerOpen = ref(false);
+const privateShareOpen = ref(false);
+
+function openPrivateShare() {
+  if (!authStore.isLoggedIn) { authStore.openLoginModal(); return; }
+  privateShareOpen.value = true;
+}
 
 function openAlbumPicker() {
   if (!authStore.isLoggedIn) { authStore.openLoginModal(); return; }
@@ -560,7 +571,7 @@ function refreshRelatedAlbumsAfterSave() {
   if (activeDetailTab.value === 'relatedAlbums') void loadRelatedAlbums(true);
 }
 const followersApkId = computed(() => String(appInfo.value?.apkId || appInfo.value?.apkid || appInfo.value?.aid || appInfo.value?.id || '').match(/^[1-9]\d*$/)?.[0] || '');
-watch(packageName, () => { followersOpen.value = false; albumPickerOpen.value = false; });
+watch(packageName, () => { followersOpen.value = false; albumPickerOpen.value = false; privateShareOpen.value = false; });
 const isFollowed = ref(false);
 const followLoading = ref(false);
 const followAccount = computed(() => authStore.isLoggedIn ? String(authStore.user?.uid ?? '') : null);
@@ -643,6 +654,7 @@ const recommendError = ref('');
 
 const logoUrl = computed(() => appInfo.value?.apkRomIcon || appInfo.value?.logo || appInfo.value?.icon || '');
 const appTitle = computed(() => appInfo.value?.title || appInfo.value?.shorttitle || packageName.value);
+const privateAppCard = computed(() => parsePrivateFeedCard({ type: 'apk', url: '/apk/' + packageName.value, pic: logoUrl.value, title: appTitle.value, sub_title: '酷安应用' }));
 usePageTabTitle(appTitle);
 const appVersion = computed(() => appInfo.value?.apkversionname || appInfo.value?.versionName || appInfo.value?.version || '');
 const developerName = computed(() => String(appInfo.value?.developername || appInfo.value?.developerName || '').trim());
@@ -1716,7 +1728,7 @@ async function refreshMobilePage() { await fetchAppDetail(); if (activeDetailTab
   gap: 6px;
 }
 
-.utility-actions-row .action-half-btn:last-child { grid-column: 1 / -1; }
+.utility-actions-row .action-half-btn:nth-child(odd):last-child { grid-column: 1 / -1; }
 
 .action-half-btn {
   width: 100%;

@@ -7516,10 +7516,9 @@ impl CoolapkClient {
 
     pub async fn send_private_feed_card(&self, uid: &str, message: &str, card: Value, account_uid: &str) -> Result<Value, String> {
         let path = card.get("url").and_then(Value::as_str).unwrap_or_default();
-        let valid_path = path.strip_prefix("/feed/").is_some_and(|id| !id.is_empty() && id.bytes().all(|part| part.is_ascii_digit()));
-        let valid_link = reqwest::Url::parse(message).is_ok_and(|link| link.scheme() == "https" && matches!(link.host_str(), Some("www.coolapk.com" | "coolapk.com" | "m.coolapk.com")) && link.path() == path && link.username().is_empty() && link.password().is_none());
+        let card_type = card.get("type").and_then(Value::as_str).unwrap_or_default();
         let payload = card.to_string();
-        if !valid_path || !valid_link || card.get("type").and_then(Value::as_str) != Some("feed") || payload.len() > 8192 || account_uid.trim().is_empty() {
+        if !valid_private_share_card_link(card_type, path, message) || payload.len() > 8192 || account_uid.trim().is_empty() {
             return Err("分享卡片资料无效".to_string());
         }
         self.send_private_message_payload(uid, message, Some(account_uid), Some(payload)).await
@@ -10917,6 +10916,27 @@ fn cookie_with_captcha_validation(cookie: &str, token: Option<&str>) -> String {
         && value.split_once('=').is_none_or(|(name, _)| name.trim() != "validate")).collect();
     cookies.push(encoded.query().unwrap_or_default());
     cookies.join("; ")
+}
+
+/// 卡片与纯文本回退必须指向同一条酷安站内内容，回复会保留楼层 ID。
+fn valid_private_share_card_link(kind: &str, target: &str, message: &str) -> bool {
+    let Ok(link) = reqwest::Url::parse(message) else { return false; };
+    if link.scheme() != "https" || !matches!(link.host_str(), Some("www.coolapk.com" | "coolapk.com" | "m.coolapk.com"))
+        || link.port().is_some() || !link.username().is_empty() || link.password().is_some() || link.fragment().is_some() {
+        return false;
+    }
+    let path = link.path();
+    let query = link.query();
+    let full_path = query.map_or_else(|| path.to_string(), |query| format!("{path}?{query}"));
+    if full_path != target { return false; }
+    match kind {
+        "feed" => path.strip_prefix("/feed/").is_some_and(valid_notification_action_id)
+            && query.is_none_or(|query| query.strip_prefix("rid=").is_some_and(valid_notification_action_id)),
+        "apk" => query.is_none() && path.strip_prefix("/apk/").is_some_and(|package| package.contains('.')
+            && package.split('.').all(|segment| !segment.is_empty() && segment.bytes().all(|part| part.is_ascii_alphanumeric() || part == b'_'))),
+        "topic" => query.is_none() && path.strip_prefix("/t/").is_some_and(|tag| !tag.is_empty() && !tag.contains('/')),
+        _ => false,
+    }
 }
 
 fn valid_notification_action_id(id: &str) -> bool {

@@ -36,6 +36,7 @@
         </div>
 
         <div class="topic-actions">
+          <button v-if="privateTopicCard" type="button" class="btn-follow" aria-label="分享话题到私信" title="分享话题到私信" @click="openPrivateShare"><i class="far fa-envelope" aria-hidden="true"></i></button>
           <button v-if="showTopicPublish && !mobileLayout" class="topic-publish-inline" type="button" :aria-haspopup="publishRestricted ? undefined : 'dialog'" @click="openTopicPublish">
             {{ publishRestricted ? '申请发布权限' : '发布' }}
           </button>
@@ -57,6 +58,7 @@
     </div>
     <TopicRatingSummary v-if="ratingAvailable" :detail="topicDetail" @detail="openRatings" />
     <NodeFollowersDialog v-if="followersOpen" kind="topic" :target="tag" @close="followersOpen = false" />
+    <PrivateShareDialog v-if="privateShareOpen && privateTopicCard" :open="true" title="分享话题到私信" :link="'https://www.coolapk.com' + privateTopicCard.url" :card="privateTopicCard" @close="privateShareOpen = false" />
     </div>
 
     <!-- 保留「正在加载话题概况...」大白框转圈 -->
@@ -150,6 +152,8 @@
 </template>
 
 <script setup lang="ts">
+import PrivateShareDialog from '../components/feed/PrivateShareDialog.vue';
+import { parsePrivateFeedCard } from '../utils/privateFeedCard';
 import { vPullRefresh } from '../directives/pullRefresh';
 import { ref, computed, onMounted, onActivated, onDeactivated, nextTick, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
@@ -235,7 +239,14 @@ function decodeTopicTag(raw: string): string {
 // 固定当前缓存页面的话题参数，返回时恢复原页面实例。
 const tag = ref(props.tagParam || decodeTopicTag((route?.params?.tag as string) || ''));
 const followersOpen = ref(false);
-watch(tag, () => { followersOpen.value = false; });
+const privateShareOpen = ref(false);
+const privateTopicCard = computed(() => parsePrivateFeedCard({ type: 'topic', url: '/t/' + encodeURIComponent(tag.value), pic: topicLogo.value, title: tag.value, sub_title: '酷安话题' }));
+watch(tag, () => { followersOpen.value = false; privateShareOpen.value = false; });
+
+function openPrivateShare() {
+  if (!authStore.isLoggedIn) { authStore.openLoginModal(); return; }
+  privateShareOpen.value = true;
+}
 
 const currentActiveFeedId = computed(() => props.activeFeedId);
 

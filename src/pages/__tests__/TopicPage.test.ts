@@ -65,7 +65,7 @@ describe('话题发布快捷入口', () => {
   it('发布受限时打开官方申请说明', async () => {
     const { wrapper, router, app } = await mountTopic({ publish_limit: 1 });
     try {
-      await wrapper.get('.topic-actions button').trigger('click');
+      await wrapper.get('.topic-publish-inline').trigger('click');
       await flushPromises();
       expect(router.currentRoute.value.path).toBe('/external');
       const url = new URL(String(router.currentRoute.value.query.url));

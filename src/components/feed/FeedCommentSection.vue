@@ -592,7 +592,7 @@
     </template>
 
     <ForwardDialog v-if="forwardReply" :show="true" :feed="forwardReply.row" :reply-link="forwardReply.link" @update:show="forwardReply = null" />
-    <PrivateShareDialog v-if="privateReplyLink" :open="true" title="分享回复到私信" :link="privateReplyLink" @close="privateReplyLink = ''" />
+    <PrivateShareDialog v-if="privateReply" :open="true" title="分享回复到私信" :link="privateReply.link" :card="createPrivateReplyCard(privateReply.row, privateReply.link)" @close="privateReply = null" />
 
     <AppDialog v-if="hiddenRepliesOpen" :is-open="true" title="隐藏的回复" :width="500" @close="hiddenRepliesOpen = false">
       <div class="hidden-replies">
@@ -642,6 +642,7 @@ import AppDialog from '../common/AppDialog.vue';
 import ErrorState from '../common/ErrorState.vue';
 import LoadingState from '../common/LoadingState.vue';
 import PrivateShareDialog from './PrivateShareDialog.vue';
+import { createPrivateReplyCard } from '../../utils/privateFeedCard';
 import { useSettingsStore } from '../../stores/settings';
 import { EMOJI_MAP, EMOJI_BASE, getEmojiUrl } from '../../utils/coolapkEmoji';
 import { useRecentEmojis } from '../../utils/recentEmojis';
@@ -2004,7 +2005,7 @@ function isPinnedComment(comment: any): boolean {
 
 const canManageReplies = computed(() => Boolean(props.feedId && props.feedUid && authStore.isLoggedIn && String(props.feedUid) === String(authStore.user?.uid)));
 const forwardReply = ref<{ row: any; link: string } | null>(null);
-const privateReplyLink = ref('');
+const privateReply = ref<{ row: any; link: string } | null>(null);
 const replyManagePending = ref(false);
 const hiddenReplyIds = ref(new Set<string>());
 const hiddenRepliesOpen = ref(false);
@@ -2023,7 +2024,7 @@ function handleReplyAction(event: Event, row: any, canPin: boolean) {
     if (!authStore.isLoggedIn) { authStore.openLoginModal(); return; }
     const link = buildCoolapkReplyLink(props.feedId, row.id);
     if (action === 'forward') forwardReply.value = { row, link };
-    else privateReplyLink.value = link;
+    else privateReply.value = { row, link };
   } else if ((action === 'pin' && canPin) || (action === 'hide' && !isOwn(row))) {
     void manageReply(action, row);
   }
@@ -2102,7 +2103,7 @@ async function manageReply(action: 'pin' | 'hide' | 'restore', row: any) {
 
 function closeReplyOverlays() {
   forwardReply.value = null;
-  privateReplyLink.value = '';
+  privateReply.value = null;
   hiddenRepliesOpen.value = false;
 }
 

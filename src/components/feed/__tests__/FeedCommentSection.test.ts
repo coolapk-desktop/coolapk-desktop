@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   setFeedReplyHidden: vi.fn(),
   getHiddenReplies: vi.fn(),
   getRecentChatUsers: vi.fn(),
+  sendPrivateFeedCard: vi.fn(),
   createFeed: vi.fn(),
   createForward: vi.fn(),
   confirm: vi.fn(),
@@ -57,6 +58,7 @@ vi.mock('../../../api/coolapk', () => ({
     setFeedReplyHidden: mocks.setFeedReplyHidden,
     getHiddenReplies: mocks.getHiddenReplies,
     getRecentChatUsers: mocks.getRecentChatUsers,
+    sendPrivateFeedCard: mocks.sendPrivateFeedCard,
     createFeed: mocks.createFeed,
     createForward: mocks.createForward,
     replyFeed: mocks.replyFeed,
@@ -387,6 +389,7 @@ describe('评论完整信息展示', () => {
     auth.isLoggedIn = true;
     auth.user = { uid: '107', username: '酷友', userAvatar: '' };
     mocks.getRecentChatUsers.mockResolvedValue({ code: 200, data: [{ uid: '88', username: '收件人' }] });
+    mocks.sendPrivateFeedCard.mockResolvedValue({ code: 200 });
     mocks.createFeed.mockResolvedValue({ code: 200 });
     const wrapper = mountSection({ id: '21', replyRows: [{ id: '22', rid: '21', fromUserName: '楼中楼作者', message: '楼中楼内容' }] }, { feedId: '42' }, { attachTo: document.body });
     const menu = mount(AppContextMenu, { attachTo: document.body });
@@ -414,7 +417,12 @@ describe('评论完整信息展示', () => {
       await menuAction('分享到私信').trigger('click');
       await flushPromises();
       await new DOMWrapper(document.body).get('.share-contacts button').trigger('click');
-      expect(mocks.routerPush).toHaveBeenCalledWith({ path: '/messages', query: { uid: '88', username: '收件人', initialText: 'https://www.coolapk.com/feed/42?rid=22' } });
+      expect(body.get('.private-feed-card').text()).toContain('楼中楼内容');
+      expect(mocks.sendPrivateFeedCard).not.toHaveBeenCalled();
+      await body.get('.dialog-footer .variant-primary').trigger('click');
+      await flushPromises();
+      expect(mocks.sendPrivateFeedCard).toHaveBeenCalledWith('88', 'https://www.coolapk.com/feed/42?rid=22', expect.objectContaining({ url: '/feed/42?rid=22' }), '107');
+      expect(mocks.routerPush).toHaveBeenCalledWith({ path: '/messages', query: { uid: '88', username: '收件人' } });
     } finally { menu.unmount(); wrapper.unmount(); }
   });
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createPrivateFeedCard, parsePrivateFeedCard } from '../privateFeedCard';
+import { createPrivateFeedCard, createPrivateReplyCard, parsePrivateFeedCard, privateCardRoute } from '../privateFeedCard';
 import { chatSearchMatches, extractChatLinks } from '../chatHistoryIndex';
 import { isFeedReportUrl } from '../feedReport';
 
@@ -17,6 +17,15 @@ describe('评论举报和私信内容', () => {
     });
     expect(parsePrivateFeedCard({ type: 'feed', url: 'https://evil.test/feed/75' })).toBeNull();
     expect(parsePrivateFeedCard({ type: 'feed', url: '/feed/75', pic: 'https://evil.test/p.png' })?.pic).toBe('');
+  });
+
+  it('回复保留楼层定位，应用和话题只允许相应的酷安站内路径', () => {
+    expect(createPrivateReplyCard({ username: '酷友', message: '<b>楼层内容</b>' }, 'https://www.coolapk.com/feed/75?rid=90')).toMatchObject({ url: '/feed/75?rid=90', sub_title: '楼层内容' });
+    expect(privateCardRoute(parsePrivateFeedCard({ type: 'apk', url: '/apk/com.coolapk.app' })!)).toBe('/app/com.coolapk.app');
+    expect(privateCardRoute(parsePrivateFeedCard({ type: 'topic', url: '/t/Android' })!)).toBe('/topic/Android');
+    expect(parsePrivateFeedCard({ type: 'topic', url: '/feed/75' })).toBeNull();
+    expect(parsePrivateFeedCard({ type: 'feed', url: '/feed/75?rid=abc' })).toBeNull();
+    expect(parsePrivateFeedCard({ type: 'apk', url: 'https://user@www.coolapk.com/apk/com.coolapk.app' })).toBeNull();
   });
 
   it('聊天汇总只提取可打开的链接，搜索匹配正文与全角关键词', () => {

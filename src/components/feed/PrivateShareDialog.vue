@@ -3,7 +3,7 @@
     <LoadingState v-if="loading" text="正在加载最近联系人..." />
     <ErrorState v-else-if="error" title="联系人加载失败" :message="error" @retry="loadContacts" />
     <template v-else-if="recipient && card">
-      <PrivateFeedCard :raw="card" />
+      <PrivateFeedCard :raw="card" preview />
       <p v-if="sendError" role="alert">{{ sendError }}</p>
       <p>发送给 {{ recipient.username }}</p>
     </template>
