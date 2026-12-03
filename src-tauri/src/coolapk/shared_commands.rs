@@ -692,6 +692,10 @@ async fn get_feed_like_list(state,
     state.client.get_feed_like_list(&feed_id, page).await
 }
 
+async fn get_feed_related_recommendations(state, feed_id: String) -> Value {
+    state.client.get_feed_related_recommendations(&feed_id).await
+}
+
 async fn get_feed_change_history(state,
     feed_id: String,
 ) -> Value {

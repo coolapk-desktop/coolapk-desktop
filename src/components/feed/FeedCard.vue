@@ -254,6 +254,8 @@
       />
     </Teleport>
 
+    <slot name="after-content" />
+
     <div v-if="showComments" class="inline-comment-wrapper" @click.stop="touchActiveComments(feed.id)">
       <FeedCommentSection
         ref="commentSectionRef"

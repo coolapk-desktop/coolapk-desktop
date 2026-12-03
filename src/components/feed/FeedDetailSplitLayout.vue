@@ -14,7 +14,9 @@
         @open-comment="activeTab = 'replies'"
         @open-like-list="activeTab = 'likes'"
         @open-forward-list="activeTab = 'forwards'"
-      />
+      >
+        <template #after-content><slot name="after-content" /></template>
+      </FeedCard>
     </div>
     <!-- 分隔条支持拖动、方向键微调和双击复位，位置在所有动态详情间共用。 -->
     <div class="feed-detail-split-handle" role="separator" tabindex="0" aria-label="调节动态与评论分栏宽度" aria-orientation="vertical" :aria-valuemin="Math.round(limits.min / availableWidth * 100)" :aria-valuemax="Math.round(limits.max / availableWidth * 100)" :aria-valuenow="Math.round(leftWidth / availableWidth * 100)" title="拖动调节宽度，双击恢复默认" @pointerdown="startResize" @keydown="resizeWithKeyboard" @dblclick="resetWidth"></div>

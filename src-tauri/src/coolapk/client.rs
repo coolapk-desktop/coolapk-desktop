@@ -6410,6 +6410,13 @@ impl CoolapkClient {
 
     /// 动态修改历史
     /// 数据来源: GET /v6/feed/changeHistoryList?id={feedId}
+    /// 使用官方头条相关推荐入口，保留实体卡和内部动态列表。
+    pub async fn get_feed_related_recommendations(&self, feed_id: &str) -> Result<Value, String> {
+        if !valid_notification_action_id(feed_id) { return Err("无效的动态 ID".into()); }
+        let query = [("id", feed_id.to_string()), ("type", "headline".to_string())];
+        wrap_api_data(self.api_get("/v6/feed/relatedRecommendList", &query).await?)
+    }
+
     pub async fn get_feed_change_history(&self, feed_id: &str) -> Result<Value, String> {
         wrap_api_data(
             self.api_get("/v6/feed/changeHistoryList", &[("id", feed_id.to_string())])

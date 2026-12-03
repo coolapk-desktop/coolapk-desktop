@@ -1239,6 +1239,10 @@ export class CoolapkTauriAPI {
     return await invokeNative('get_feed_like_list', { feedId, page });
   }
 
+  static async getFeedRelatedRecommendations(feedId: string) {
+    return await invokeNative('get_feed_related_recommendations', { feedId });
+  }
+
   static async getFeedChangeHistory(feedId: string) {
     return await invokeNative('get_feed_change_history', { feedId });
   }
