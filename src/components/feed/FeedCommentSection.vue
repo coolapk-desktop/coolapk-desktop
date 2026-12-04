@@ -293,6 +293,10 @@
             <span v-if="isPinnedComment(c)" class="badge-pinned">置顶</span>
 
             <span v-if="getCommentUserLevel(c)" class="level-tag">LV{{ getCommentUserLevel(c) }}</span>
+            <span v-if="getCommentVerifyTitle(c)" class="verify-tag" :title="getCommentVerifyTitle(c)">
+              <i class="fa-solid fa-circle-check"></i>
+              {{ getCommentVerifyTitle(c) }}
+            </span>
             <button
               v-if="!officialDetail && displayCommentTime(c)"
               type="button"
@@ -303,10 +307,6 @@
               <i class="fa-regular fa-clock" aria-hidden="true"></i>
               {{ displayCommentTime(c) }}
             </button>
-            <span v-if="getCommentVerifyTitle(c)" class="verify-tag" :title="getCommentVerifyTitle(c)">
-              <i class="fa-solid fa-circle-check"></i>
-              {{ getCommentVerifyTitle(c) }}
-            </span>
           </div>
 
           <div v-if="!officialDetail && (getCommentDeviceTitle(c) || getCommentFloor(c) || getCommentLocation(c))" class="comment-detail-row">
@@ -435,16 +435,6 @@
                   <span v-if="isAuthor(sub)" class="badge-author sub-badge">楼主</span>
                   <span v-if="!isAuthor(sub) && isOwn(sub)" class="badge-identity sub-badge">我</span>
                   <span v-if="getCommentUserLevel(sub)" class="level-tag">LV{{ getCommentUserLevel(sub) }}</span>
-                  <button
-                    v-if="!officialDetail && displayCommentTime(sub)"
-                    type="button"
-                    class="comment-time-button"
-                    :title="isAbsoluteTimeVisible(sub) ? '点击恢复相对时间' : '点击查看完整时间'"
-                    @click.stop="toggleCommentTime(sub)"
-                  >
-                    <i class="fa-regular fa-clock" aria-hidden="true"></i>
-                    {{ displayCommentTime(sub) }}
-                  </button>
                   <span v-if="getCommentVerifyTitle(sub)" class="verify-tag" :title="getCommentVerifyTitle(sub)">
                     <i class="fa-solid fa-circle-check"></i>
                     {{ getCommentVerifyTitle(sub) }}
@@ -456,6 +446,16 @@
                     <span class="sub-target-user">@{{ sub.replyUsername || sub.rusername || sub.toUserName }}</span>
                   </template>
 
+                  <button
+                    v-if="!officialDetail && displayCommentTime(sub)"
+                    type="button"
+                    class="comment-time-button"
+                    :title="isAbsoluteTimeVisible(sub) ? '点击恢复相对时间' : '点击查看完整时间'"
+                    @click.stop="toggleCommentTime(sub)"
+                  >
+                    <i class="fa-regular fa-clock" aria-hidden="true"></i>
+                    {{ displayCommentTime(sub) }}
+                  </button>
                 </div>
                 <div v-if="!officialDetail && (getCommentDeviceTitle(sub) || getCommentLocation(sub))" class="comment-detail-row sub-detail-row">
                   <span v-if="getCommentDeviceTitle(sub)" class="comment-device" :title="getCommentDeviceTooltip(sub)">

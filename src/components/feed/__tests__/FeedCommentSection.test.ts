@@ -892,11 +892,38 @@ describe('评论完整信息展示', () => {
     const selector = officialDetail ? '.comment-detail-row' : '.comment-meta';
     const timeButton = wrapper.get(`${selector} > .comment-time-button`);
     expect(wrapper.findAll('.comment-time-button')).toHaveLength(1);
+    if (!officialDetail) {
+      expect(wrapper.get('.comment-meta').element.lastElementChild).toBe(timeButton.element);
+    }
     expect(timeButton.text()).not.toContain('2026-08-09 10:20:30');
     await timeButton.trigger('click');
     expect(timeButton.text()).toContain('2026-08-09 10:20:30');
     await timeButton.trigger('click');
     expect(timeButton.text()).not.toContain('2026-08-09 10:20:30');
+  });
+
+  it('桌面楼中楼带 @回复目标 时时间放在元信息行最后且可切换完整时间', async () => {
+    const wrapper = mountSection({
+      replyRows: [{
+        id: 'sub-time-1',
+        username: '守旧派尼古真真',
+        userLevel: '6',
+        verifyTitle: '数码博主',
+        rusername: '坤的dan',
+        dateline: Math.floor(new Date(2026, 7, 9, 10, 20, 30).getTime() / 1000),
+        message: '你舍友',
+      }],
+    });
+    try {
+      const meta = wrapper.get('.sub-reply-meta');
+      const timeButton = meta.get(':scope > .comment-time-button');
+      const targetUser = meta.get(':scope > .sub-target-user');
+      expect(meta.element.lastElementChild).toBe(timeButton.element);
+      expect(targetUser.element.compareDocumentPosition(timeButton.element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(timeButton.text()).not.toContain('2026-08-09 10:20:30');
+      await timeButton.trigger('click');
+      expect(timeButton.text()).toContain('2026-08-09 10:20:30');
+    } finally { wrapper.unmount(); }
   });
 
   it('后台补取评论详情并显示接口返回的真实设备', async () => {
