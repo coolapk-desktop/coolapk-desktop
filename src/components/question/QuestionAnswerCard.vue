@@ -945,6 +945,10 @@ defineExpose({ refreshComments: () => showComments.value ? openComments(true) : 
   cursor: pointer;
 }
 
+.question-answer-card:not(.is-official-mobile-detail) > :deep(.feed-action-bar:last-child) {
+  margin-bottom: -14px;
+}
+
 .question-answer-card.is-detail-mode {
   cursor: default;
   border-radius: 0;

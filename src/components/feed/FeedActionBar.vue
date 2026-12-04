@@ -239,7 +239,7 @@ defineExpose({ notifyShareSuccess });
   align-items: center;
   justify-content: space-between;
   border-top: 1px solid var(--border-light, rgba(0, 0, 0, 0.06));
-  padding-top: 8px;
+  padding: 8px 0;
   margin-top: 10px;
   width: 100%;
 }
@@ -267,6 +267,10 @@ defineExpose({ notifyShareSuccess });
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.action-btn span:empty {
+  display: none;
 }
 
 .action-btn:hover {

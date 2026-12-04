@@ -900,6 +900,10 @@ defineExpose({ toggleComments, handleCollapseComments, showComments });
   transition: all var(--duration-normal) var(--ease-default);
 }
 
+.rating-card > :deep(.feed-action-bar:last-child) {
+  margin-bottom: calc(-1 * var(--feed-card-padding));
+}
+
 .rating-card:hover {
   box-shadow: var(--shadow-md);
   border-color: var(--border-hover);
@@ -1110,7 +1114,7 @@ defineExpose({ toggleComments, handleCollapseComments, showComments });
 
 .inline-comment-wrapper {
   position: relative;
-  margin-top: 12px;
+  margin-top: calc(-1 * var(--space-3));
   border-top: 1px solid var(--border-light);
   padding-top: 4px;
   cursor: default;

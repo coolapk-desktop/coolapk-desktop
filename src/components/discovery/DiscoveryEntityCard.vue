@@ -615,10 +615,11 @@ async function toggleDyhFollow() {
   flex-direction: column;
 }
 .discovery-feed-card-wrapper.is-compact :deep(.feed-card) {
+  --feed-card-padding-bottom: 8px;
   display: flex;
   flex-direction: column;
   height: 100%;
-  padding: 14px 16px 8px;
+  padding: 14px 16px var(--feed-card-padding-bottom);
   border-radius: 12px;
   background: var(--surface);
   border: 1px solid var(--border-light, rgba(0, 0, 0, 0.08));
@@ -639,7 +640,7 @@ async function toggleDyhFollow() {
 }
 .discovery-feed-card-wrapper.is-compact :deep(.feed-action-bar) {
   margin-top: auto;
-  padding-top: 8px;
+  padding: 8px 0;
 }
 
 .discovery-sort-bar-wrapper {
@@ -695,7 +696,7 @@ async function toggleDyhFollow() {
 .discovery-entity-group.is-review-group .discovery-group-header h3 { display: flex; align-items: center; gap: 9px; font-size: 16px; letter-spacing: .01em; }
 .discovery-entity-group.is-review-group .discovery-group-header h3::before { width: 4px; height: 18px; border-radius: 4px; background: linear-gradient(180deg, #34d399, #059669); content: ''; }
 .discovery-entity-group.is-review-group .discovery-group-items { grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; gap: 12px; padding: 0 14px 14px; }
-.discovery-entity-group.is-review-group :deep(.feed-card) { min-width: 0; margin-bottom: 0; padding: 14px; border-color: rgba(15, 23, 42, .08); border-radius: 14px; background: var(--surface-elevated, var(--surface)); box-shadow: 0 2px 10px rgba(15, 23, 42, .045); transition: transform .18s ease, border-color .18s ease, box-shadow .18s ease, background-color .18s ease; }
+.discovery-entity-group.is-review-group :deep(.feed-card) { --feed-card-padding-bottom: 14px; min-width: 0; margin-bottom: 0; padding: 14px; border-color: rgba(15, 23, 42, .08); border-radius: 14px; background: var(--surface-elevated, var(--surface)); box-shadow: 0 2px 10px rgba(15, 23, 42, .045); transition: transform .18s ease, border-color .18s ease, box-shadow .18s ease, background-color .18s ease; }
 .discovery-entity-group.is-review-group :deep(.feed-card:hover) { transform: translateY(-3px); border-color: rgba(16, 185, 129, .38); box-shadow: 0 10px 22px rgba(16, 100, 73, .11); }
 .discovery-entity-group.is-review-group :deep(.feed-header) { margin-bottom: 12px; }
 .discovery-entity-group.is-review-group :deep(.feed-content-wrapper) { margin-bottom: 12px; }
@@ -703,7 +704,7 @@ async function toggleDyhFollow() {
 .discovery-entity-group.is-review-group :deep(.feed-body) { font-size: 14px; line-height: 1.58; }
 .discovery-entity-group.is-review-group :deep(.feed-image-grid) { gap: 6px; margin-top: 12px; margin-bottom: 12px; }
 .discovery-entity-group.is-review-group :deep(.feed-image-grid .grid-item) { border-radius: 10px; box-shadow: none; }
-.discovery-entity-group.is-review-group :deep(.feed-action-bar) { margin-top: 12px; padding-top: 10px; }
+.discovery-entity-group.is-review-group :deep(.feed-action-bar) { margin-top: 12px; padding: 10px 0; }
 .discovery-entity-group.is-review-group :deep(.feed-action-bar .action-btn) { min-width: 0; padding: 6px 8px; font-size: 12px; gap: 4px; }
 
 .discovery-selector-card {

@@ -2203,15 +2203,24 @@ defineExpose({
 .desktop-share-tools button:hover { background: var(--surface-hover); color: var(--brand-primary); }
 .desktop-share-tools i { font-size: 20px; }
 .feed-card {
+  --feed-card-padding-bottom: var(--feed-card-padding, 16px);
   position: relative;
   background-color: var(--surface);
   border-radius: var(--radius-card, 14px);
   border: 1px solid var(--border);
-  padding: var(--feed-card-padding, 16px) 18px;
+  padding: var(--feed-card-padding, 16px) 18px var(--feed-card-padding-bottom);
   margin-bottom: var(--feed-card-gap, 12px);
   transition: background-color 0.2s ease, border-color 0.2s ease;
   cursor: pointer;
   overflow: hidden;
+}
+
+.feed-card:not(.is-official-mobile-detail) > :deep(.feed-action-bar:last-child) {
+  margin-bottom: calc(-1 * var(--feed-card-padding-bottom));
+}
+
+.feed-card > :deep(.feed-action-bar + .feed-related-links) {
+  margin-top: 0;
 }
 
 @media (hover: none) and (pointer: coarse) {
@@ -2536,7 +2545,7 @@ defineExpose({
 
 .inline-comment-wrapper {
   position: relative;
-  margin-top: 12px;
+  margin-top: 0;
   border-top: 1px solid var(--border-light);
   padding-top: 4px;
   cursor: default;
