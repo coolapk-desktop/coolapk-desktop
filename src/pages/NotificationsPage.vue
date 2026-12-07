@@ -24,7 +24,7 @@
             >
               <i :class="isLikeMuted ? ['fas', 'fa-bell-slash'] : ['far', 'fa-bell']" aria-hidden="true"></i>
             </button>
-            <div v-show="likeMuteOpen" class="notification-like-mute-menu" role="menu" aria-label="忽略点赞提醒时长">
+            <div v-show="likeMuteOpen" class="notification-like-mute-menu" role="menu" aria-label="忽略点赞提醒选项">
               <div class="like-mute-menu-header">
                 <span class="like-mute-menu-title">点赞提醒</span>
                 <span v-if="isLikeMuted" class="like-mute-menu-status">{{ likeMuteTriggerLabel }}</span>
@@ -282,7 +282,7 @@ const isLikeMuted = computed(() => isLikeNotificationMuted(currentLikeMuteUntil.
 const selectedLikeMuteKey = computed(() => getSelectedLikeMuteKey(currentLikeMuteUntil.value, likeMuteNow.value));
 const likeMuteTriggerLabel = computed(() => formatLikeNotificationMuteTriggerLabel(currentLikeMuteUntil.value, likeMuteNow.value));
 const likeMuteMenuSubtitle = computed(() => formatLikeNotificationMuteDescription(currentLikeMuteUntil.value, likeMuteNow.value));
-const likeMuteTriggerTitle = computed(() => isLikeMuted.value ? likeMuteMenuSubtitle.value : '按时长忽略点赞通知提醒');
+const likeMuteTriggerTitle = computed(() => isLikeMuted.value ? likeMuteMenuSubtitle.value : '设置忽略点赞通知提醒');
 type NotificationActionTarget = NonNullable<ReturnType<typeof getNotificationActionTarget>>;
 const likedTargets = ref(new Map<string, boolean>());
 const pendingLikes = ref(new Set<string>());
@@ -503,6 +503,8 @@ function selectLikeMuteOption(optionKey: LikeMuteOptionKey) {
   const option = LIKE_MUTE_OPTIONS.find(item => item.key === optionKey);
   if (optionKey === '0') {
     showToast('已恢复点赞通知提醒', 'success');
+  } else if (optionKey === 'permanent') {
+    showToast('已永久忽略点赞通知提醒', 'success');
   } else if (option) {
     showToast(`已设置点赞通知提醒：${option.label}`, 'success');
   }
@@ -1322,11 +1324,13 @@ async function refreshMobilePage() { await refreshNotifications(); }
   font-size: 12px;
   font-weight: var(--font-weight-semibold);
   color: var(--text-tertiary);
+  white-space: nowrap;
 }
 .like-mute-menu-status {
   font-size: 11px;
   font-weight: var(--font-weight-semibold);
   color: var(--brand-primary);
+  white-space: nowrap;
 }
 .like-mute-option {
   display: flex;
@@ -1508,6 +1512,7 @@ async function refreshMobilePage() { await refreshNotifications(); }
   background: rgba(240, 68, 68, 0.1);
 }
 @media (pointer: coarse) {
+  .like-mute-option { min-height: 40px; }
   .notification-row-option { min-height: 44px; }
 }
 .notify-time { font-size: var(--notification-font-caption); color: var(--text-tertiary); }

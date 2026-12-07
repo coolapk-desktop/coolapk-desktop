@@ -743,7 +743,7 @@ export const useSettingsStore = defineStore('settings', () => {
   watch(() => settings.value.likeNotificationMuteUntil, (muteUntil) => {
     const notificationStore = (boundPinia as { _s?: Map<string, { syncLikeMuteState?: (value: unknown) => void }> } | undefined)?._s?.get('notifications');
     notificationStore?.syncLikeMuteState?.(muteUntil);
-  }, { flush: 'sync' });
+  }, { immediate: true, flush: 'sync' });
 
   void initializeSettings();
 

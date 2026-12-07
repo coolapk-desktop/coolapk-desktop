@@ -301,6 +301,19 @@ describe('设置页面交互', () => {
     expect(settings.settings.desktopNotifications).toBe(true);
     expect(settings.settings.notificationPollInterval).toBe(30);
     expect(settings.settings.likeNotificationMuteUntil).toBeGreaterThan(Date.now());
+
+    const permanentChip = wrapper.findAll('.mute-duration-chip').find(chip => chip.text().includes('永久忽略'))!;
+    await permanentChip.trigger('click');
+    expect(settings.settings.likeNotificationMuteUntil).toBe(-1);
+    expect(permanentChip.attributes('aria-checked')).toBe('true');
+    expect(wrapper.text()).toContain('已永久忽略点赞提醒，可随时恢复');
+    expect(normalizeSettings({ likeNotificationMuteUntil: -1 }).likeNotificationMuteUntil).toBe(-1);
+    expect(normalizeSettings({ likeNotificationMuteUntil: -100 }).likeNotificationMuteUntil).toBe(0);
+
+    const normalChip = wrapper.findAll('.mute-duration-chip').find(chip => chip.text().includes('正常提醒'))!;
+    await normalChip.trigger('click');
+    expect(settings.settings.likeNotificationMuteUntil).toBe(0);
+    expect(normalChip.attributes('aria-checked')).toBe('true');
   });
 
   it('隐私页同步设备签名', async () => {

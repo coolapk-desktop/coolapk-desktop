@@ -30,7 +30,7 @@
           <span class="row-label">忽略点赞提醒</span>
           <span class="row-sub">{{ likeMuteDescription }}</span>
         </div>
-        <div class="mute-duration-group" role="radiogroup" aria-label="忽略点赞提醒时长">
+        <div class="mute-duration-group" role="radiogroup" aria-label="忽略点赞提醒选项">
           <button
             v-for="option in LIKE_MUTE_OPTIONS"
             :key="option.key"

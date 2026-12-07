@@ -1,6 +1,7 @@
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { watch } from 'vue';
 import { ensureAndroidNotificationPermission } from './desktopNotify';
+import { normalizeLikeNotificationMuteUntil } from './likeNotificationMute';
 import type { AppSettings } from '../types/settings';
 import { showToast } from './toast';
 
@@ -20,7 +21,7 @@ export function setupAndroidBackgroundNotifications(settings: () => AppSettings,
         return;
       }
       if (current !== revision) return;
-      const likeMuteUntil = Number(value.likeNotificationMuteUntil) || 0;
+      const likeMuteUntil = normalizeLikeNotificationMuteUntil(value.likeNotificationMuteUntil);
       await invoke('configure_android_background_notifications', { config: {
         enabled, uid: uid(), intervalMinutes: value.notificationPollInterval,
         notifyReplies: value.notifyReplies, notifyAt: value.notifyAt, notifyPm: value.notifyPm,

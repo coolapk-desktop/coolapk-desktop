@@ -1,9 +1,11 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
+import { LIKE_MUTE_PERMANENT } from '../../utils/likeNotificationMute';
 import { useNotificationStore } from '../notifications';
 
 describe('官方通知状态', () => {
   beforeEach(() => setActivePinia(createPinia()));
+  afterEach(() => vi.useRealTimers());
 
   it('普通通知和点赞组成通知角标，关注独立显示且私信单独计数', () => {
     const store = useNotificationStore();
@@ -112,5 +114,33 @@ describe('官方通知状态', () => {
     expect(store.categoryCounts.like).toBe(5);
     expect(store.notificationCount).toBe(7);
     expect(store.unreadCount).toBe(8);
+  });
+
+  it('永久忽略点赞通知不会随时间过期，并会取消已有定时恢复', () => {
+    vi.useFakeTimers();
+    const baseTime = 1_700_000_000_000;
+    vi.setSystemTime(baseTime);
+    const store = useNotificationStore();
+    store.applyServerResponse({ notification_v18: 2, feedlike: 3, message: 1, dateline: 100 });
+
+    store.setLikeNotificationMute(baseTime + 60_000);
+    expect(store.categoryCounts.like).toBe(0);
+
+    store.setLikeNotificationMute(LIKE_MUTE_PERMANENT);
+    expect(store.likeMuteUntil).toBe(LIKE_MUTE_PERMANENT);
+
+    vi.advanceTimersByTime(10 * 24 * 60 * 60 * 1000);
+    expect(store.likeMuteUntil).toBe(LIKE_MUTE_PERMANENT);
+    expect(store.categoryCounts.like).toBe(0);
+    expect(store.notificationCount).toBe(2);
+
+    const increasedWhilePermanent = store.applyServerResponse({ notification_v18: 2, feedlike: 6, message: 1, dateline: 101 });
+    expect(increasedWhilePermanent.increasedCategories).toEqual([]);
+    expect(store.categoryCounts.like).toBe(0);
+    expect(store.notificationCount).toBe(2);
+
+    store.setLikeNotificationMute(0);
+    expect(store.categoryCounts.like).toBe(6);
+    expect(store.notificationCount).toBe(8);
   });
 });

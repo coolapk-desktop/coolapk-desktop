@@ -26,8 +26,12 @@ fn current_time_ms() -> i64 {
 }
 
 #[cfg(any(target_os = "android", test))]
+const LIKE_MUTE_PERMANENT: i64 = -1;
+
+#[cfg(any(target_os = "android", test))]
 fn is_like_muted_at(config: &BackgroundConfig, now_ms: i64) -> bool {
-    config.like_mute_until > 0 && config.like_mute_until > now_ms
+    config.like_mute_until == LIKE_MUTE_PERMANENT
+        || (config.like_mute_until > 0 && config.like_mute_until > now_ms)
 }
 
 #[cfg(any(target_os = "android", test))]
@@ -319,6 +323,13 @@ mod tests {
         let timed_config = BackgroundConfig { enabled: true, uid: "1".into(), interval_minutes: 1, notify_replies: true, notify_at: true, notify_pm: true, like_mute_until: 2000, sound: false };
         assert!(!increased_at(empty, liked, &timed_config, 1500));
         assert!(increased_at(empty, liked, &timed_config, 2500));
+
+        let permanent_config = BackgroundConfig { like_mute_until: LIKE_MUTE_PERMANENT, ..timed_config.clone() };
+        assert!(!increased_at(empty, liked, &permanent_config, 0));
+        assert!(!increased_at(empty, liked, &permanent_config, i64::MAX - 1));
+
+        let invalid_config = BackgroundConfig { like_mute_until: -100, ..timed_config };
+        assert!(increased_at(empty, liked, &invalid_config, 1500));
     }
     #[test]
     fn official_v18_total_does_not_double_count_reply_at_or_follow() {

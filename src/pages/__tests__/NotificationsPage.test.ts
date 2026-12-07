@@ -855,6 +855,21 @@ describe('通知页自动刷新增量合并（角标增长不丢阅读位置）'
       expect(wrapper.get('.like-mute-trigger').text()).toBe('');
       expect(wrapper.get('.like-mute-trigger .fa-bell').classes()).toContain('far');
       expect(wrapper.findAll('.notify-card')).toHaveLength(1);
+
+      await wrapper.get('.like-mute-trigger').trigger('click');
+      const permanentButton = wrapper.findAll('.like-mute-option').find(btn => btn.text().includes('永久忽略'))!;
+      await permanentButton.trigger('click');
+      await flushPromises();
+      expect(store.likeMuteUntil).toBe(-1);
+      expect(wrapper.get('.like-mute-trigger').attributes('aria-label')).toContain('已永久忽略');
+      expect(wrapper.get('.like-mute-trigger .fa-bell-slash').classes()).toContain('fas');
+      expect(wrapper.text()).toContain('已永久忽略点赞提醒，可随时恢复');
+      expect(wrapper.findAll('.notify-card')).toHaveLength(0);
+
+      await wrapper.findAll('button').find(btn => btn.text().includes('恢复显示'))!.trigger('click');
+      await flushPromises();
+      expect(store.likeMuteUntil).toBe(0);
+      expect(wrapper.findAll('.notify-card')).toHaveLength(1);
     } finally { wrapper.unmount(); }
   });
 });
