@@ -49,6 +49,7 @@
 import { ref, watch } from 'vue';
 import AppButton from '../common/AppButton.vue';
 import AppDialog from '../common/AppDialog.vue';
+import { triggerHapticFeedback } from '../../utils/haptics';
 
 const props = withDefaults(
   defineProps<{
@@ -115,6 +116,7 @@ watch(
 function toggle(collection: any) {
   const id = collectionKey(collection);
   if (!id || props.submitting) return;
+  triggerHapticFeedback('selection');
   const next = new Set(selectedIds.value);
   if (next.has(id)) next.delete(id);
   else next.add(id);

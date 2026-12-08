@@ -261,6 +261,18 @@
         </div>
         <AppSwitch v-model="settingsStore.settings.reduceMotion" />
       </div>
+      <div class="setting-row">
+        <div class="row-info">
+          <span class="row-label">按钮震动反馈</span>
+          <span class="row-sub">移动端点击点赞、收藏、关注、投票等互动按钮时提供轻触震动反馈（默认关闭，需系统开启触感反馈）</span>
+        </div>
+        <AppSwitch
+          :model-value="settingsStore.settings.hapticFeedback"
+          :haptic="false"
+          aria-label="按钮震动反馈"
+          @update:model-value="toggleHapticFeedback"
+        />
+      </div>
     </div>
 
     <div class="setting-group">
@@ -427,6 +439,7 @@ import { usePlatformShortcuts } from '../../utils/shortcuts';
 import { useShortcutHints } from '../../composables/useShortcutHints';
 import { showToast } from '../../utils/toast';
 import { isTouchMobilePlatform } from '../../utils/platform';
+import { triggerHapticFeedback } from '../../utils/haptics';
 import { buildLightBackground } from '../../utils/lightBackground';
 
 const settingsStore = useSettingsStore();
@@ -446,6 +459,12 @@ const fontPickerOpening = ref(false);
 const isAndroidTauri = isTauri() && typeof navigator !== 'undefined' && /android/i.test(navigator.userAgent);
 // 该开关是桌面端语义（窄窗口是否保留桌面外壳）；手机上窗口永远是窄的，开关会毁掉移动外壳，直接不展示。
 const showDesktopLayoutSwitch = !isTouchMobilePlatform();
+
+function toggleHapticFeedback(enabled: boolean) {
+  settingsStore.settings.hapticFeedback = enabled;
+  // 开启时立即给一次轻触确认，关闭时保持静音。
+  if (enabled) triggerHapticFeedback('medium', { ignoreSetting: true });
+}
 const selectedFontLabel = computed(() => settingsStore.settings.fontFamily || '系统默认');
 
 const accentColors = computed<{ key: AccentColor; label: string; color: string }[]>(() => [

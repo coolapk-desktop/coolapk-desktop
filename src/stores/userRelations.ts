@@ -3,6 +3,7 @@ import { ref } from 'vue';
 import { CoolapkTauriAPI } from '../api/coolapk';
 import { getErrorMessage } from '../utils/errors';
 import { showToast } from '../utils/toast';
+import { triggerHapticFeedback } from '../utils/haptics';
 
 /** 单个关注目标的关系快照；updatedAt 记录本地最后写入时间。 */
 export interface UserRelationState {
@@ -87,6 +88,8 @@ export const useUserRelationsStore = defineStore('userRelations', () => {
     if (pendingKeys.value.has(pendingKey)) return false;
 
     const snapshot = relations.value.get(key);
+    const positive = action === 'special' ? patch.isSpecialFollow === true : patch.isFollow === true;
+    triggerHapticFeedback(positive ? 'medium' : 'light');
     pendingKeys.value.add(pendingKey);
     setRelation(key, patch);
     try {

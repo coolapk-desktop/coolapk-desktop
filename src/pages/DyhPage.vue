@@ -104,6 +104,7 @@ import { ref, computed, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { usePageTabTitle } from '../composables/usePageTabTitle';
 import { CoolapkTauriAPI } from '../api/coolapk';
+import { triggerHapticFeedback } from '../utils/haptics';
 import FeedCard from '../components/feed/FeedCard.vue';
 import AppImage from '../components/common/AppImage.vue';
 import LoadingState from '../components/common/LoadingState.vue';
@@ -197,6 +198,7 @@ async function toggleFollow() {
   const target = !isFollowing.value;
   const prevFollowing = isFollowing.value;
   const prevFollowNum = Number(dyhDetail.value.follownum) || 0;
+  triggerHapticFeedback(target ? 'medium' : 'light');
   isFollowing.value = target;
   followLoading.value = true;
   dyhDetail.value.follownum = Math.max(0, prevFollowNum + (target ? 1 : -1));

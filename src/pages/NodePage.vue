@@ -74,6 +74,7 @@ import { vPullRefresh } from '../directives/pullRefresh';
 import { ref, computed, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { CoolapkTauriAPI } from '../api/coolapk';
+import { triggerHapticFeedback } from '../utils/haptics';
 import DiscoveryEntityCard from '../components/discovery/DiscoveryEntityCard.vue';
 import DiscoverySkeleton from '../components/discovery/DiscoverySkeleton.vue';
 import AppImage from '../components/common/AppImage.vue';
@@ -280,6 +281,7 @@ async function toggleFollow() {
   if (followLoading.value) return;
   const target = !isFollowing.value;
   const prev = isFollowing.value;
+  if (nodeType.value === 'topic') triggerHapticFeedback(target ? 'medium' : 'light');
   isFollowing.value = target;
   followLoading.value = true;
   try {

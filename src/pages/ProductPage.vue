@@ -425,6 +425,7 @@ import { vPullRefresh } from '../directives/pullRefresh';
 import { computed, nextTick, onDeactivated, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { CoolapkTauriAPI } from '../api/coolapk';
+import { triggerHapticFeedback } from '../utils/haptics';
 import FeedCard from '../components/feed/FeedCard.vue';
 import RatingCard from '../components/feed/RatingCard.vue';
 import AppImage from '../components/common/AppImage.vue';
@@ -819,6 +820,7 @@ function requireLogin(): boolean {
 async function toggleWish() {
   if (!requireLogin() || wishPending.value) return;
   const target = !isWished.value;
+  triggerHapticFeedback(target ? 'medium' : 'light');
   wishPending.value = true;
   try {
     await CoolapkTauriAPI.changeProductWishStatus(productId.value, target ? 1 : 0);
@@ -840,6 +842,7 @@ async function toggleWish() {
 async function toggleFollow() {
   if (!requireLogin() || followPending.value) return;
   const target = !isFollowing.value;
+  triggerHapticFeedback(target ? 'medium' : 'light');
   followPending.value = true;
   try {
     await CoolapkTauriAPI.changeProductFollowStatus(productId.value, target ? 1 : 0);
@@ -1093,6 +1096,7 @@ const ratingDimensions = computed(() => {
 
 async function setMyRating(star: number) {
   if (ratingPending.value) return;
+  triggerHapticFeedback('selection');
   selectedRating.value = star;
 }
 

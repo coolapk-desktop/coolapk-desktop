@@ -11,6 +11,11 @@ const mocks = vi.hoisted(() => ({
   unlikeFeed: vi.fn(),
   likeReply: vi.fn(),
   unlikeReply: vi.fn(),
+  triggerHapticFeedback: vi.fn(),
+}));
+
+vi.mock('../../../utils/haptics', () => ({
+  triggerHapticFeedback: mocks.triggerHapticFeedback,
 }));
 
 vi.mock('../../../api/coolapk', () => ({
@@ -217,5 +222,35 @@ describe('点赞状态与接口调用', () => {
       HTMLElement.prototype.animate = origAnimate;
       wrapper.unmount();
     }
+  });
+
+  it('点赞触发 medium 震动、取消点赞触发 light 震动，未登录与连点防抖期间不触发', async () => {
+    mocks.likeFeed.mockResolvedValue({ code: 200 });
+    mocks.unlikeFeed.mockResolvedValue({ code: 200 });
+    const wrapper = mount(FeedActionBar, { props: { feedId: '42', likenum: 12 } });
+    try {
+      await wrapper.get('.like-btn').trigger('click');
+      await Promise.resolve();
+      expect(mocks.triggerHapticFeedback).toHaveBeenNthCalledWith(1, 'medium');
+
+      await wrapper.get('.like-btn').trigger('click');
+      await Promise.resolve();
+      expect(mocks.triggerHapticFeedback).toHaveBeenNthCalledWith(2, 'light');
+
+      mocks.triggerHapticFeedback.mockClear();
+      mocks.likeFeed.mockReturnValue(new Promise(() => {}));
+      await wrapper.get('.like-btn').trigger('click');
+      await wrapper.get('.like-btn').trigger('click');
+      expect(mocks.triggerHapticFeedback).toHaveBeenCalledTimes(1);
+
+      const auth = useAuthStore();
+      auth.isLoggedIn = false;
+      mocks.triggerHapticFeedback.mockClear();
+      const guestWrapper = mount(FeedActionBar, { props: { feedId: '43', likenum: 1 } });
+      try {
+        await guestWrapper.get('.like-btn').trigger('click');
+        expect(mocks.triggerHapticFeedback).not.toHaveBeenCalled();
+      } finally { guestWrapper.unmount(); }
+    } finally { wrapper.unmount(); }
   });
 });

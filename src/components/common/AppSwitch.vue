@@ -13,14 +13,18 @@
 </template>
 
 <script setup lang="ts">
+import { triggerHapticFeedback } from '../../utils/haptics';
+
 const props = withDefaults(
   defineProps<{
     modelValue: boolean;
     disabled?: boolean;
     ariaLabel?: string;
+    haptic?: boolean;
   }>(),
   {
-    disabled: false
+    disabled: false,
+    haptic: true,
   }
 );
 
@@ -30,6 +34,7 @@ const emit = defineEmits<{
 
 function onToggle(e: Event) {
   if (props.disabled) return;
+  if (props.haptic) triggerHapticFeedback('selection');
   emit('update:modelValue', (e.target as HTMLInputElement).checked);
 }
 </script>

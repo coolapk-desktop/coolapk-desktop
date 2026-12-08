@@ -154,6 +154,7 @@ import { vPullRefresh } from '../directives/pullRefresh';
 import { ref, computed, onMounted, onActivated, onDeactivated, nextTick, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { CoolapkTauriAPI } from '../api/coolapk';
+import { triggerHapticFeedback } from '../utils/haptics';
 import { useAppStore } from '../stores/app';
 import { useAuthStore } from '../stores/auth';
 import { useSettingsStore } from '../stores/settings';
@@ -846,6 +847,7 @@ async function toggleFollow() {
   }
   const target = !isFollowed.value;
   const previous = isFollowed.value;
+  triggerHapticFeedback(target ? 'medium' : 'light');
   isFollowed.value = target;
   followPending.value = true;
   try {

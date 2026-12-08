@@ -85,6 +85,7 @@ import { handleAnchorClick } from '../../utils/anchorClick';
 import { showToast } from '../../utils/toast';
 import { requestConfirmation } from '../../utils/confirm';
 import { getErrorMessage } from '../../utils/errors';
+import { triggerHapticFeedback } from '../../utils/haptics';
 // 楼中楼去重用与主列表一致的标识：帖子类数据常 id 为空而 entityId 有值，只看 i.id 会漏判重复。
 import { getReplyEntityId } from '../../utils/commentList';
 
@@ -203,6 +204,7 @@ async function toggleSubLike(reply: any) {
   }
   const prev = isSubLiked(reply);
   const next = !prev;
+  triggerHapticFeedback(next ? 'medium' : 'light');
   const count = getSubLikeCount(reply);
   subLikeMap.value.set(reply.id, next);
   subLikeCountMap.value.set(reply.id, Math.max(0, count + (next ? 1 : -1)));
@@ -251,6 +253,7 @@ async function toggleLike() {
   }
   const prev = isLiked.value;
   const next = !prev;
+  triggerHapticFeedback(next ? 'medium' : 'light');
   isLiked.value = next;
   likeCount.value = Math.max(0, likeCount.value + (next ? 1 : -1));
   try {

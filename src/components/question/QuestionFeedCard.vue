@@ -85,6 +85,7 @@ import { computed, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import type { FeedItem } from '../../types/feed';
 import { CoolapkTauriAPI } from '../../api/coolapk';
+import { triggerHapticFeedback } from '../../utils/haptics';
 import FeedContent from '../feed/FeedContent.vue';
 import FeedHeader from '../feed/FeedHeader.vue';
 import FeedImageGrid from '../feed/FeedImageGrid.vue';
@@ -242,6 +243,7 @@ async function toggleFollow() {
   const id = String(props.question.id || '').trim();
   if (!id || followPending.value) return;
   const previous = isFollowed.value;
+  triggerHapticFeedback(!previous ? 'medium' : 'light');
   isFollowed.value = !previous;
   followCount.value = Math.max(0, followCount.value + (isFollowed.value ? 1 : -1));
   followPending.value = true;

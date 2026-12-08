@@ -294,6 +294,7 @@
 import { useRouter } from 'vue-router';
 import { computed, ref } from 'vue';
 import { CoolapkTauriAPI } from '../../api/coolapk';
+import { triggerHapticFeedback } from '../../utils/haptics';
 import { useAuthStore } from '../../stores/auth';
 import FeedCard from '../feed/FeedCard.vue';
 import DiscoveryGoodsRankingCard from './DiscoveryGoodsRankingCard.vue';
@@ -517,6 +518,7 @@ async function toggleDyhFollow() {
   }
   const id = String(props.entity.dyhId ?? props.entity.dyh_id ?? props.entity.id ?? props.entity.entityId ?? '');
   if (!id) return;
+  triggerHapticFeedback(!dyhFollowed.value ? 'medium' : 'light');
   try {
     if (dyhFollowed.value) await CoolapkTauriAPI.unfollowDyh(id);
     else await CoolapkTauriAPI.followDyh(id);

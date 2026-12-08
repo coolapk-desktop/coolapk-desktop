@@ -26,7 +26,10 @@ vi.mock('../../../api/coolapk', () => ({
 }));
 vi.mock('../../../utils/toast', () => ({ showToast: mocks.toast }));
 vi.mock('../../../utils/confirm', () => ({ requestConfirmation: mocks.confirm }));
-vi.mock('../../../utils/platform', () => ({ getPlatformInfo: () => Promise.resolve({ os: 'linux', arch: 'x86_64' }) }));
+vi.mock('../../../utils/platform', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../../../utils/platform')>(),
+  getPlatformInfo: () => Promise.resolve({ os: 'linux', arch: 'x86_64' }),
+}));
 
 import AgentSettingsPage from '../AgentSettingsPage.vue';
 

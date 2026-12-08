@@ -159,6 +159,8 @@ export interface AppSettings {
   myRecentPinned: boolean;
   moreExpanded: boolean;
   reduceMotion: boolean;
+  /** 移动端互动按钮（点赞、收藏、关注、投票等）的触感震动反馈开关。 */
+  hapticFeedback: boolean;
   /** 页面切换与卡片展开收起动效风格：fluid 为流畅共享容器，native 为官方原生详情过渡。 */
   pageTransitionStyle: PageTransitionStyle;
   accentColor: AccentColor;

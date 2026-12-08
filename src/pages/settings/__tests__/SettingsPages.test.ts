@@ -1,7 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { invoke } from '@tauri-apps/api/core';
+import { invoke, isTauri } from '@tauri-apps/api/core';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import { APP_VERSION } from '../../../constants/version';
 import { SHORTCUT_DEFINITIONS } from '../../../utils/shortcuts';
@@ -902,5 +902,47 @@ describe('设置页面交互', () => {
     await flushPromises();
     expect(wrapper.text()).toContain('暂无保存的账户');
     expect(mocks.listAccounts).toHaveBeenCalled();
+  });
+
+  it('外观页展示默认关闭的按钮震动反馈开关，移动端开启时触发一次确认震动且关闭静音', async () => {
+    const { wrapper: desktopWrapper, settings: desktopSettings } = mountPage(AppearanceSettingsPage);
+    try {
+      const desktopSwitch = desktopWrapper.get<HTMLInputElement>('input[aria-label="按钮震动反馈"]');
+      expect(desktopSettings.settings.hapticFeedback).toBe(false);
+      expect(desktopSwitch.element.checked).toBe(false);
+      await desktopSwitch.setValue(true);
+      expect(desktopSettings.settings.hapticFeedback).toBe(true);
+      expect(invoke).not.toHaveBeenCalledWith('trigger_haptic_feedback', expect.anything());
+    } finally { desktopWrapper.unmount(); }
+
+    localStorage.clear();
+    const uaSpy = vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Linux; Android 16)');
+    const platformSpy = vi.spyOn(navigator, 'platform', 'get').mockReturnValue('Linux armv8l');
+    const touchDescriptor = Object.getOwnPropertyDescriptor(navigator, 'maxTouchPoints');
+    Object.defineProperty(navigator, 'maxTouchPoints', { configurable: true, value: 5 });
+    vi.mocked(isTauri).mockReturnValue(true);
+    vi.mocked(invoke).mockClear();
+    const { wrapper, settings } = mountPage(AppearanceSettingsPage);
+    try {
+      const hapticSwitch = wrapper.get<HTMLInputElement>('input[aria-label="按钮震动反馈"]');
+      expect(settings.settings.hapticFeedback).toBe(false);
+      expect(hapticSwitch.element.checked).toBe(false);
+
+      await hapticSwitch.setValue(true);
+      expect(settings.settings.hapticFeedback).toBe(true);
+      expect(invoke).toHaveBeenCalledWith('trigger_haptic_feedback', { style: 'medium' });
+
+      vi.mocked(invoke).mockClear();
+      await hapticSwitch.setValue(false);
+      expect(settings.settings.hapticFeedback).toBe(false);
+      expect(invoke).not.toHaveBeenCalledWith('trigger_haptic_feedback', expect.anything());
+    } finally {
+      wrapper.unmount();
+      vi.mocked(isTauri).mockReturnValue(false);
+      uaSpy.mockRestore();
+      platformSpy.mockRestore();
+      if (touchDescriptor) Object.defineProperty(navigator, 'maxTouchPoints', touchDescriptor);
+      else delete (navigator as any).maxTouchPoints;
+    }
   });
 });

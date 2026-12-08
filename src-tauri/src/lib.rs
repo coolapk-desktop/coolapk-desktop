@@ -592,6 +592,14 @@ mod window_state_tests {
         assert_eq!(state["remember_window_state"], true);
         let _ = std::fs::remove_dir_all(root);
     }
+    #[test]
+    fn normalizes_haptic_feedback_styles() {
+        assert_eq!(super::normalize_haptic_style(None), "medium");
+        assert_eq!(super::normalize_haptic_style(Some("medium")), "medium");
+        assert_eq!(super::normalize_haptic_style(Some(" light ")), "light");
+        assert_eq!(super::normalize_haptic_style(Some("selection")), "selection");
+        assert_eq!(super::normalize_haptic_style(Some("unknown")), "medium");
+    }
 }
 
 #[tauri::command]
@@ -622,6 +630,76 @@ fn set_window_background_color(app: tauri::AppHandle, rgb: [u8; 3]) -> Result<()
     }
     #[cfg(not(target_os = "windows"))]
     let _ = (app, rgb);
+    Ok(())
+}
+
+fn normalize_haptic_style(style: Option<&str>) -> &'static str {
+    match style.map(str::trim) {
+        Some("light") => "light",
+        Some("selection") => "selection",
+        _ => "medium",
+    }
+}
+
+#[cfg(target_os = "ios")]
+fn trigger_ios_haptic_feedback(style: &'static str) {
+    use objc2::msg_send;
+    use objc2::rc::{Allocated, Retained};
+    use objc2::runtime::{AnyClass, AnyObject};
+
+    unsafe {
+        if style == "selection" {
+            let Some(cls) = AnyClass::get(c"UISelectionFeedbackGenerator") else {
+                return;
+            };
+            let allocated: Allocated<AnyObject> = msg_send![cls, alloc];
+            let generator: Option<Retained<AnyObject>> = msg_send![allocated, init];
+            if let Some(generator) = generator {
+                let _: () = msg_send![&generator, prepare];
+                let _: () = msg_send![&generator, selectionChanged];
+            }
+        } else {
+            // UIImpactFeedbackStyle: 0 = Light, 1 = Medium
+            let impact_style: isize = if style == "light" { 0 } else { 1 };
+            let Some(cls) = AnyClass::get(c"UIImpactFeedbackGenerator") else {
+                return;
+            };
+            let allocated: Allocated<AnyObject> = msg_send![cls, alloc];
+            let generator: Option<Retained<AnyObject>> =
+                msg_send![allocated, initWithStyle: impact_style];
+            if let Some(generator) = generator {
+                let _: () = msg_send![&generator, prepare];
+                let _: () = msg_send![&generator, impactOccurred];
+            }
+        }
+    }
+}
+
+#[tauri::command]
+async fn trigger_haptic_feedback(
+    app: tauri::AppHandle,
+    style: Option<String>,
+) -> Result<(), String> {
+    let style = normalize_haptic_style(style.as_deref());
+    #[cfg(target_os = "android")]
+    {
+        coolapk::commands::call_android_update_method(
+            &app,
+            "triggerHapticFeedback",
+            style.to_string(),
+        )
+        .await?;
+    }
+    #[cfg(target_os = "ios")]
+    {
+        if let Some(window) = app.get_webview_window("main") {
+            let _ = window.run_on_main_thread(move || {
+                trigger_ios_haptic_feedback(style);
+            });
+        }
+    }
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    let _ = (app, style);
     Ok(())
 }
 
@@ -1617,6 +1695,7 @@ pub fn run() {
             set_window_background_color,
             system_theme::get_linux_system_theme,
             set_android_system_bar_theme,
+            trigger_haptic_feedback,
             get_android_safe_area,
             log_android_runtime_info,
             pick_font_family,

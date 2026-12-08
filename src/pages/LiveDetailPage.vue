@@ -53,6 +53,7 @@
 
 <script setup lang="ts">
 import { vPullRefresh } from '../directives/pullRefresh';
+import { triggerHapticFeedback } from '../utils/haptics';
 import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import AppImage from '../components/common/AppImage.vue';
@@ -159,6 +160,7 @@ async function toggleReservation() {
   const id = getLiveId(liveDetail.value) || liveId.value;
   if (!id) return;
   const nextFollowed = !followed.value;
+  triggerHapticFeedback(nextFollowed ? 'medium' : 'light');
   pending.value = true;
   try {
     if (nextFollowed) await CoolapkTauriAPI.followLive(id);

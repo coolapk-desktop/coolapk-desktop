@@ -219,6 +219,7 @@ import { useSettingsStore } from '../../stores/settings';
 import { useAppStore } from '../../stores/app';
 import { productRelationKey, useUserRelationsStore } from '../../stores/userRelations';
 import { getErrorMessage } from '../../utils/errors';
+import { triggerHapticFeedback } from '../../utils/haptics';
 import { extractFeedImageInputs, type FeedImageInput } from '../../utils/livePhoto';
 import { registerOpenComments, touchActiveComments, isCommentHostVisible } from '../../utils/activeCommentTracker';
 import { normalizeCoolapkNativeRoute, normalizeCoolapkPageRoute, normalizeCoolapkRoute } from '../../utils/coolapkRoute';
@@ -603,6 +604,7 @@ async function toggleFav() {
   if (favoritePending.value) return;
   const id = String(props.answer.id || '');
   if (!id) return;
+  triggerHapticFeedback('light');
   if (!isFav.value) {
     await openCollectionPicker(id);
     return;
@@ -663,6 +665,7 @@ async function confirmCollectionSelection(selectedIds: string[]) {
     showToast('请至少选择一个收藏夹', 'error');
     return;
   }
+  triggerHapticFeedback('medium');
   const previousIds = new Set(collectionInitialSelectedIds.value);
   const cancelIds = collectionInitialSelectedIds.value.filter((id) => !ids.includes(id));
   collectionPickerSubmitting.value = true;

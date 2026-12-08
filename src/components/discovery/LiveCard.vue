@@ -66,6 +66,7 @@ import AppImage from '../common/AppImage.vue';
 import { useAuthStore } from '../../stores/auth';
 import { getErrorMessage } from '../../utils/errors';
 import { showToast } from '../../utils/toast';
+import { triggerHapticFeedback } from '../../utils/haptics';
 import type { DiscoveryEntity } from '../../types/discovery';
 import {
   formatLiveCount,
@@ -154,6 +155,7 @@ async function handleAction() {
   }
   if (pending.value) return;
   const nextFollowed = !followed.value;
+  triggerHapticFeedback(nextFollowed ? 'medium' : 'light');
   pending.value = true;
   try {
     if (nextFollowed) await CoolapkTauriAPI.followLive(liveId.value);

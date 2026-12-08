@@ -57,6 +57,7 @@ import { prefersReducedMotion } from '../../utils/compositorMotion';
 import { useAuthStore } from '../../stores/auth';
 import { showToast } from '../../utils/toast';
 import { getErrorMessage } from '../../utils/errors';
+import { triggerHapticFeedback } from '../../utils/haptics';
 
 const authStore = useAuthStore();
 const detailActionsHidden = inject(mobileDetailActionsHiddenKey, ref(false));
@@ -177,6 +178,7 @@ async function toggleLike() {
   const prevLiked = isLiked.value;
   const prevCount = likeCount.value;
   const nextLiked = !prevLiked;
+  triggerHapticFeedback(nextLiked ? 'medium' : 'light');
   isLiked.value = nextLiked;
   likeCount.value = Math.max(0, prevCount + (nextLiked ? 1 : -1));
   likePending.value = true;

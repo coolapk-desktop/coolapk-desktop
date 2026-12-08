@@ -2,6 +2,7 @@ import type { ObjectDirective } from 'vue';
 import { isMobileLayout } from '../composables/useOfficialMobileFeedDetail';
 import { useSettingsStore } from '../stores/settings';
 import { isTouchMobilePlatform } from '../utils/platform';
+import { triggerHapticFeedback } from '../utils/haptics';
 
 export interface PullRefreshOptions {
   refresh: () => unknown | Promise<unknown>;
@@ -22,7 +23,7 @@ export function bindPullRefresh(root: HTMLElement, options: () => PullRefreshOpt
   const originalPosition = root.style.position;
   if (getComputedStyle(root).position === 'static' || !getComputedStyle(root).position) root.style.position = 'relative';
   let indicator: HTMLDivElement | undefined;
-  let gesture: { x: number; y: number; id: number; direction: 'pending' | 'vertical'; distance: number; top: number; left: number } | undefined;
+  let gesture: { x: number; y: number; id: number; direction: 'pending' | 'vertical'; distance: number; top: number; left: number; thresholdHapticFired: boolean } | undefined;
   let suppressClickUntil = 0;
   let refreshing = false, disposed = false, settling: ReturnType<typeof setTimeout> | undefined;
   const excluded = 'nav, .feed-tabs-wrapper, .header-tabs, .app-tabs, input, textarea, select, [contenteditable="true"], [role="slider"], video, .feed-video-card, .dialog-wrapper, .image-viewer, [inert], [aria-hidden="true"]';
@@ -95,7 +96,7 @@ export function bindPullRefresh(root: HTMLElement, options: () => PullRefreshOpt
       const bounds = header.getBoundingClientRect();
       if (bounds.height && bounds.top <= top + 1 && bounds.bottom > top && bounds.left < rect.right && bounds.right > rect.left) top = bounds.bottom;
     }
-    gesture = { x: point.clientX, y: point.clientY, id: point.identifier, direction: 'pending', distance: 0, top: top - rootRect.top + root.scrollTop, left: rect.left - rootRect.left + rect.width / 2 + root.scrollLeft };
+    gesture = { x: point.clientX, y: point.clientY, id: point.identifier, direction: 'pending', distance: 0, top: top - rootRect.top + root.scrollTop, left: rect.left - rootRect.left + rect.width / 2 + root.scrollLeft, thresholdHapticFired: false };
   }
   function move(event: TouchEvent) {
     if (!gesture) return;
@@ -113,6 +114,12 @@ export function bindPullRefresh(root: HTMLElement, options: () => PullRefreshOpt
     event.preventDefault();
     event.stopPropagation();
     gesture.distance = Math.max(0, dy - 8) * .5;
+    if (gesture.distance > 64 && !gesture.thresholdHapticFired) {
+      gesture.thresholdHapticFired = true;
+      triggerHapticFeedback('selection');
+    } else if (gesture.distance < 56) {
+      gesture.thresholdHapticFired = false;
+    }
     show(gesture.distance, gesture.top, gesture.left);
   }
   async function end(event: TouchEvent) {

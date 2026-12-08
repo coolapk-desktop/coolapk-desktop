@@ -220,6 +220,7 @@ import { useSettingsStore } from '../../stores/settings';
 import { showToast } from '../../utils/toast';
 import { getErrorMessage } from '../../utils/errors';
 import { syncFavoriteToFeed } from '../../utils/feedFavorite';
+import { triggerHapticFeedback } from '../../utils/haptics';
 
 const router = useRouter();
 
@@ -353,6 +354,7 @@ async function toggleFavorite() {
   if (!authStore.isLoggedIn) { authStore.openLoginModal(); return; }
   if (favoriteBusy.value) return;
   const target = !favorite.value;
+  triggerHapticFeedback(target ? 'medium' : 'light');
   favoriteBusy.value = true;
   try {
     const response: any = await CoolapkTauriAPI.setFeedCloudFavorite(props.feedId, target, 'goodsList');

@@ -208,6 +208,7 @@ import { extractFeedImageInputs } from '../../utils/livePhoto';
 import { registerOpenComments, touchActiveComments } from '../../utils/activeCommentTracker';
 import { queueFavoriteContentIndexEntry, removeFavoriteContentIndexEntry } from '../../utils/favoriteContentIndex';
 import { syncFavoriteToFeed } from '../../utils/feedFavorite';
+import { triggerHapticFeedback } from '../../utils/haptics';
 
 const router = useRouter();
 
@@ -297,6 +298,7 @@ async function toggleFav() {
 
   const id = String(props.feed.id);
   const target = !isFav.value;
+  triggerHapticFeedback('light');
   const feedType = String(props.feed.entityType || props.feed.feedType || 'feed');
   const trace = String(props.feed.trace || props.feed.extra_key || '');
 
@@ -381,6 +383,7 @@ async function confirmCollectionSelection(selectedIds: string[]) {
     showToast('请至少选择一个收藏夹', 'error');
     return;
   }
+  triggerHapticFeedback(ids.length > 0 ? 'medium' : 'light');
 
   const cancelIds = collectionInitialSelectedIds.value.filter((id) => !ids.includes(id));
   const feedType = String(props.feed.entityType || props.feed.feedType || 'feed');

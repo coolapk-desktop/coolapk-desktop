@@ -101,6 +101,7 @@ import { CoolapkTauriAPI } from '../../api/coolapk';
 import { useAuthStore } from '../../stores/auth';
 import { showToast } from '../../utils/toast';
 import { getErrorMessage } from '../../utils/errors';
+import { triggerHapticFeedback } from '../../utils/haptics';
 import VoteOptionDialog from './VoteOptionDialog.vue';
 
 const props = defineProps<{
@@ -211,10 +212,12 @@ function toggleOption(option: any) {
   const id = optionKey(option);
   if (!id || submitted.value || submitting.value || votingEnded()) return;
   if (selectedIds.value.includes(id)) {
+    triggerHapticFeedback('selection');
     selectedIds.value = selectedIds.value.filter((value) => value !== id);
     return;
   }
   if (maxSelect.value === 1) {
+    triggerHapticFeedback('selection');
     selectedIds.value = [id];
     return;
   }
@@ -222,6 +225,7 @@ function toggleOption(option: any) {
     showToast(`最多选择 ${maxSelect.value} 项`, 'warning');
     return;
   }
+  triggerHapticFeedback('selection');
   selectedIds.value = [...selectedIds.value, id];
 }
 
@@ -232,6 +236,7 @@ async function submitVote() {
     return;
   }
 
+  triggerHapticFeedback('medium');
   const id = voteId.value;
   submitting.value = true;
   try {

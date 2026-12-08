@@ -35,6 +35,7 @@ import { computed, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import type { FeedItem } from '../../types/feed';
 import { CoolapkTauriAPI } from '../../api/coolapk';
+import { triggerHapticFeedback } from '../../utils/haptics';
 import AppImage from '../common/AppImage.vue';
 import { useAppStore } from '../../stores/app';
 import { useAuthStore } from '../../stores/auth';
@@ -155,6 +156,7 @@ async function toggleTargetFollow(target: any) {
   if (!id || targetFollowPending.value[id]) return;
   const previous = isTargetFollowed(target);
   const next = !previous;
+  triggerHapticFeedback(next ? 'medium' : 'light');
   targetFollowStates.value = { ...targetFollowStates.value, [id]: next };
   targetFollowPending.value = { ...targetFollowPending.value, [id]: true };
   try {

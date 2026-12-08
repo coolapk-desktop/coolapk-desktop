@@ -20,6 +20,7 @@ import android.provider.MediaStore
 import android.provider.Settings
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
+import android.view.HapticFeedbackConstants
 import android.view.RoundedCorner
 import android.view.View
 import android.view.WindowManager
@@ -258,6 +259,23 @@ class MainActivity : TauriActivity() {
     @Keep
     fun setSystemBarTheme(theme: String): String {
         runOnUiThread { applySystemBarTheme(theme.startsWith("dark"), theme.contains("-profile"), theme.endsWith("-dimmed"), theme == "image-viewer") }
+        return "ok"
+    }
+
+    // Rust 通过 JNI 按名称调用，Release 混淆时必须保留方法名称和实现。
+    // 使用系统触感反馈而非直接驱动 Vibrator：无需 VIBRATE 权限，自动适配线性马达并遵循系统触感开关。
+    @Keep
+    fun triggerHapticFeedback(style: String): String {
+        val constant = when (style) {
+            "selection" -> HapticFeedbackConstants.CLOCK_TICK
+            "light" -> HapticFeedbackConstants.KEYBOARD_TAP
+            else -> HapticFeedbackConstants.VIRTUAL_KEY
+        }
+        runOnUiThread {
+            if (isFinishing || isDestroyed) return@runOnUiThread
+            val target = mainWebView?.get()?.takeIf { it.isAttachedToWindow } ?: window?.decorView
+            target?.performHapticFeedback(constant, HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING)
+        }
         return "ok"
     }
 

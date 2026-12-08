@@ -220,6 +220,7 @@ import { getNotificationExternalUrl, getNotificationFeedId, getNotificationFeedT
 import { markNotificationRead } from '../utils/notificationRead';
 import { requestConfirmation } from '../utils/confirm';
 import { showToast } from '../utils/toast';
+import { triggerHapticFeedback } from '../utils/haptics';
 import AppButton from '../components/common/AppButton.vue';
 import AppAvatar from '../components/common/AppAvatar.vue';
 import AppImage from '../components/common/AppImage.vue';
@@ -414,6 +415,7 @@ async function toggleTargetLike(target: NotificationActionTarget, key: string) {
   if (pending.has(key)) return;
   const previous = likedTargets.value.get(key);
   const liked = !(previous ?? target.liked);
+  triggerHapticFeedback(liked ? 'medium' : 'light');
   pending.add(key);
   likedTargets.value.set(key, liked);
   try {

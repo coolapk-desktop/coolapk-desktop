@@ -560,6 +560,7 @@ import { ref, computed, onDeactivated, onMounted, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { isWebBuild, renewSession } from '../api/runtime';
 import { CoolapkTauriAPI } from '../api/coolapk';
+import { triggerHapticFeedback } from '../utils/haptics';
 import { useAppStore } from '../stores/app';
 import { useAuthStore } from '../stores/auth';
 import { useDownloadStore, type EnqueueResult } from '../stores/downloads';
@@ -1305,6 +1306,7 @@ async function toggleFavorite() {
   if (favoriteLoading.value || !packageName.value) return;
 
   const prev = isFavorited.value;
+  triggerHapticFeedback(!prev ? 'medium' : 'light');
   favoriteLoading.value = true;
 
   try {
@@ -1337,6 +1339,7 @@ async function toggleFollow() {
     return;
   }
   const follow = !isFollowed.value;
+  triggerHapticFeedback(follow ? 'medium' : 'light');
   followLoading.value = true;
   try {
     await CoolapkTauriAPI.setApkFollow(apkId, follow);

@@ -137,6 +137,7 @@ import { computed, nextTick, onDeactivated, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { provideDetailImageScope } from '../composables/useNoImageMode';
 import { CoolapkTauriAPI } from '../api/coolapk';
+import { triggerHapticFeedback } from '../utils/haptics';
 import AppButton from '../components/common/AppButton.vue';
 import AppDialog from '../components/common/AppDialog.vue';
 import EmptyState from '../components/common/EmptyState.vue';
@@ -392,6 +393,7 @@ async function toggleFollow() {
   const previous = isFollowed.value;
   const previousCount = followCount.value;
   const next = !previous;
+  triggerHapticFeedback(next ? 'medium' : 'light');
   isFollowed.value = next;
   followCount.value = Math.max(0, previousCount + (next ? 1 : -1));
   followPending.value = true;

@@ -485,6 +485,7 @@ import { queueFavoriteContentIndexEntry, removeFavoriteContentIndexEntry } from 
 import { syncFavoriteToFeed as writeFavoriteToFeed } from '../../utils/feedFavorite';
 import { getFeedFavoriteState, setFeedFavoriteState } from '../../stores/feedFavorites';
 import { captureRouteTransitionAnchor } from '../../utils/containerTransform';
+import { triggerHapticFeedback } from '../../utils/haptics';
 
 const settingsStore = useSettingsStore();
 const appStore = useAppStore();
@@ -1499,6 +1500,7 @@ async function toggleFav() {
 
   const id = String(props.feed.id);
   const target = !isFav.value;
+  triggerHapticFeedback('light');
   const feedType = String((props.feed as any).entityType || (props.feed as any).feedType || 'feed');
   const trace = String((props.feed as any).trace || (props.feed as any).extra_key || '');
 
@@ -1573,6 +1575,7 @@ async function confirmCollectionSelection(selectedIds: string[]) {
     showToast('请至少选择一个收藏夹', 'error');
     return;
   }
+  triggerHapticFeedback(ids.length > 0 ? 'medium' : 'light');
 
   const previousIds = new Set(collectionInitialSelectedIds.value);
   const cancelIds = collectionInitialSelectedIds.value.filter((id) => !ids.includes(id));

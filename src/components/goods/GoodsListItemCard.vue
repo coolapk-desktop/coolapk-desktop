@@ -67,6 +67,7 @@ import { CoolapkTauriAPI } from '../../api/coolapk';
 import { showToast } from '../../utils/toast';
 import { getErrorMessage } from '../../utils/errors';
 import { getRankingProduct } from '../../utils/goodsRanking';
+import { triggerHapticFeedback } from '../../utils/haptics';
 
 const props = withDefaults(
   defineProps<{
@@ -136,6 +137,7 @@ async function handleVote() {
     return;
   }
   const target = !isVoted.value;
+  triggerHapticFeedback(target ? 'medium' : 'light');
   voting.value = true;
   try {
     await CoolapkTauriAPI.voteGoodsListItem(id, itemId, target ? 1 : -1);

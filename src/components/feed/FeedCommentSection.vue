@@ -617,6 +617,7 @@ import { createEditorTextNodes } from "../../utils/editorTextNodes";
 import { ref, computed, watch, onMounted, onUnmounted, onActivated, onDeactivated, nextTick, getCurrentInstance } from 'vue';
 import { trackInitialScrollAnchor } from '../../utils/initialScrollAnchor';
 import { routeNavigationIsHistory } from '../../utils/routeScroll';
+import { triggerHapticFeedback } from '../../utils/haptics';
 import { useRouter } from 'vue-router';
 import { loadStatisticsReplies } from '../../utils/feedStatistics';
 import { htmlToPlainText } from '../../utils/htmlText';
@@ -1328,6 +1329,7 @@ async function toggleLike(item: any) {
     liked: !previous.liked,
     count: Math.max(0, previous.count + (previous.liked ? -1 : 1)),
   };
+  triggerHapticFeedback(next.liked ? 'medium' : 'light');
   likeStates.value = { ...likeStates.value, [key]: next };
   likePending.value = { ...likePending.value, [key]: true };
 

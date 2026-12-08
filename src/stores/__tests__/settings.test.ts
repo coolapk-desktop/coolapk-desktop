@@ -667,4 +667,11 @@ describe('settings store', () => {
     expect(store.settings.ignoredUpdateVersion).toBe('');
     expect(store.settings.ignoreAllUpdates).toBe(false);
   });
+
+  it('按钮震动反馈默认关闭，保留已保存布尔值并忽略非法值', () => {
+    expect(normalizeSettings({}).hapticFeedback).toBe(false);
+    expect(normalizeSettings({ hapticFeedback: false }).hapticFeedback).toBe(false);
+    expect(normalizeSettings({ hapticFeedback: true }).hapticFeedback).toBe(true);
+    expect(normalizeSettings({ hapticFeedback: 'on' }).hapticFeedback).toBe(false);
+  });
 });

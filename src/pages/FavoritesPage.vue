@@ -717,6 +717,7 @@ import type {
 import { requestConfirmation } from '../utils/confirm';
 import { getErrorMessage } from '../utils/errors';
 import { showToast } from '../utils/toast';
+import { triggerHapticFeedback } from '../utils/haptics';
 import { isRatingFeedEntity } from '../utils/rating';
 import { favoriteFeedCursorId, favoriteFeedId, loadAllFavoriteCollections } from '../utils/favoriteFeeds';
 import { getFeedInteractionType } from '../utils/feedInteractions';
@@ -1701,6 +1702,7 @@ async function fetchCollectionDetail() {
 
 async function toggleFollowCollection() {
   if (!activeCollectionId.value || collectionFollowPending.value) return;
+  triggerHapticFeedback(!collectionFollowed.value ? 'medium' : 'light');
   collectionFollowPending.value = true;
   try {
     const action = collectionFollowed.value ? CoolapkTauriAPI.unfollowCollection : CoolapkTauriAPI.followCollection;
@@ -1722,6 +1724,7 @@ async function toggleFollowCollection() {
 
 async function toggleLikeCollection() {
   if (!activeCollectionId.value || collectionLikePending.value) return;
+  triggerHapticFeedback(!collectionLiked.value ? 'medium' : 'light');
   collectionLikePending.value = true;
   try {
     const action = collectionLiked.value ? CoolapkTauriAPI.unlikeCollection : CoolapkTauriAPI.likeCollection;
