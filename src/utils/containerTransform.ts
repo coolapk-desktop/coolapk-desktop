@@ -683,7 +683,12 @@ export function createRouteMorphCoordinator() {
         : (handoffBox ? { left: handoffBox.left, top: handoffBox.top, width: handoffBox.width, height: handoffBox.height, borderRadius: handoffBox.borderRadius } : localStageBox);
       const toBox = isExpand ? localStageBox : targetCardBox;
 
-      if (hideSourceEl && !fallbackUsed) {
+      const hasCardGhost = !androidFast && Boolean(anchor?.previewNode) && !fallbackUsed;
+      const needsSurfaceBg = isExpand || hasCardGhost;
+
+      // 仅在存在实体背板/卡片镜像覆盖原位时隐藏源卡片；
+      // Android 退场（或无卡片镜像的退场）跳过幽灵克隆，若仍隐藏源卡片并叠放不透明背板会闪出大片纯色白块。
+      if (hideSourceEl && !fallbackUsed && needsSurfaceBg) {
         saveStyle(hideSourceEl, ['visibility']);
         hideSourceEl.style.visibility = 'hidden';
       }
@@ -691,6 +696,7 @@ export function createRouteMorphCoordinator() {
       // 1. 底层背景页 + 压暗 scrim，营造层次与深度感
       const bgPageEl = isExpand ? leaveEl : enterEl;
       if (bgPageEl) {
+        const animateBgScale = !fallbackUsed && !androidFast;
         saveStyle(bgPageEl, ['position', 'inset', 'width', 'height', 'zIndex', 'pointerEvents', 'transformOrigin', 'willChange', 'transform']);
         bgPageEl.style.position = 'absolute';
         bgPageEl.style.inset = '0';
@@ -698,11 +704,11 @@ export function createRouteMorphCoordinator() {
         bgPageEl.style.height = '100%';
         bgPageEl.style.zIndex = '1';
         bgPageEl.style.pointerEvents = 'none';
-        bgPageEl.style.transformOrigin = 'center center';
-        bgPageEl.style.willChange = 'transform';
 
-        const bgScale = handoff ? handoff.bgScale : (options.mobile ? 0.968 : 0.992);
-        if (!fallbackUsed && !androidFast) {
+        if (animateBgScale) {
+          const bgScale = handoff ? handoff.bgScale : (options.mobile ? 0.968 : 0.992);
+          bgPageEl.style.transformOrigin = 'center center';
+          bgPageEl.style.willChange = 'transform';
           animations.push(bgPageEl.animate(
             isExpand
               ? [{ transform: 'scale(1)' }, { transform: `scale(${bgScale})` }]
@@ -723,39 +729,42 @@ export function createRouteMorphCoordinator() {
         { duration, easing: FLUID_MOTION_EASING, fill: 'both' },
       ));
 
-      // 2. 实体不透明圆角载体背板（阻止半透明交叉溶解期间透出暗色 scrim；Android 走纯合成层缩放避免 clip-path）
-      const surfaceBgEl = document.createElement('div');
-      surfaceBgEl.className = 'route-container-surface-bg';
-      surfaceBgEl.style.width = `${stageWidth}px`;
-      surfaceBgEl.style.height = `${stageHeight}px`;
-      surfaceBgEl.style.backgroundColor = anchor?.backgroundColor || 'var(--surface, #ffffff)';
-      stageEl.appendChild(surfaceBgEl);
-      createdNodes.push(surfaceBgEl);
-      if (androidFast) {
-        surfaceBgEl.style.willChange = 'transform, opacity';
-        animations.push(surfaceBgEl.animate(
-          buildCompositorScaleKeyframes(
-            fromBox,
-            toBox,
-            stageWidth,
-            stageHeight,
-            fallbackUsed ? (isExpand ? [0.25, 1] : [1, 0]) : undefined,
-          ),
-          { duration, easing: FLUID_MOTION_EASING, fill: 'both' },
-        ));
-      } else {
-        animations.push(surfaceBgEl.animate(
-          buildContainerMorphKeyframes(fromBox, toBox, stageWidth, stageHeight, {
-            opacityRange: fallbackUsed
-              ? (isExpand ? [0.25, 1, 0, 0.45] : [1, 0, 0.35, 1])
-              : undefined,
-          }),
-          { duration, easing: FLUID_MOTION_EASING, fill: 'both' },
-        ));
+      // 2. 实体不透明圆角载体背板（阻止半透明交叉溶解期间透出暗色 scrim；
+      // 退场无卡片镜像时详情页自带不透明底色，直接淡出显露底层列表页与真实源卡片，避免露出空白背板闪白。）
+      if (needsSurfaceBg) {
+        const surfaceBgEl = document.createElement('div');
+        surfaceBgEl.className = 'route-container-surface-bg';
+        surfaceBgEl.style.width = `${stageWidth}px`;
+        surfaceBgEl.style.height = `${stageHeight}px`;
+        surfaceBgEl.style.backgroundColor = anchor?.backgroundColor || 'var(--surface, #ffffff)';
+        stageEl.appendChild(surfaceBgEl);
+        createdNodes.push(surfaceBgEl);
+        if (androidFast) {
+          surfaceBgEl.style.willChange = 'transform, opacity';
+          animations.push(surfaceBgEl.animate(
+            buildCompositorScaleKeyframes(
+              fromBox,
+              toBox,
+              stageWidth,
+              stageHeight,
+              fallbackUsed ? (isExpand ? [0.25, 1] : [1, 0]) : undefined,
+            ),
+            { duration, easing: FLUID_MOTION_EASING, fill: 'both' },
+          ));
+        } else {
+          animations.push(surfaceBgEl.animate(
+            buildContainerMorphKeyframes(fromBox, toBox, stageWidth, stageHeight, {
+              opacityRange: fallbackUsed
+                ? (isExpand ? [0.25, 1, 0, 0.45] : [1, 0, 0.35, 1])
+                : undefined,
+            }),
+            { duration, easing: FLUID_MOTION_EASING, fill: 'both' },
+          ));
+        }
       }
 
       // 3. 源卡片轻量镜像（桌面/非 Android 端在原卡片尺度段交叉淡出/淡入；Android 跳过深层 DOM 克隆和额外裁剪通道）
-      if (!androidFast && anchor?.previewNode && !fallbackUsed) {
+      if (hasCardGhost && anchor?.previewNode) {
         const ghostWrap = document.createElement('div');
         ghostWrap.className = 'route-container-ghost';
         const ghostW = parseFloat(anchor.previewNode.style.width) || targetCardBox.width;

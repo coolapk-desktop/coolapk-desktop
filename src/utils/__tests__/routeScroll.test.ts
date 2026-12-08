@@ -109,6 +109,26 @@ describe('route scroll restoration', () => {
     expect(detail.scrollTop).toBe(360);
   });
 
+  it('恢复位置时会跳过容器转场与边缘滑动遮罩图层', async () => {
+    document.body.innerHTML = '<main class="app-main-content"><div class="route-transition-stage"><div id="home"><div class="custom-scrollbar"></div></div></div></main>';
+    const home = document.querySelector<HTMLElement>('#home')!;
+    const list = home.querySelector<HTMLElement>('.custom-scrollbar')!;
+    list.scrollTop = 960;
+    saveRouteScrollPosition('/home-with-overlay');
+
+    const scrim = document.createElement('div');
+    scrim.className = 'edge-swipe-scrim';
+    const morphScrim = document.createElement('div');
+    morphScrim.className = 'route-container-scrim';
+    home.before(scrim, morphScrim);
+    list.scrollTop = 0;
+    vi.stubGlobal('requestAnimationFrame', vi.fn(() => 1));
+    vi.stubGlobal('cancelAnimationFrame', vi.fn());
+
+    await restoreRouteScrollPosition('/home-with-overlay');
+    expect(list.scrollTop).toBe(960);
+  });
+
   it.each(['new-page', 'comments-entry'])('快速切到 %s 后，旧页面的待执行恢复不能再写入位置', async destination => {
     document.body.innerHTML = '<main class="app-main-content"></main>';
     const root = document.querySelector<HTMLElement>('main')!;

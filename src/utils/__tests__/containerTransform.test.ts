@@ -373,4 +373,115 @@ describe('containerTransform', () => {
     expect(leaveDone).toHaveBeenCalledTimes(1);
     expect(enterDone).toHaveBeenCalledTimes(1);
   });
+
+  it('Android WebView 下详情退场不隐藏源卡片且不叠放实色背板，避免闪白屏', async () => {
+    vi.stubGlobal('navigator', { userAgent: 'Mozilla/5.0 (Linux; Android 15; SM-S9280) AppleWebKit/537.36' });
+
+    const stage = document.createElement('div');
+    mockRect(stage, { left: 0, top: 0, width: 390, height: 844 });
+
+    const listPage = document.createElement('div');
+    const sourceCard = document.createElement('article');
+    sourceCard.setAttribute('data-feed-id', '1022');
+    sourceCard.style.backgroundColor = 'rgb(255, 255, 255)';
+    mockRect(sourceCard, { left: 0, top: 80, width: 390, height: 680 });
+    listPage.appendChild(sourceCard);
+
+    const detailPage = document.createElement('div');
+    detailPage.style.backgroundColor = 'rgb(255, 255, 255)';
+    stage.appendChild(detailPage);
+    stage.appendChild(listPage);
+    document.body.appendChild(stage);
+
+    const origCreate = document.createElement.bind(document);
+    vi.spyOn(document, 'createElement').mockImplementation((tag: string, options?: any) => {
+      const el = origCreate(tag, options);
+      mockAnimate(el);
+      return el;
+    });
+    const listAnims = mockAnimate(listPage);
+    const detailAnims = mockAnimate(detailPage);
+
+    const coordinator = createRouteMorphCoordinator();
+    coordinator.prepare({
+      mode: 'container-collapse',
+      targetKey: 'feed:1022',
+      mobile: true,
+      fromPath: '/feed/1022',
+      toPath: '/',
+    });
+
+    const leaveDone = vi.fn();
+    const enterDone = vi.fn();
+    coordinator.onBeforeLeave(detailPage);
+    coordinator.onBeforeEnter(listPage);
+    coordinator.onLeave(detailPage, leaveDone);
+    coordinator.onEnter(listPage, enterDone);
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(listAnims).toHaveLength(0);
+    expect(listPage.style.willChange).toBe('');
+    expect(sourceCard.style.visibility).toBe('');
+    expect(stage.querySelector('.route-container-surface-bg')).toBeNull();
+    expect(stage.querySelector('.route-container-ghost')).toBeNull();
+    expect(stage.querySelector('.route-container-scrim')).not.toBeNull();
+    expect(detailAnims).toHaveLength(1);
+    expect(detailAnims[0]!.keyframes.every((frame) => frame.clipPath === undefined)).toBe(true);
+
+    detailAnims[0]!.finish();
+    expect(leaveDone).toHaveBeenCalledTimes(1);
+    expect(enterDone).toHaveBeenCalledTimes(1);
+    expect(isRouteContainerMorphing.value).toBe(false);
+  });
+
+  it('非 Android 退场遇到超大节点卡片未生成预览镜像时，不隐藏源卡片也不叠放空白背板', async () => {
+    const stage = document.createElement('div');
+    mockRect(stage, { left: 0, top: 0, width: 900, height: 700 });
+
+    const listPage = document.createElement('div');
+    const sourceCard = document.createElement('article');
+    sourceCard.setAttribute('data-feed-id', '400');
+    sourceCard.style.backgroundColor = 'rgb(255, 255, 255)';
+    for (let i = 0; i < 360; i += 1) {
+      sourceCard.appendChild(document.createElement('span'));
+    }
+    mockRect(sourceCard, { left: 20, top: 100, width: 520, height: 420 });
+    listPage.appendChild(sourceCard);
+
+    const detailPage = document.createElement('div');
+    detailPage.style.backgroundColor = 'rgb(255, 255, 255)';
+    stage.appendChild(detailPage);
+    stage.appendChild(listPage);
+    document.body.appendChild(stage);
+
+    const origCreate = document.createElement.bind(document);
+    vi.spyOn(document, 'createElement').mockImplementation((tag: string, options?: any) => {
+      const el = origCreate(tag, options);
+      mockAnimate(el);
+      return el;
+    });
+    mockAnimate(listPage);
+    const detailAnims = mockAnimate(detailPage);
+
+    const coordinator = createRouteMorphCoordinator();
+    coordinator.prepare({
+      mode: 'container-collapse',
+      targetKey: 'feed:400',
+      mobile: false,
+      fromPath: '/feed/400',
+      toPath: '/',
+    });
+
+    coordinator.onLeave(detailPage, vi.fn());
+    coordinator.onEnter(listPage, vi.fn());
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(sourceCard.style.visibility).toBe('');
+    expect(stage.querySelector('.route-container-ghost')).toBeNull();
+    expect(stage.querySelector('.route-container-surface-bg')).toBeNull();
+    expect(detailAnims).toHaveLength(1);
+    coordinator.cancel();
+  });
 });

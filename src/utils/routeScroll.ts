@@ -28,6 +28,10 @@ const SCROLL_CONTAINER_SELECTOR = '[data-route-scroll], .custom-scrollbar';
 const SCROLL_FRAME_SELECTOR = '.app-page-content, .route-transition-stage';
 const LEAVING_ROUTE_SELECTOR = [
   '[data-route-leaving]',
+  '.route-container-scrim',
+  '.route-container-surface-bg',
+  '.route-container-ghost',
+  '.edge-swipe-scrim',
   '.feed-detail-forward-leave-active',
   '.feed-detail-back-leave-active',
   '.feed-detail-desktop-leave-active',
