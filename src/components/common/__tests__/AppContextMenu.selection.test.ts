@@ -101,3 +101,63 @@ it('手机选区菜单文案精简为「复制/酷安内搜索/浏览器搜索/�
     expect(labels).toEqual(['复制', '酷安内搜索', '浏览器搜索', '复制为 Markdown']);
   } finally { view.dispose(); }
 });
+
+it.each(['菜单打开前已有选区', '菜单打开后调整选区', '点复制时选区刚更新'])('移动端评论只复制最终选区（%s）', async (timing) => {
+  vi.mocked(window.getSelection).mockRestore();
+  const selection = window.getSelection()!;
+  const wrapper = mount(AppContextMenu, { attachTo: document.body });
+  const comment = document.createElement('div');
+  comment.dataset.contextKind = 'comment';
+  comment.dataset.contextCommentId = '93';
+  comment.dataset.commentText = 'v2.4.3 (<a href="https://example.com">查看链接</a> 密码quick)';
+  comment.innerHTML = `<div class="comment-text">${comment.dataset.commentText}</div>`;
+  document.body.appendChild(comment);
+  const body = comment.querySelector('.comment-text')!;
+  const textNode = body.lastChild!;
+  const start = textNode.textContent!.indexOf('quick');
+  try {
+    if (timing === '菜单打开前已有选区') selection.setBaseAndExtent(textNode, start, textNode, start + 5);
+    if (timing === '菜单打开后调整选区') selection.setBaseAndExtent(textNode, 0, textNode, start + 5);
+    body.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    await wrapper.vm.$nextTick();
+    const menu = document.querySelector('.app-context-menu.is-comment-sheet')!;
+    const copyItem = Array.from(menu.querySelectorAll('button')).find(button => button.textContent?.trim() === '复制')!;
+
+    if (timing !== '菜单打开前已有选区') selection.setBaseAndExtent(textNode, start, textNode, start + 5);
+    if (timing === '菜单打开后调整选区') document.dispatchEvent(new Event('selectionchange'));
+    if (timing === '点复制时选区刚更新') copyItem.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    // 模拟系统在按钮 click 前清除选区。
+    selection.removeAllRanges();
+    document.dispatchEvent(new Event('selectionchange'));
+    copyItem.click();
+    expect(mocks.writeText).toHaveBeenCalledExactlyOnceWith('quick');
+  } finally {
+    selection.removeAllRanges();
+    wrapper.unmount();
+    comment.remove();
+  }
+});
+
+it('其他回复有选区时，复制当前评论的纯文本和换行', async () => {
+  vi.mocked(window.getSelection).mockRestore();
+  const selection = window.getSelection()!;
+  const wrapper = mount(AppContextMenu, { attachTo: document.body });
+  const comment = document.createElement('div');
+  comment.dataset.contextKind = 'comment';
+  comment.dataset.contextCommentId = '93';
+  comment.dataset.commentText = '第一行<br><a href="https://example.com">查看链接</a> &amp; 密码quick';
+  comment.innerHTML = `<div class="comment-text">${comment.dataset.commentText}</div><div data-context-kind="comment">另一条回复</div>`;
+  document.body.appendChild(comment);
+  try {
+    selection.selectAllChildren(comment.lastChild!);
+    comment.querySelector('.comment-text')!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    await wrapper.vm.$nextTick();
+    const buttons = Array.from(document.querySelectorAll<HTMLButtonElement>('.app-context-menu.is-comment-sheet button'));
+    buttons.find(button => button.textContent?.trim() === '复制')!.click();
+    expect(mocks.writeText).toHaveBeenCalledExactlyOnceWith('第一行\n查看链接 & 密码quick');
+  } finally {
+    selection.removeAllRanges();
+    wrapper.unmount();
+    comment.remove();
+  }
+});

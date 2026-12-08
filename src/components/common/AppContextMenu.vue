@@ -12,6 +12,7 @@
         role="menu"
         :aria-label="menu.kind === 'comment' ? '评论操作' : undefined"
         @contextmenu.prevent
+        @pointerdown="rememberCommentSelection"
         @mousedown.stop
       >
         <div v-if="menu.commentSheet" class="comment-sheet-chrome" aria-hidden="true">
@@ -51,6 +52,7 @@ import { openFeedDetail } from '../../utils/feedNavigation';
 import { captureImageViewerAnchor } from '../../utils/imageViewerTransform';
 import { showToast } from '../../utils/toast';
 import { getOriginalImageUrl } from '../../utils/image';
+import { htmlToPlainText } from '../../utils/htmlText';
 import { usePlatformShortcuts } from '../../utils/shortcuts';
 import { useShortcutHints } from '../../composables/useShortcutHints';
 import { refreshPageTabGeneration } from '../../utils/pageTabs';
@@ -101,7 +103,7 @@ type MenuItem = {
   separator?: boolean;
   danger?: boolean;
   disabled?: boolean;
-  action?: () => void | Promise<unknown>;
+  action?: (context: ContextState) => void | Promise<unknown>;
 };
 
 type MenuData = ContextState & { items: MenuItem[]; mobileSelection: boolean; commentSheet: boolean; width: number; origin: string };
@@ -128,6 +130,15 @@ const menuStyle = computed(() => menu.value?.commentSheet ? undefined : ({
 
 function selectedText(): string {
   return window.getSelection?.()?.toString().trim() || '';
+}
+
+function getCommentSelection(comment?: HTMLElement): string {
+  const selection = window.getSelection();
+  if (!comment || !selection?.rangeCount || selection.isCollapsed) return '';
+  const { startContainer, endContainer } = selection.getRangeAt(0);
+  const belongsToComment = (node: Node) => (node instanceof Element ? node : node.parentElement)?.closest('[data-context-kind="comment"]') === comment;
+  // 楼中楼嵌套在一级评论里，选区两端必须属于菜单对应的同一条评论。
+  return belongsToComment(startContainer) && belongsToComment(endContainer) ? selection.toString() : '';
 }
 
 function parseImageUrls(raw: string): string[] {
@@ -211,7 +222,7 @@ function buildContext(event: ContextPoint): ContextState | null {
       x: event.clientX,
       y: event.clientY,
       kind: 'comment',
-      selectedText: text,
+      selectedText: getCommentSelection(comment),
       linkUrl: '',
       linkText: '',
       imageUrl: '',
@@ -357,7 +368,7 @@ function buildContext(event: ContextPoint): ContextState | null {
   };
 }
 
-function item(id: string, label: string, icon: string, action: () => void | Promise<unknown>, extra: Partial<MenuItem> = {}): MenuItem {
+function item(id: string, label: string, icon: string, action: NonNullable<MenuItem['action']>, extra: Partial<MenuItem> = {}): MenuItem {
   return { id, label, icon, action, ...extra };
 }
 
@@ -435,7 +446,7 @@ function createItems(state: ContextState): MenuItem[] {
           ]
         : []),
       item('reply-comment', '评论', 'fas fa-reply', () => replyComment(state)),
-      item('copy-comment', '复制', 'far fa-copy', () => copyText(state.commentText)),
+      item('copy-comment', '复制', 'far fa-copy', ({ selectedText }) => copyText(getCommentSelection(comment) || selectedText || htmlToPlainText(state.commentText, true).trim())),
     ];
     if (comment?.dataset.canShareReply === 'true' && /^[1-9]\d*$/.test(state.commentId) && /^[1-9]\d*$/.test(state.feedId)) {
       items.push(item('view-reply-conversation', '查看会话', 'far fa-comments', () => router.push({ name: 'ReplyConversation', params: { feedId: state.feedId, replyId: state.commentId } })));
@@ -849,14 +860,23 @@ function positionSelectionMenu() {
   current.y = rect.top - gap - height >= top ? rect.top - gap - height : rect.bottom + gap + height <= bottom ? rect.bottom + gap : Math.max(top, bottom - height);
 }
 
+function rememberCommentSelection() {
+  const current = menu.value;
+  if (current?.kind !== 'comment') return;
+  // 系统可能在点按按钮时清除高亮，保留本次菜单内最后一次有效选区。
+  const text = getCommentSelection(current.commentElement);
+  if (text) current.selectedText = text;
+}
+
 /** 等系统更新选择范围后再刷新菜单，复制动作始终使用最新选中文字。 */
 function refreshSelectionMenu() {
+  rememberCommentSelection();
   clearTimeout(selectionRefreshTimer);
   if (!menu.value?.mobileSelection || selectionTouchActive) return;
   selectionRefreshTimer = setTimeout(() => {
     const current = menu.value;
     if (!current?.mobileSelection || selectionTouchActive) return;
-    const text = selectedText();
+    const text = current.kind === 'comment' ? getCommentSelection(current.commentElement) : selectedText();
     if (!text) { closeMenu(); return; }
     applyMenu({ ...current, selectedText: text });
     selectionAdjusting.value = false;
@@ -996,10 +1016,11 @@ onUnmounted(() => {
 });
 
 async function run(itemToRun: MenuItem) {
-  if (!itemToRun.action || itemToRun.disabled) return;
+  const current = menu.value;
+  if (!current || !itemToRun.action || itemToRun.disabled) return;
   closeMenu();
   try {
-    await itemToRun.action();
+    await itemToRun.action(current);
   } catch (error) {
     console.error('右键菜单操作失败:', error);
     showToast(`操作失败：${String(error)}`, 'error', 2400);
