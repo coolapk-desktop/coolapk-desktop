@@ -2,11 +2,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   getFeedDetail: vi.fn(),
+  getPublicFeedDetail: vi.fn(),
 }));
 
 vi.mock('../../api/coolapk', () => ({
   CoolapkTauriAPI: {
     getFeedDetail: mocks.getFeedDetail,
+    getPublicFeedDetail: mocks.getPublicFeedDetail,
   },
 }));
 
@@ -16,12 +18,24 @@ import {
   getFeedFullTextRequestStats,
   invalidateFeedFullText,
   loadFeedFullText,
+  loadPublicFeedText,
 } from '../feedFullTextCache';
 
 describe('动态全文请求缓存', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     clearFeedFullTextCache();
+  });
+
+  it('自动摘要只走游客接口，不回退或填充主动打开时的详情缓存', async () => {
+    mocks.getPublicFeedDetail.mockRejectedValueOnce(new Error('游客不可见'))
+      .mockResolvedValueOnce({ data: { message: '公开正文' } });
+    await expect(loadPublicFeedText('100')).rejects.toThrow('游客不可见');
+    await expect(loadPublicFeedText('100')).resolves.toBe('公开正文');
+    expect(mocks.getFeedDetail).not.toHaveBeenCalled();
+    mocks.getFeedDetail.mockResolvedValueOnce({ data: { message: '登录正文' } });
+    await expect(loadFeedFullText('100')).resolves.toBe('登录正文');
+    expect(mocks.getFeedDetail).toHaveBeenCalledExactlyOnceWith('100');
   });
 
   it('同一条动态共享请求并复用已完成结果', async () => {

@@ -17,7 +17,8 @@ vi.mock('../../api/coolapk', () => ({ CoolapkTauriAPI: {
 } }));
 vi.mock('../../stores/auth', () => ({ useAuthStore: () => ({ isLoggedIn: true, user: { uid: 'notification-test' } }) }));
 vi.mock('../../utils/confirm', () => ({ requestConfirmation: mocks.confirm }));
-vi.mock('../../utils/feedFullTextCache', () => ({ loadFeedFullText: mocks.feedFullText }));
+const publicFeedText = vi.hoisted(() => vi.fn(async (_id: string) => ''));
+vi.mock('../../utils/feedFullTextCache', () => ({ loadFeedFullText: mocks.feedFullText, loadPublicFeedText: publicFeedText }));
 vi.mock('../../utils/feedNavigation', () => ({ openFeedDetail: mocks.openFeed }));
 vi.mock('../../utils/anchorClick', () => ({ handleAnchorClick: mocks.anchor }));
 vi.mock('../../utils/toast', () => ({ showToast: mocks.toast }));
@@ -651,15 +652,28 @@ describe('通知评论点击入口', () => {
     });
   });
 
+  it('游客摘要失败时保留链接，不自动使用登录详情', async () => {
+    publicFeedText.mockRejectedValueOnce(new Error('游客不可见'));
+    const wrapper = await mountPage({ id: '99', message: 'https://www.coolapk.com/feed/333' });
+    try {
+      expect(publicFeedText).toHaveBeenCalledExactlyOnceWith('333');
+      expect(mocks.feedFullText).not.toHaveBeenCalled();
+      expect(wrapper.get('.notify-message a').text()).toBe('【动态】');
+      expect(wrapper.get('.notify-message a').attributes('href')).toBe('https://www.coolapk.com/feed/333');
+    } finally { wrapper.unmount(); }
+  });
+
   it('通知正文打开所属评论，正文分享链接仅打开链接自身，人物入口独立导航', async () => {
     const item = { id: '99', fromuid: '555', fromusername: '回复者', feedId: '333', replyId: '222', message: 'https://www.coolapk.com/feed/72357393?s=share 111' };
-    mocks.feedFullText.mockResolvedValue('<a href="/t/topic">#抖音#</a> 有没有P版驻守的？');
+    publicFeedText.mockResolvedValueOnce('<a href="/t/topic">#抖音#</a> 有没有P版驻守的？');
+    mocks.feedFullText.mockResolvedValue('动态正文');
     const wrapper = await mountPage(item);
     const shareLink = wrapper.get('.notify-message a');
     expect(shareLink.text()).toBe('【动态】#抖音# 有没有P版驻守的？');
     expect(wrapper.get('.notify-message').text()).toBe('【动态】#抖音# 有没有P版驻守的？ 111');
     expect(shareLink.attributes('href')).toBe('https://www.coolapk.com/feed/72357393?s=share');
-    expect(mocks.feedFullText).toHaveBeenCalledWith('72357393');
+    expect(publicFeedText).toHaveBeenCalledExactlyOnceWith('72357393');
+    expect(mocks.feedFullText).not.toHaveBeenCalled();
     await wrapper.get('.notify-message').trigger('click'); await flushPromises();
     expect(mocks.openFeed).toHaveBeenLastCalledWith(expect.anything(), '333', item, '222');
     mocks.openFeed.mockClear();

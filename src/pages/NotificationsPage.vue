@@ -189,7 +189,7 @@ import { vPullRefresh } from '../directives/pullRefresh';
 import { formatCommentTime } from '../utils/commentList';
 import { normalizeCoolapkRoute } from '../utils/coolapkRoute';
 import { navigateBack } from '../utils/navigation';
-import { loadFeedFullText } from '../utils/feedFullTextCache';
+import { loadFeedFullText, loadPublicFeedText } from '../utils/feedFullTextCache';
 import { htmlToPlainText } from '../utils/htmlText';
 import { routeNavigationIsHistory } from '../utils/routeScroll';
 import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue';
@@ -860,7 +860,7 @@ function loadNotificationFeedSummaries(rows: any[]) {
       trimSummaries();
       // 同一列表只解析一次，失败时保留可点击的「【动态】」。
       summaries.set(feedId, '');
-      void loadFeedFullText(feedId).then((message) => {
+      void loadPublicFeedText(feedId).then((message) => {
         const text = htmlToPlainText(message, true).replace(/\s+/g, ' ').trim();
         const characters = Array.from(text);
         summaries.set(feedId, characters.length > 48 ? characters.slice(0, 48).join('') + '…' : text);

@@ -42,6 +42,14 @@ function enqueueRequest<T>(loader: () => Promise<T>): Promise<T> {
   });
 }
 
+// 通知自动补摘要只共享并发限制。登录详情会写入浏览历史，游客结果也不能替代点击时的访问检查。
+export function loadPublicFeedText(feedId: string): Promise<string> {
+  return enqueueRequest(async () => {
+    const response = await CoolapkTauriAPI.getPublicFeedDetail(feedId);
+    return getFeedDetailMessage(response?.data);
+  });
+}
+
 /**
  * 用户主动展开正文时读取完整内容，并复用详情接口的网页兜底。同一条动态的并发调用共享请求，
  * 完成后保存在当前应用会话中，避免重复访问详情接口。
