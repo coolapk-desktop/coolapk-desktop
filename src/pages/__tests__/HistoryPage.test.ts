@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { mount, flushPromises } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
+import { h, KeepAlive, ref } from 'vue';
 
 const mocks = vi.hoisted(() => ({
   router: { push: vi.fn(), resolve: vi.fn(() => ({ matched: [] })) },
@@ -84,6 +85,40 @@ describe('HistoryPage 点击行为', () => {
     vi.clearAllMocks();
     mocks.getHitHistory.mockReset();
     mocks.getPublicFeedDetail.mockReset().mockResolvedValue({ data: null });
+  });
+
+  it('回到缓存的浏览历史页时读取新记录，并保留已加载的旧分页', async () => {
+    const pinia = createPinia();
+    const auth = useAuthStore(pinia);
+    auth.isLoggedIn = true;
+    auth.user = { uid: '123456', username: '测试用户', userAvatar: '' };
+    const showHistory = ref(true);
+    let finish!: (result: unknown) => void;
+    const older = { ...feedItem, id: 'feed:77', url: '/feed/77', title: '旧分页的帖子' };
+    mocks.getHitHistory.mockResolvedValueOnce({ data: [feedItem] });
+    mocks.getHitHistory.mockResolvedValueOnce({ data: [older] });
+    mocks.getHitHistory.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const wrapper = mount({
+      render: () => h(KeepAlive, null, () => showHistory.value ? h(HistoryPage) : h('div', '帖子详情')),
+    }, { global: { plugins: [pinia] } });
+    try {
+      await flushPromises();
+      expect(mocks.getHitHistory).toHaveBeenCalledTimes(1);
+      await wrapper.get('.pagination-footer button').trigger('click');
+      await flushPromises();
+      showHistory.value = false;
+      await flushPromises();
+      showHistory.value = true;
+      await flushPromises();
+      expect(mocks.getHitHistory).toHaveBeenCalledTimes(3);
+      expect(mocks.getHitHistory).toHaveBeenLastCalledWith(1, '', undefined, undefined);
+      expect(wrapper.findAll('.history-item')).toHaveLength(2);
+      finish({ data: [{ ...feedItem, id: 'feed:88', url: '/feed/88', title: '刚看过的帖子' }, feedItem] });
+      await flushPromises();
+      expect(wrapper.findAll('.history-item')).toHaveLength(3);
+      expect(wrapper.get('.history-item').text()).toContain('刚看过的帖子');
+      expect(wrapper.text()).toContain('旧分页的帖子');
+    } finally { wrapper.unmount(); }
   });
 
   it('删除使用云端历史记录 ID，写成功后拒绝迟到的翻页结果', async () => {

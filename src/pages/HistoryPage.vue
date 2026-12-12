@@ -123,7 +123,7 @@
 <script setup lang="ts">
 import DemoLoginState from '../components/common/DemoLoginState.vue';
 import { vPullRefresh } from '../directives/pullRefresh';
-import { ref, computed, watch, onUnmounted } from 'vue';
+import { ref, computed, watch, onActivated, onUnmounted } from 'vue';
 import { useRouter } from 'vue-router';
 import AppButton from '../components/common/AppButton.vue';
 import LoadingState from '../components/common/LoadingState.vue';
@@ -573,19 +573,25 @@ async function manageHistory(historyId?: string) {
   }
 }
 
-async function fetchHistory(isRefresh = false) {
-  if (isRecentView.value || !authStore.isLoggedIn || historyMutation.value || loading.value || (loadingMore.value && !isRefresh)) return;
+async function fetchHistory(isRefresh = false, keepVisible = false) {
+  if (isRecentView.value || !authStore.isLoggedIn || historyMutation.value || (loading.value && !keepVisible) || (loadingMore.value && !isRefresh)) return;
   const request = ++historyRequest;
   const account = authStore.user?.uid;
   const isCurrent = () => request === historyRequest && authStore.isLoggedIn && authStore.user?.uid === account;
+  let requestedPage = isRefresh ? 1 : page.value;
+  let cursor = isRefresh ? {} : historyCursor();
+  let hasRecords = !isRefresh && hasViewHistory.value;
+  let reachedEnd = false;
 
   if (isRefresh) {
-    hasViewHistory.value = false;
+    if (!keepVisible) {
+      hasViewHistory.value = false;
+      page.value = 1;
+      noMore.value = false;
+      feeds.value = [];
+      historyPageCursor.value = {};
+    }
     loadingMore.value = false;
-    page.value = 1;
-    noMore.value = false;
-    feeds.value = [];
-    historyPageCursor.value = {};
     // 失败占位标记保留，重载后失败条目会再次进入补全队列；已成功数据保留避免闪烁。
     loading.value = true;
   } else {
@@ -598,24 +604,38 @@ async function fetchHistory(isRefresh = false) {
   try {
     // 与官方 HistoryTimeV9Fragment 一致：空 type 才返回带浏览时间的 history 实体。
     // type=feed 返回帖子实体，其中 dateline 是发布时间，不能用于历史时间轴。
+    const existingKeys = new Set((isRefresh ? [] : feeds.value).map(historyRowKey).filter(Boolean));
+    let newFeeds: any[] = [];
     for (let attempt = 0; attempt < 5; attempt++) {
-      const cursor = historyCursor();
-      const res = await CoolapkTauriAPI.getHitHistory(page.value, '', cursor.firstItem, cursor.lastItem);
+      const res = await CoolapkTauriAPI.getHitHistory(requestedPage, '', cursor.firstItem, cursor.lastItem);
       if (!isCurrent()) return;
       const rawItems: any[] = Array.isArray(res?.data) ? res.data : [];
-      if (!rawItems.length) { noMore.value = true; break; }
-      hasViewHistory.value = true;
+      if (!rawItems.length) { reachedEnd = true; break; }
+      hasRecords = true;
       const lastItem = entityId(rawItems[rawItems.length - 1]) || undefined;
-      if (lastItem && lastItem === cursor.lastItem) { noMore.value = true; break; }
+      if (lastItem && lastItem === cursor.lastItem) { reachedEnd = true; break; }
       // 游标取完整历史列表，不能用筛选后的帖子替换用户、话题等末尾记录。
-      historyPageCursor.value = { firstItem: cursor.firstItem || entityId(rawItems[0]) || undefined, lastItem };
-      page.value++;
-      const existingKeys = new Set(feeds.value.map(historyRowKey).filter(Boolean));
-      const newFeeds = deduplicateHistoryItems(rawItems.filter(isFeedHistoryItem)).filter(item => !existingKeys.has(historyRowKey(item)));
-      feeds.value.push(...newFeeds);
-      loadHistoryMetadata(newFeeds);
+      cursor = { firstItem: cursor.firstItem || entityId(rawItems[0]) || undefined, lastItem };
+      requestedPage++;
+      newFeeds = deduplicateHistoryItems(rawItems.filter(isFeedHistoryItem)).filter(item => !existingKeys.has(historyRowKey(item)));
       if (newFeeds.length) break;
     }
+    hasViewHistory.value = hasRecords;
+    const lastNewKey = newFeeds.length ? historyRowKey(newFeeds[newFeeds.length - 1]) : '';
+    const overlap = keepVisible && !reachedEnd && requestedPage < page.value && lastNewKey
+      ? feeds.value.findIndex(item => historyRowKey(item) === lastNewKey)
+      : -1;
+    if (overlap >= 0) {
+      // 新首页和已加载列表重叠时，保留接在它后面的分页和原末尾游标。
+      feeds.value = deduplicateHistoryItems([...newFeeds, ...feeds.value.slice(overlap + 1)]);
+      historyPageCursor.value = { ...historyCursor(), firstItem: cursor.firstItem };
+    } else {
+      feeds.value = isRefresh ? newFeeds : [...feeds.value, ...newFeeds];
+      historyPageCursor.value = cursor;
+      page.value = requestedPage;
+      noMore.value = reachedEnd;
+    }
+    loadHistoryMetadata(newFeeds);
   } catch (err: any) {
     if (!isCurrent()) return;
     const message = err?.message || '加载失败，请检查网络';
@@ -657,6 +677,12 @@ watch([() => authStore.isLoggedIn, () => authStore.user?.uid], () => {
 
 watch(isRecentView, (recent) => {
   if (!recent && page.value === 1 && !noMore.value) void fetchHistory(true);
+});
+
+let activatedOnce = false;
+onActivated(() => {
+  if (activatedOnce) void fetchHistory(true, true);
+  activatedOnce = true;
 });
 
 onUnmounted(() => {
