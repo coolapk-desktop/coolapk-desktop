@@ -246,7 +246,10 @@
           <LoadingState text="正在加载内容..." />
         </div>
         <div v-else-if="userFeeds.length === 0" class="empty-wrapper">
-          <EmptyState title="暂无相关内容" />
+          <button v-if="activeTab === 'feed' && activeTabState.loaded && !activeTabState.error && !userFeedsNoMore" type="button" class="tab-retry-button" :disabled="userFeedsLoadingMore" @click="fetchTabFeeds(false)">
+            {{ userFeedsLoadingMore ? '正在加载更多…' : '加载更多' }}
+          </button>
+          <EmptyState v-else title="暂无相关内容" />
         </div>
         <div v-else :class="activeTab === 'apk_follow' ? 'catalog-app-grid followed-app-grid' : 'feed-list'">
           <UserEntityCard v-for="(item, index) in userFeeds" :key="item.id || item.entityId || index" :entity="item" :profile-uid="effectiveUid" @pin-changed="handleFeedPinChanged" :tab="activeTab" @deleted="handleFeedDeleted" />
@@ -585,6 +588,7 @@ import { normalizeApkCommentHistory, type ApkCommentHistoryItem } from '../utils
 import { getCachedUserProfileSync } from '../utils/userProfilePreloader';
 import { usePageTabTitle } from '../composables/usePageTabTitle';
 import { isTouchMobilePlatform } from '../utils/platform';
+import { filterUserOwnedFeeds } from '../utils/userFeedOwnership';
 
 const route = useRoute();
 const router = useRouter();
@@ -715,9 +719,12 @@ function getTabState(key: string): UserTabState {
 }
 
 const activeTabState = computed(() => getTabState(activeTab.value));
-const userFeeds = computed(() => activeTabState.value.items);
+// 保留接口原始分页游标，避免过滤掉整页时丢失后续动态。
+const userFeeds = computed(() => activeTab.value === 'feed'
+  ? filterUserOwnedFeeds(activeTabState.value.items, effectiveUid.value)
+  : activeTabState.value.items);
 const apkCommentHistory = computed(() => userFeeds.value.map(normalizeApkCommentHistory).filter((row): row is ApkCommentHistoryItem => row !== null));
-const homeExtraFeeds = computed(() => getTabState('home').items);
+const homeExtraFeeds = computed(() => filterUserOwnedFeeds(getTabState('home').items, effectiveUid.value));
 const loadingFeeds = computed(() => activeTabState.value.loading);
 const userFeedsLoadingMore = computed(() => activeTabState.value.loadingMore);
 const userFeedsNoMore = computed(() => !activeTabState.value.hasMore);
