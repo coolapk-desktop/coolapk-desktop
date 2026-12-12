@@ -14,16 +14,26 @@ describe('invokeNative 请求策略：写操作不重试、上传不受 UI 超�
       'like_feed', 'unlike_feed', 'like_reply', 'unlike_reply', 'follow_user', 'unfollow_user',
       'special_follow_user', 'send_private_message', 'send_private_image', 'change_avatar',
       'upload_image', 'upload_publish_video', 'save_account', 'set_user_feed_top', 'update_user_profile',
-      'comment_apk', 'vote_goods_list_item', 'login_by_account',
+      'comment_apk', 'vote_goods_list_item', 'login_by_account', 'set_user_blocked',
     ]) {
       expect(isMutationCommand(command), command).toBe(true);
     }
     for (const command of [
       'get_feed_detail', 'get_user_space', 'list_messages', 'search_feeds', 'check_login_info',
-      'check_login_status', 'fetch_external_page', 'resolve_video_url', 'agent_bridge_status',
+      'check_login_status', 'fetch_external_page', 'resolve_video_url', 'agent_bridge_status', 'get_blocked_users',
     ]) {
       expect(isMutationCommand(command), command).toBe(false);
     }
+  });
+
+  it('屏蔽和取消屏蔽提交各自的目标状态及当前账号', async () => {
+    await CoolapkTauriAPI.setUserBlocked('42', true, '7');
+    await CoolapkTauriAPI.setUserBlocked('42', false, '7');
+    expect(invoke).toHaveBeenNthCalledWith(1, 'set_user_blocked', { uid: '42', blocked: true, accountUid: '7' });
+    expect(invoke).toHaveBeenNthCalledWith(2, 'set_user_blocked', { uid: '42', blocked: false, accountUid: '7' });
+    vi.mocked(invoke).mockRejectedValueOnce(new Error('请求超时'));
+    await expect(CoolapkTauriAPI.setUserBlocked('42', true, '7')).rejects.toThrow('请求超时');
+    expect(invoke).toHaveBeenCalledTimes(3);
   });
 
   it('发评论失败后不重试，只提交一次', async () => {

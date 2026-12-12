@@ -646,17 +646,18 @@ TS 方法：`followCollection(id)` / `unfollowCollection(id)` / `likeCollection(
 
 > 动态收藏使用 GET + `id`；应用收藏沿用官方应用页的收藏单流程。`favorite_apk` / `unfavorite_apk` 对外仍接受包名，由后端解析应用数字 ID 并更新收藏单；收藏加入默认收藏单，取消收藏移出全部已选收藏单。旧 `/v6/apk/favorite`、`/v6/apk/unFavorite` 不再用于客户端应用收藏；应用详情的旧 `userAction.follow` 实测不会随收藏单同步，页面通过 `get_apk_collection_status(apkId)` 查询实际收藏状态。
 
-## 黑名单 / 忽略 / 限制
+## 黑名单 / 屏蔽 / 限制
 
 | 接口 | 实测状态 | 集成 | 参数 |
 | - | - | - | - |
 | `GET /v6/user/blackList` | 🔒 需登录 | ✅ 已接入 | page |
-| `GET /v6/user/ignoreList` | 🔒 需登录 | ✅ 已接入 | page |
+| `GET /v6/user/spamWordList` | 🔒 需登录 · ✅ 可用 | ✅ `getBlockedUsers` | 无分页，读取 `spam_word_config.user` |
 | `GET /v6/user/limitList` | 🔒 需登录 | ✅ 已接入 | page |
 | `GET /v6/user/addToBlackList` | 🔒 需登录 | ✅ 已接入 | uid（POST 返回 404 请求方式错误） |
 | `GET /v6/user/removeFromBlackList` | 🔒 需登录 | ✅ 已接入 | uid |
-| `GET /v6/user/addToIgnoreList` | 🔒 需登录 | ✅ 已接入 | uid |
-| `GET /v6/user/removeFromIgnoreList` | 🔒 需登录 | ✅ 已接入 | uid |
+| `POST /v6/account/updateConfig` | 🔒 需登录 · ✅ 可用 | ✅ `setUserBlocked` | 表单 `key=spam_word_config`，`value` 为 `{"user":{"add":"UID"}}` 或 `{"user":{"cancel":"UID"}}` |
+
+旧 `GET /v6/user/addToIgnoreList` 实测返回「该功能已停用」。当前屏蔽名单与官方「屏蔽管理」使用同一份配置。
 
 ## 图片
 

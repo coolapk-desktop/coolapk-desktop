@@ -1440,8 +1440,8 @@ async fn get_black_list(state, page: u32) -> Value {
     state.client.get_black_list(page).await
 }
 
-async fn get_ignore_list(state, page: u32) -> Value {
-    state.client.get_ignore_list(page).await
+async fn get_blocked_users(state, account_uid: String) -> Value {
+    state.client.get_blocked_users(&account_uid).await
 }
 
 async fn get_limit_list(state, page: u32) -> Value {
@@ -1458,14 +1458,8 @@ async fn remove_from_black_list(state,
     state.client.remove_from_black_list(&uid).await
 }
 
-async fn add_to_ignore_list(state, uid: String) -> Value {
-    state.client.add_to_ignore_list(&uid).await
-}
-
-async fn remove_from_ignore_list(state,
-    uid: String,
-) -> Value {
-    state.client.remove_from_ignore_list(&uid).await
+async fn set_user_blocked(state, uid: String, blocked: bool, account_uid: String) -> Value {
+    state.client.set_user_blocked(&uid, blocked, &account_uid).await
 }
 
 async fn get_apk_url(state,

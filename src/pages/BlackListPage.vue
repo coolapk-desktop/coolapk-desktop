@@ -84,7 +84,7 @@
 <script setup lang="ts">
 import DemoLoginState from '../components/common/DemoLoginState.vue';
 import { vPullRefresh } from '../directives/pullRefresh';
-import { ref, watch, onMounted, computed } from 'vue';
+import { ref, watch, onActivated, computed } from 'vue';
 import { useRouter } from 'vue-router';
 import AppButton from '../components/common/AppButton.vue';
 import AppAvatar from '../components/common/AppAvatar.vue';
@@ -93,6 +93,7 @@ import EmptyState from '../components/common/EmptyState.vue';
 import ErrorState from '../components/common/ErrorState.vue';
 import { CoolapkTauriAPI } from '../api/coolapk';
 import { useAuthStore } from '../stores/auth';
+import { getErrorMessage } from '../utils/errors';
 
 const router = useRouter();
 const authStore = useAuthStore();
@@ -105,6 +106,8 @@ const error = ref('');
 const page = ref(1);
 const noMore = ref(false);
 const removingUid = ref('');
+const accountUid = computed(() => String(authStore.user?.uid || ''));
+let listRequest = 0;
 
 const emptyTitle = computed(() => {
   if (activeTab.value === 'black') return '暂无拉黑用户';
@@ -113,13 +116,7 @@ const emptyTitle = computed(() => {
 });
 
 function switchTab(tab: 'black' | 'ignore' | 'limit') {
-  if (activeTab.value === tab) return;
   activeTab.value = tab;
-  page.value = 1;
-  noMore.value = false;
-  items.value = [];
-  error.value = '';
-  if (authStore.isLoggedIn) void fetchItems(true);
 }
 
 function getAvatarUrlByUid(uid: any) {
@@ -136,27 +133,34 @@ function goUser(item: any) {
 }
 
 async function fetchItems(isRefresh = false) {
-  if (!authStore.isLoggedIn) return;
+  const account = accountUid.value;
+  const tab = activeTab.value;
+  if (!authStore.isLoggedIn || !account) return;
   if (loading.value || (loadingMore.value && !isRefresh)) return;
+  if (!isRefresh && noMore.value) return;
+  const request = ++listRequest;
+  const isCurrent = () => request === listRequest && tab === activeTab.value && account === accountUid.value && authStore.isLoggedIn;
 
   if (isRefresh) {
     page.value = 1;
     noMore.value = false;
     items.value = [];
     loading.value = true;
+    loadingMore.value = false;
   } else {
-    if (noMore.value) return;
     loadingMore.value = true;
   }
   error.value = '';
 
   try {
-    const res = activeTab.value === 'black'
+    const res = tab === 'black'
       ? await CoolapkTauriAPI.getBlackList(page.value)
-      : activeTab.value === 'ignore'
-        ? await CoolapkTauriAPI.getIgnoreList(page.value)
+      : tab === 'ignore'
+        ? await CoolapkTauriAPI.getBlockedUsers(account)
         : await CoolapkTauriAPI.getLimitList(page.value);
+    if (!isCurrent()) return;
     const raw = (res && res.data && Array.isArray(res.data)) ? res.data : [];
+    if (tab === 'ignore') noMore.value = true;
     if (raw.length === 0) {
       noMore.value = true;
     } else {
@@ -176,27 +180,34 @@ async function fetchItems(isRefresh = false) {
       }
       page.value++;
     }
-  } catch (err: any) {
-    error.value = err?.message || '加载失败，请检查网络';
+  } catch (err) {
+    if (isCurrent()) error.value = getErrorMessage(err, '加载失败，请检查网络');
   } finally {
-    loading.value = false;
-    loadingMore.value = false;
+    if (isCurrent()) {
+      loading.value = false;
+      loadingMore.value = false;
+    }
   }
 }
 
 async function removeItem(item: any) {
-  if (removingUid.value) return;
+  const tab = activeTab.value;
+  const account = accountUid.value;
+  if (removingUid.value || tab === 'limit' || !account) return;
+  const isCurrent = () => activeTab.value === tab && accountUid.value === account && authStore.isLoggedIn;
   removingUid.value = item.uid;
   try {
-    if (activeTab.value === 'black') {
+    if (tab === 'black') {
       await CoolapkTauriAPI.removeFromBlackList(item.uid);
     } else {
-      await CoolapkTauriAPI.removeFromIgnoreList(item.uid);
+      await CoolapkTauriAPI.setUserBlocked(item.uid, false, account);
     }
-    items.value = items.value.filter((i: any) => i.uid !== item.uid);
-    alert('已将该用户移出名单');
-  } catch (err: any) {
-    alert(err?.message || '移出失败，请稍后重试');
+    if (isCurrent()) {
+      items.value = items.value.filter((i: any) => i.uid !== item.uid);
+      alert('已将该用户移出名单');
+    }
+  } catch (err) {
+    if (isCurrent()) alert(getErrorMessage(err, '移出失败，请稍后重试'));
   } finally {
     removingUid.value = '';
   }
@@ -213,16 +224,19 @@ function handleScroll(e: Event) {
   }
 }
 
-watch(
-  () => authStore.user?.uid,
-  () => {
-    if (!authStore.isLoggedIn) return;
-    if (items.value.length === 0) void fetchItems(true);
-  }
-);
+watch([activeTab, accountUid, () => authStore.isLoggedIn], () => {
+  listRequest++;
+  items.value = [];
+  error.value = '';
+  loading.value = false;
+  loadingMore.value = false;
+  void fetchItems(true);
+}, { immediate: true });
 
-onMounted(() => {
-  if (authStore.isLoggedIn) void fetchItems(true);
+let activatedOnce = false;
+onActivated(() => {
+  if (activatedOnce && activeTab.value === 'ignore' && !removingUid.value) void fetchItems(true);
+  activatedOnce = true;
 });
 
 // 移动端下拉刷新复用当前页面的数据加载，保留筛选与页面实例。

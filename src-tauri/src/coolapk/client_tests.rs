@@ -1,5 +1,23 @@
 use super::*;
 
+#[test]
+fn blocked_user_config_uses_official_fields() {
+    let config = json!({"user": [{"uid": 42, "name": "已屏蔽", "logo": "https://example.com/avatar"}, {"uid": "42"}, {"uid": 0}], "node": [{"title": "板块"}], "custom": ["关键词"]});
+    let expected = vec![json!({"uid": "42", "username": "已屏蔽", "userAvatar": "https://example.com/avatar"})];
+    assert_eq!(parse_blocked_user_list(&json!({"spam_word_config": config.to_string()})).unwrap(), expected);
+    assert_eq!(parse_blocked_user_list(&json!({"spam_word_config": config})).unwrap(), expected);
+    assert!(parse_blocked_user_list(&json!({"spam_word_config": ""})).unwrap().is_empty());
+    assert!(parse_blocked_user_list(&json!({"user": "invalid"})).is_err());
+}
+
+#[test]
+fn blocked_user_updates_only_change_the_target_uid() {
+    assert_eq!(build_blocked_user_patch("42", true).unwrap(), json!({"user": {"add": "42"}}));
+    assert_eq!(build_blocked_user_patch("42", false).unwrap(), json!({"user": {"cancel": "42"}}));
+    assert!(build_blocked_user_patch("42,43", true).is_err());
+    assert!(build_blocked_user_patch("0", false).is_err());
+}
+
 #[tokio::test]
 async fn notification_writes_reject_invalid_targets_before_requesting() {
     let client = CoolapkClient::new();

@@ -1525,8 +1525,8 @@ export class CoolapkTauriAPI {
     return await invokeNative('get_black_list', { page });
   }
 
-  static async getIgnoreList(page: number = 1) {
-    return await invokeNative('get_ignore_list', { page });
+  static async getBlockedUsers(accountUid: string): Promise<{ code: number; data: { uid: string; username?: string | null; userAvatar?: string | null }[] }> {
+    return await invokeNative('get_blocked_users', { accountUid });
   }
 
   static async getLimitList(page: number = 1) {
@@ -1541,12 +1541,8 @@ export class CoolapkTauriAPI {
     return await invokeNative('remove_from_black_list', { uid });
   }
 
-  static async addToIgnoreList(uid: string) {
-    return await invokeNative('add_to_ignore_list', { uid });
-  }
-
-  static async removeFromIgnoreList(uid: string) {
-    return await invokeNative('remove_from_ignore_list', { uid });
+  static async setUserBlocked(uid: string, blocked: boolean, accountUid: string) {
+    return await invokeNative('set_user_blocked', { uid, blocked, accountUid });
   }
 
   static async getApkUrl(packageName: string) {

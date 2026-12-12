@@ -126,6 +126,40 @@ fn build_account_privacy_patch(key: &str, value: &str, now: u64) -> Result<Value
     Ok(Value::Object(patch))
 }
 
+fn parse_blocked_user_list(data: &Value) -> Result<Vec<Value>, String> {
+    let source = data.get("spam_word_config").unwrap_or(data);
+    let decoded;
+    let config = match source.as_str() {
+        Some(value) if value.trim().is_empty() => &Value::Null,
+        Some(value) => {
+            decoded = serde_json::from_str::<Value>(value).map_err(|_| "用户屏蔽配置格式无效")?;
+            &decoded
+        }
+        None => source,
+    };
+    if !config.is_object() && !config.is_null() {
+        return Err("用户屏蔽配置格式无效".into());
+    }
+    let Some(users) = config.get("user").filter(|value| !value.is_null()) else {
+        return Ok(Vec::new());
+    };
+    let rows = users.as_array().ok_or("用户屏蔽列表格式无效")?;
+    let mut seen = std::collections::HashSet::new();
+    Ok(rows.iter().filter_map(|row| {
+        let uid = value_to_string_opt(row.get("uid")?)?;
+        if !valid_notification_action_id(&uid) || !seen.insert(uid.clone()) { return None; }
+        Some(json!({ "uid": uid, "username": row.get("name").and_then(Value::as_str), "userAvatar": row.get("logo").and_then(Value::as_str) }))
+    }).collect())
+}
+
+fn build_blocked_user_patch(uid: &str, blocked: bool) -> Result<Value, String> {
+    if !valid_notification_action_id(uid) {
+        return Err("无效的用户 UID".into());
+    }
+    let action = if blocked { "add" } else { "cancel" };
+    Ok(json!({ "user": { (action): uid } }))
+}
+
 fn validate_second_hand_price(price: &str, price_type: u8) -> Result<String, String> {
     if price_type > 3 {
         return Err("报价方式无效".to_string());
@@ -8094,13 +8128,13 @@ impl CoolapkClient {
         Self::wrap_user_list_result(raw, "获取黑名单失败")
     }
 
-    /// 用户屏蔽列表（需登录）
-    /// 数据来源: GET /v6/user/ignoreList?page={page}
-    pub async fn get_ignore_list(&self, page: u32) -> Result<Value, String> {
-        let raw = self
-            .api_get("/v6/user/ignoreList", &[("page", page.to_string())])
-            .await?;
-        Self::wrap_user_list_result(raw, "获取屏蔽列表失败")
+    /// 读取官方屏蔽配置中的完整用户名单。
+    pub async fn get_blocked_users(&self, account_uid: &str) -> Result<Value, String> {
+        if !valid_notification_action_id(account_uid) { return Err("缺少有效的酷安账号".into()); }
+        let response = wrap_api_data(self.request_api_from_with_validation("https://api.coolapk.com", Method::GET,
+            "/v6/user/spamWordList", &[], None, None, Some(account_uid)).await?)?;
+        let users = parse_blocked_user_list(response.get("data").unwrap_or(&Value::Null))?;
+        Ok(json!({ "code": 200, "data": users }))
     }
 
     /// 受限用户列表（需登录）
@@ -8112,7 +8146,7 @@ impl CoolapkClient {
         Self::wrap_user_list_result(raw, "获取受限列表失败")
     }
 
-    /// 黑名单/屏蔽列表数据为「用户实体」而非 Feed，不能走 clean_single_feed
+    /// 关系名单数据为「用户实体」而非 Feed，不能走 clean_single_feed
     ///（该函数会因缺少 message/title/pic 把所有用户卡片丢弃，导致列表恒为空）。
     /// 这里仅解包外层 data 并展开可能的 card 包装实体，保留用户卡片原始字段。
     fn extract_user_list(json_data: &Value) -> Vec<Value> {
@@ -8158,14 +8192,14 @@ impl CoolapkClient {
             .await
     }
 
-    /// 屏蔽/取消屏蔽用户（需登录，GET 写接口）
-    pub async fn add_to_ignore_list(&self, uid: &str) -> Result<Value, String> {
-        self.blacklist_action("/v6/user/addToIgnoreList", uid).await
-    }
-
-    pub async fn remove_from_ignore_list(&self, uid: &str) -> Result<Value, String> {
-        self.blacklist_action("/v6/user/removeFromIgnoreList", uid)
-            .await
+    /// 与官方 BlockContentManager 一致，只增删目标用户，保留屏蔽词、节点及其余用户。
+    pub async fn set_user_blocked(&self, uid: &str, blocked: bool, account_uid: &str) -> Result<Value, String> {
+        if !valid_notification_action_id(account_uid) { return Err("缺少有效的酷安账号".into()); }
+        let patch = build_blocked_user_patch(uid, blocked)?;
+        if uid == account_uid { return Err("不能屏蔽自己".into()); }
+        let form = [("key", "spam_word_config".to_string()), ("value", patch.to_string())];
+        wrap_api_data(self.request_api_from_with_validation("https://api.coolapk.com", Method::POST,
+            "/v6/account/updateConfig", &[], Some(&form), None, Some(account_uid)).await?)
     }
 
     /// 应用下载链接

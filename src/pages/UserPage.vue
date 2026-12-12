@@ -372,12 +372,12 @@
         <button
           type="button"
           class="action-menu-tile tile-danger"
-          :disabled="ignoreLoading"
+          :disabled="ignoreLoading || ignoreChecking"
           @click="toggleIgnore"
         >
           <div class="tile-left">
             <i class="fas fa-eye-slash tile-icon"></i>
-            <span class="tile-title">{{ isIgnored ? '取消屏蔽' : '屏蔽该用户' }}</span>
+            <span class="tile-title">{{ ignoreLabel }}</span>
           </div>
           <i class="fas fa-chevron-right tile-arrow"></i>
         </button>
@@ -1064,7 +1064,6 @@ async function fetchUserProfile() {
       profile.value = asUserSpaceProfile(spaceData, targetUid);
       applyCachedUserRemark(targetUid);
       isBlacklisted.value = isFlag(spaceData.isBlackList ?? spaceData.isInBlackList);
-      isIgnored.value = isFlag(spaceData.isIgnoreList ?? spaceData.isInIgnoreList);
       selectInitialTab(spaceData);
       await enrichProfileDetails(targetUid, spaceData);
       await loadUserRemark(targetUid, seq);
@@ -1169,9 +1168,36 @@ async function toggleFollow() {
 }
 
 const isBlacklisted = ref(false);
-const isIgnored = ref(false);
+const isIgnored = ref<boolean | null>(null);
 const blacklistLoading = ref(false);
 const ignoreLoading = ref(false);
+const ignoreChecking = ref(false);
+let ignoreRequest = 0;
+const ignoreLabel = computed(() => {
+  if (ignoreChecking.value) return '正在读取屏蔽状态…';
+  if (isIgnored.value === null && authStore.isLoggedIn) return '重试读取屏蔽状态';
+  return isIgnored.value ? '取消屏蔽' : '屏蔽该用户';
+});
+
+async function refreshIgnoreStatus() {
+  const request = ++ignoreRequest;
+  const uid = effectiveUid.value;
+  const accountUid = String(authStore.user?.uid || '');
+  isIgnored.value = null;
+  ignoreChecking.value = false;
+  if (!profileActionOpen.value || !authStore.isLoggedIn || !accountUid || !uid || uid === accountUid) return;
+  ignoreChecking.value = true;
+  try {
+    const { data } = await CoolapkTauriAPI.getBlockedUsers(accountUid);
+    if (request === ignoreRequest) isIgnored.value = data.some(user => user.uid === uid);
+  } catch (error) {
+    if (request === ignoreRequest) showToast(getErrorMessage(error, '读取屏蔽状态失败'), 'error');
+  } finally {
+    if (request === ignoreRequest) ignoreChecking.value = false;
+  }
+}
+
+watch([profileActionOpen, effectiveUid, () => authStore.isLoggedIn, () => authStore.user?.uid], refreshIgnoreStatus);
 
 async function toggleBlacklist() {
   const uid = effectiveUid.value;
@@ -1209,33 +1235,39 @@ async function toggleBlacklist() {
 
 async function toggleIgnore() {
   const uid = effectiveUid.value;
-  if (!uid || ignoreLoading.value) return;
-  if (!authStore.isLoggedIn) {
+  if (!uid || ignoreLoading.value || ignoreChecking.value) return;
+  const accountUid = String(authStore.user?.uid || '');
+  if (!authStore.isLoggedIn || !accountUid) {
     authStore.openLoginModal();
     return;
   }
-  if (!isIgnored.value) {
-    const confirmed = await requestConfirmation({
+  if (isIgnored.value === null) {
+    await refreshIgnoreStatus();
+    return;
+  }
+  const blocked = !isIgnored.value;
+  const isCurrent = () => effectiveUid.value === uid && String(authStore.user?.uid || '') === accountUid && authStore.isLoggedIn;
+  ignoreLoading.value = true;
+  try {
+    if (blocked && !await requestConfirmation({
       title: '屏蔽用户',
       message: '确定要屏蔽该用户吗？',
       confirmText: '屏蔽',
       danger: true
-    });
-    if (!confirmed) return;
-  }
-  ignoreLoading.value = true;
-  try {
-    if (isIgnored.value) {
-      await CoolapkTauriAPI.removeFromIgnoreList(uid);
-      isIgnored.value = false;
-      alert('已取消屏蔽该用户');
-    } else {
-      await CoolapkTauriAPI.addToIgnoreList(uid);
-      isIgnored.value = true;
-      alert('已成功屏蔽该用户');
+    })) return;
+    if (!isCurrent() || !profileActionOpen.value) return;
+    await CoolapkTauriAPI.setUserBlocked(uid, blocked, accountUid);
+    if (isCurrent()) {
+      ignoreRequest++;
+      ignoreChecking.value = false;
+      isIgnored.value = blocked;
+      showToast(blocked ? '已成功屏蔽该用户' : '已取消屏蔽该用户');
     }
-  } catch (err: any) {
-    alert(err?.message || '屏蔽操作失败，请稍后重试');
+  } catch (error) {
+    if (isCurrent()) {
+      showToast(getErrorMessage(error, '屏蔽操作失败，请稍后重试'), 'error');
+      void refreshIgnoreStatus();
+    }
   } finally {
     ignoreLoading.value = false;
   }
@@ -1437,7 +1469,6 @@ onMounted(() => {
     profile.value = asUserSpaceProfile(cached, uid);
     applyCachedUserRemark(uid);
     isBlacklisted.value = isFlag(cached.isBlackList ?? cached.isInBlackList);
-    isIgnored.value = isFlag(cached.isIgnoreList ?? cached.isInIgnoreList);
     selectInitialTab(cached);
   }
   void fetchUserProfile();
