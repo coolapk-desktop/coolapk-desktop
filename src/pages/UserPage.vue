@@ -582,7 +582,7 @@ import { useUserRelationsStore } from '../stores/userRelations';
 import { showToast } from '../utils/toast';
 import { getErrorMessage } from '../utils/errors';
 import { requestConfirmation } from '../utils/confirm';
-import { asUserSpaceProfile, mergeEntityPageItems, normalizeEntityPage } from '../types/userSpace';
+import { asUserSpaceProfile, getUserSpaceLevel, mergeEntityPageItems, normalizeEntityPage } from '../types/userSpace';
 import AppCommentHistoryRow from '../components/app/AppCommentHistoryRow.vue';
 import { normalizeApkCommentHistory, type ApkCommentHistoryItem } from '../utils/apkCommentHistory';
 import { getCachedUserProfileSync } from '../utils/userProfilePreloader';
@@ -876,6 +876,7 @@ async function enrichProfileDetails(uid: string, spaceData: any) {
       ...spaceData,
       ...detail,
       ...detailUserInfo,
+      level: getUserSpaceLevel(detail.level, detailUserInfo.level, spaceData.level, spaceUserInfo.level),
       remarkName: profile.value?.remarkName || detail.remarkName || spaceData.remarkName || '',
       homeTabCardRows: spaceData.homeTabCardRows || detail.homeTabCardRows || [],
       selectedTab: spaceData.selectedTab || detail.selectedTab,

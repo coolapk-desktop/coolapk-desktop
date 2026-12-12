@@ -109,6 +109,14 @@ export function relationUserBio(user: any, relation: 'fans' | 'follow'): string 
   return String(topLevel || info?.bio || info?.signature || info?.sign || '').trim();
 }
 
+export function getUserSpaceLevel(...candidates: unknown[]): number | undefined {
+  for (const candidate of candidates) {
+    if (typeof candidate !== 'number' && typeof candidate !== 'string') continue;
+    const level = Number(candidate);
+    if (Number.isSafeInteger(level) && level > 0) return level;
+  }
+}
+
 export function asUserSpaceProfile(value: unknown, uid: string): UserSpaceProfile {
   const source = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>;
   const userInfo = source.userInfo && typeof source.userInfo === 'object'
@@ -119,6 +127,7 @@ export function asUserSpaceProfile(value: unknown, uid: string): UserSpaceProfil
     ...source,
     uid: source.uid ?? userInfo.uid ?? uid,
     username: String(source.username ?? source.displayUserName ?? userInfo.username ?? '酷友'),
+    level: getUserSpaceLevel(source.level, userInfo.level),
     signature: String(source.signature ?? source.bio ?? ''),
     cover: String(source.cover ?? ''),
     homeTabCardRows: Array.isArray(source.homeTabCardRows) ? source.homeTabCardRows as UserSpaceEntity[] : [],
