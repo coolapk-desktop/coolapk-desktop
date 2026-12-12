@@ -821,8 +821,10 @@ function applyMenu(state: ContextState, profileUsername?: string) {
   if (profileUsername) {
     items.unshift(item('copy-profile-username', '复制用户名', 'far fa-copy', () => copyText(profileUsername)));
   }
-  const commentSheet = isTouchMobilePlatform() && state.kind === 'comment' && Boolean(state.commentId);
-  const mobileSelection = !commentSheet && isTouchMobilePlatform() && Boolean(state.selectedText);
+  // 有文字选区时使用贴近选区的操作栏，避免底部评论面板盖住选中文字。
+  const touchMobile = isTouchMobilePlatform();
+  const mobileSelection = touchMobile && Boolean(state.selectedText);
+  const commentSheet = touchMobile && !mobileSelection && state.kind === 'comment' && Boolean(state.commentId);
   const width = mobileSelection
     ? Math.min(460, window.visualViewport?.width || window.innerWidth) - 16
     : estimateMenuWidth(items);
@@ -866,13 +868,20 @@ function rememberCommentSelection() {
   // 系统可能在点按按钮时清除高亮，保留本次菜单内最后一次有效选区。
   const text = getCommentSelection(current.commentElement);
   if (text) current.selectedText = text;
+  return text;
 }
 
 /** 等系统更新选择范围后再刷新菜单，复制动作始终使用最新选中文字。 */
 function refreshSelectionMenu() {
-  rememberCommentSelection();
+  const commentSelection = rememberCommentSelection();
   clearTimeout(selectionRefreshTimer);
-  if (!menu.value?.mobileSelection || selectionTouchActive) return;
+  const current = menu.value;
+  // WebView 可能先触发长按菜单，再建立文字选区。
+  if (current?.commentSheet && commentSelection) {
+    applyMenu({ ...current, selectedText: commentSelection });
+    return;
+  }
+  if (!current?.mobileSelection || selectionTouchActive) return;
   selectionRefreshTimer = setTimeout(() => {
     const current = menu.value;
     if (!current?.mobileSelection || selectionTouchActive) return;

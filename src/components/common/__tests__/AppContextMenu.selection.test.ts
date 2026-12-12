@@ -8,6 +8,7 @@ vi.mock('../../../utils/platform', async original => ({ ...await original<typeof
 vi.mock('vue-router', () => ({ useRoute: () => ({ fullPath: '/' }), useRouter: () => ({ push: vi.fn() }) }));
 let text = '第一段文字';
 let rect = { left: 24, top: 300, bottom: 380 };
+const originalRangeRect = Object.getOwnPropertyDescriptor(Range.prototype, 'getBoundingClientRect');
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -18,9 +19,15 @@ beforeEach(() => {
   vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(390);
   vi.spyOn(window, 'innerHeight', 'get').mockReturnValue(800);
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: mocks.writeText } });
+  Object.defineProperty(Range.prototype, 'getBoundingClientRect', { configurable: true, value: () => rect });
   vi.spyOn(window, 'getSelection').mockImplementation(() => ({ toString: () => text, rangeCount: 1, getRangeAt: () => ({ getBoundingClientRect: () => rect }) }) as unknown as Selection);
 });
-afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  if (originalRangeRect) Object.defineProperty(Range.prototype, 'getBoundingClientRect', originalRangeRect);
+  else delete (Range.prototype as Partial<Range>).getBoundingClientRect;
+});
 
 async function renderMenu() {
   const wrapper = mount(AppContextMenu, { attachTo: document.body });
@@ -120,7 +127,7 @@ it.each(['菜单打开前已有选区', '菜单打开后调整选区', '点复�
     if (timing === '菜单打开后调整选区') selection.setBaseAndExtent(textNode, 0, textNode, start + 5);
     body.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
     await wrapper.vm.$nextTick();
-    const menu = document.querySelector('.app-context-menu.is-comment-sheet')!;
+    const menu = document.querySelector('.app-context-menu')!;
     const copyItem = Array.from(menu.querySelectorAll('button')).find(button => button.textContent?.trim() === '复制')!;
 
     if (timing !== '菜单打开前已有选区') selection.setBaseAndExtent(textNode, start, textNode, start + 5);
@@ -155,6 +162,41 @@ it('其他回复有选区时，复制当前评论的纯文本和换行', async (
     const buttons = Array.from(document.querySelectorAll<HTMLButtonElement>('.app-context-menu.is-comment-sheet button'));
     buttons.find(button => button.textContent?.trim() === '复制')!.click();
     expect(mocks.writeText).toHaveBeenCalledExactlyOnceWith('第一行\n查看链接 & 密码quick');
+  } finally {
+    selection.removeAllRanges();
+    wrapper.unmount();
+    comment.remove();
+  }
+});
+
+it.each(['菜单打开前', '菜单打开后'])('移动端评论在%s产生选区时，操作栏避开选中文字', async timing => {
+  vi.mocked(window.getSelection).mockRestore();
+  const selection = window.getSelection()!;
+  const wrapper = mount(AppContextMenu, { attachTo: document.body });
+  const comment = document.createElement('div');
+  comment.dataset.contextKind = 'comment';
+  comment.dataset.contextCommentId = '93';
+  comment.innerHTML = '<div>这是需要保留可见的选中文字</div>';
+  document.body.appendChild(comment);
+  const textNode = comment.firstElementChild!.firstChild!;
+  try {
+    rect = { left: 24, top: 640, bottom: 670 };
+    if (timing === '菜单打开前') selection.setBaseAndExtent(textNode, 5, textNode, 10);
+    comment.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 40, clientY: 650 }));
+    await wrapper.vm.$nextTick();
+    if (timing === '菜单打开后') {
+      expect(document.querySelector('.app-context-menu.is-comment-sheet')).not.toBeNull();
+      selection.setBaseAndExtent(textNode, 5, textNode, 10);
+      document.dispatchEvent(new Event('selectionchange'));
+      await vi.advanceTimersByTimeAsync(150);
+    }
+
+    expect(document.querySelector('.comment-menu-backdrop')).toBeNull();
+    expect(document.querySelector('.app-context-menu.is-comment-sheet')).toBeNull();
+    const menu = document.querySelector<HTMLElement>('.app-context-menu.is-mobile-selection');
+    expect(menu).not.toBeNull();
+    expect(menu?.textContent).toContain('复制');
+    expect(Number.parseFloat(menu!.style.top) + 50).toBeLessThan(rect.top);
   } finally {
     selection.removeAllRanges();
     wrapper.unmount();
