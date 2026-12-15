@@ -1280,6 +1280,32 @@ fn test_clean_answer_keeps_parent_question_id() {
 }
 
 #[test]
+fn test_clean_normal_feed_ignores_zero_or_non_answer_fid() {
+    let normal_zero_fid = json!({
+        "id": 73054894,
+        "uid": 4044225,
+        "username": "普通用户",
+        "feedType": "feed",
+        "fid": 0,
+        "message": "普通动态正文"
+    });
+    let normal_nonzero_fid = json!({
+        "id": 73054895,
+        "uid": 4044225,
+        "username": "普通用户",
+        "feedType": "video",
+        "fid": 12345,
+        "message": "视频动态正文"
+    });
+
+    let cleaned_zero = CoolapkClient::clean_single_feed(&normal_zero_fid, 0).expect("普通动态应能正常清洗");
+    assert!(cleaned_zero.get("questionId").is_none());
+
+    let cleaned_nonzero = CoolapkClient::clean_single_feed(&normal_nonzero_fid, 0).expect("视频动态应能正常清洗");
+    assert!(cleaned_nonzero.get("questionId").is_none());
+}
+
+#[test]
 fn test_clean_forward_keeps_source_feed() {
     let raw = json!({"id": 124, "uid": 456, "username": "转发用户", "message": "转发内容", "forwardid": "123", "forwardSourceType": "feed", "forwardSourceFeed": {"id": "123", "entityType": "feed", "username": "原作者", "message": "原动态内容"}});
     let cleaned = CoolapkClient::clean_single_feed(&raw, 0).expect("转发动态应能正常清洗");

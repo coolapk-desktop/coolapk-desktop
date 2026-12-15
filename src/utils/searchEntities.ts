@@ -16,6 +16,18 @@ function firstTextValue(...values: unknown[]): string {
   return '';
 }
 
+function isValidEntityId(value: string): boolean {
+  return Boolean(value) && !/^0+$/.test(value) && !['null', 'undefined'].includes(value.toLowerCase());
+}
+
+function firstValidId(...values: unknown[]): string {
+  for (const value of values) {
+    const text = textValue(value);
+    if (isValidEntityId(text)) return text;
+  }
+  return '';
+}
+
 export function getSearchEntityType(entity: SearchEntity): string {
   return firstTextValue(entity.entityType, entity.entity_type, entity.type).toLowerCase();
 }
@@ -26,9 +38,12 @@ export function getSearchEntityTemplate(entity: SearchEntity): string {
 
 export function getSearchEntityId(entity: SearchEntity): string {
   if (isAnswerSearchEntity(entity)) {
-    return firstTextValue(entity.id, entity.entityId, entity.entity_id, entity.answerId, entity.answer_id, entity.feedId, entity.feed_id);
+    return firstValidId(entity.id, entity.entityId, entity.entity_id, entity.answerId, entity.answer_id, entity.feedId, entity.feed_id);
   }
-  return firstTextValue(entity.questionId, entity.question_id, entity.id, entity.entityId, entity.entity_id, entity.feedId, entity.feed_id);
+  if (isQuestionSearchEntity(entity)) {
+    return firstValidId(entity.questionId, entity.question_id, entity.id, entity.entityId, entity.entity_id, entity.feedId, entity.feed_id);
+  }
+  return firstValidId(entity.id, entity.entityId, entity.entity_id, entity.feedId, entity.feed_id);
 }
 
 export function getSearchEntityTitle(entity: SearchEntity): string {
@@ -235,8 +250,13 @@ export function isQuestionSearchEntity(entity: SearchEntity): boolean {
     entity.questionType,
     entity.question_type,
   ].map((value) => textValue(value).toLowerCase());
-  return markers.some((value) => value.includes('question') || value.includes('提问') || value.includes('问答') || value === 'qa' || value === 'ask')
-    || Boolean(firstTextValue(entity.questionId, entity.question_id));
+  if (markers.some((value) => value.includes('question') || value.includes('提问') || value.includes('问答') || value === 'qa' || value === 'ask')) {
+    return true;
+  }
+  const explicitFeedType = firstTextValue(entity.feedType, entity.feed_type).toLowerCase();
+  // 已明确标记为非提问动态（如普通动态、视频、图文）时，不能把残留的父级 fid(questionId) 误判成提问。
+  if (explicitFeedType && explicitFeedType !== 'question') return false;
+  return Boolean(firstValidId(entity.questionId, entity.question_id));
 }
 
 /** APK 将回答作为 feedType=answer 的 Feed，不能和 feedQuestion 问题实体混用。 */
@@ -252,7 +272,7 @@ export function isAnswerSearchEntity(entity: SearchEntity): boolean {
     entity.answer_type,
   ].map((value) => textValue(value).toLowerCase());
   return markers.some((value) => value === 'answer' || value.includes('answer') || value.includes('回答'))
-    || Boolean(firstTextValue(entity.answerId, entity.answer_id));
+    || Boolean(firstValidId(entity.answerId, entity.answer_id));
 }
 
 /** APK 的 feedQuestion 使用 item_question_title_view，只显示问题标题和统计数。 */
@@ -280,7 +300,7 @@ export function getSearchEntityKind(entity: SearchEntity): 'hot' | 'user' | 'top
   if (template.includes('searchhot') || type.includes('searchhot')) return 'hot';
   if (type.includes('user') || template.includes('user')) return 'user';
   if (type.includes('topic') || template.includes('topic')) return 'topic';
-  if (type.includes('apk') || type.includes('app') || type.includes('game') || getSearchEntityPackageName(entity)) return 'app';
+  if (type.includes('apk') || type.includes('app') || type.includes('game') || (!type.includes('feed') && getSearchEntityPackageName(entity))) return 'app';
   if (type.includes('product') || template.includes('product')) return 'product';
   if (isAnswerSearchEntity(entity)) return 'answer';
   if (isQuestionSearchEntity(entity)) return 'question';

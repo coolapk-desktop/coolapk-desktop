@@ -126,6 +126,58 @@ describe('搜索实体归一化', () => {
     expect(getSearchEntityRoute(entity)).toBe('/feed/normal-feed');
   });
 
+  it('普通动态或视频动态携带占位 questionId=0、answerId=0 或父级 fid 残留时仍路由到原动态', () => {
+    const withZeroPlaceholder = {
+      entityType: 'feed',
+      feedType: 'feed',
+      id: '73054894',
+      fid: 0,
+      questionId: 0,
+      answerId: 0,
+      message: '普通收藏动态',
+    };
+    const videoWithParentFid = {
+      entityType: 'feed',
+      feedType: 'video',
+      id: '73064468',
+      fid: 9988,
+      questionId: 9988,
+      message: '视频收藏动态',
+    };
+    const feedWithZeroString = {
+      entityType: 'feed',
+      id: '73064469',
+      questionId: '0',
+      answer_id: '0',
+      message: '无 feedType 的旧索引动态',
+    };
+    const feedWithAppPackage = {
+      entityType: 'feed',
+      feedType: 'comment',
+      id: '73064470',
+      apkname: 'com.example.app',
+      message: '应用评论动态',
+    };
+    const questionWithZeroPlaceholder = {
+      entityType: 'feed',
+      feedType: 'question',
+      id: '42',
+      questionId: 0,
+      message: '真实提问动态',
+    };
+
+    expect(getSearchEntityKind(withZeroPlaceholder)).toBe('feed');
+    expect(getSearchEntityRoute(withZeroPlaceholder)).toBe('/feed/73054894');
+    expect(getSearchEntityKind(videoWithParentFid)).toBe('feed');
+    expect(getSearchEntityRoute(videoWithParentFid)).toBe('/feed/73064468');
+    expect(getSearchEntityKind(feedWithZeroString)).toBe('feed');
+    expect(getSearchEntityRoute(feedWithZeroString)).toBe('/feed/73064469');
+    expect(getSearchEntityKind(feedWithAppPackage)).toBe('feed');
+    expect(getSearchEntityRoute(feedWithAppPackage)).toBe('/feed/73064470');
+    expect(getSearchEntityKind(questionWithZeroPlaceholder)).toBe('question');
+    expect(getSearchEntityRoute(questionWithZeroPlaceholder)).toBe('/question/42');
+  });
+
   it('识别 APK 的 feedQuestion 标题卡', () => {
     const entity = {
       entityType: 'feedQuestion',

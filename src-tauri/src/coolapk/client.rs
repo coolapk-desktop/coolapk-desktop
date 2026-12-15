@@ -1532,6 +1532,32 @@ fn copy_first_field(cleaned: &mut Value, obj: &serde_json::Map<String, Value>, o
     }
 }
 
+fn is_valid_entity_id_value(value: &Value) -> bool {
+    match value {
+        Value::Number(num) => num.as_u64().is_some_and(|v| v > 0) || num.as_i64().is_some_and(|v| v > 0),
+        Value::String(text) => {
+            let trimmed = text.trim();
+            !trimmed.is_empty()
+                && !trimmed.chars().all(|ch| ch == '0')
+                && !trimmed.eq_ignore_ascii_case("null")
+                && !trimmed.eq_ignore_ascii_case("undefined")
+        }
+        _ => false,
+    }
+}
+
+fn copy_first_valid_id(cleaned: &mut Value, obj: &serde_json::Map<String, Value>, output_key: &str, keys: &[&str]) {
+    let Some(value) = keys
+        .iter()
+        .find_map(|key| obj.get(*key).filter(|candidate| is_valid_entity_id_value(candidate)))
+    else {
+        return;
+    };
+    if let Some(cleaned_obj) = cleaned.as_object_mut() {
+        cleaned_obj.insert(output_key.to_string(), value.clone());
+    }
+}
+
 fn normalize_coolapk_image_url(value: &str) -> Option<String> {
     let trimmed = value.trim();
     if trimmed.is_empty() || trimmed == "null" || trimmed == "undefined" {
@@ -3124,9 +3150,24 @@ impl CoolapkClient {
         copy_first_field(&mut cleaned, obj, "forwardSourceFeed", &["forwardSourceFeed", "forward_source_feed"]);
         copy_first_field(&mut cleaned, obj, "forwardSourceType", &["forwardSourceType", "forward_source_type"]);
         copy_first_field(&mut cleaned, obj, "forwardId", &["forwardid", "forwardId", "forward_id"]);
-        // 回答动态的 fid 是所属问题 ID；首页清洗时必须保留，否则点击回答只能退化到 /feed/:id。
-        copy_first_field(&mut cleaned, obj, "questionId", &["questionId", "question_id", "fid", "f_id"]);
-        copy_first_field(&mut cleaned, obj, "answerId", &["answerId", "answer_id"]);
+        // 回答动态的 fid 是所属问题 ID；仅回答保留 fid，且忽略 0 等占位 ID，避免普通动态被误判成问题。
+        let is_answer_feed = ["feedType", "feed_type", "feedTypeName", "feed_type_name", "entityType", "entity_type"]
+            .iter()
+            .filter_map(|key| obj.get(*key).and_then(Value::as_str))
+            .any(|value| {
+                let lower = value.trim().to_ascii_lowercase();
+                lower.contains("answer") || value.contains("回答")
+            })
+            || ["answerId", "answer_id"]
+                .iter()
+                .filter_map(|key| obj.get(*key))
+                .any(is_valid_entity_id_value);
+        if is_answer_feed {
+            copy_first_valid_id(&mut cleaned, obj, "questionId", &["questionId", "question_id", "fid", "f_id"]);
+        } else {
+            copy_first_valid_id(&mut cleaned, obj, "questionId", &["questionId", "question_id"]);
+        }
+        copy_first_valid_id(&mut cleaned, obj, "answerId", &["answerId", "answer_id"]);
         copy_first_field(&mut cleaned, obj, "imageUriList", &["imageUriList", "image_uri_list"]);
         if cleaned.get("imageUriList").is_none() {
             if let Some(arr) = obj.get("picArr").and_then(|value| value.as_array()) {

@@ -132,7 +132,7 @@ describe('FavoritesPage 收藏单详情多选批量移除', () => {
   it('收藏首页可跨收藏单搜索，展示归属并打开原动态', async () => {
     mocks.searchFavoriteContentIndex.mockResolvedValueOnce([{
       feedId: '42', title: '故障排查', message: '<p>无线网络</p>', author: '作者',
-      collectionTitles: ['教程', '硬件'], feed: { id: '42', entityType: 'feed' },
+      collectionTitles: ['教程', '硬件'], feed: { id: '42', entityType: 'feed', feedType: 'feed', fid: 0, questionId: 0 },
     }]);
     const wrapper = await mountPage();
     try {
