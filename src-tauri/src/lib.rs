@@ -1247,6 +1247,20 @@ pub fn run() {
                 eprintln!("注册酷安通知身份失败：{error}");
             }
 
+            // macOS：预先把通知投递方绑定为本应用的 Bundle ID。
+            // notify-rust 走 mac-notification-sys 时，首次发送通知会调用
+            // ensure_application_set()，它用硬编码字符串 "use_default" 去查 Bundle ID；
+            // 系统找不到同名 App 就会弹出 “Choose Application / Where is use_default?” 选择器。
+            // 这里提前 set_application 后，Once 已被占用，ensure_application_set() 直接返回，
+            // 不会再触发系统弹窗，通知也不会回退到 com.apple.Finder。
+            #[cfg(target_os = "macos")]
+            {
+                let bundle_id = app.config().identifier.clone();
+                if let Err(error) = notify_rust::set_application(&bundle_id) {
+                    eprintln!("设置 macOS 通知身份失败：{error}");
+                }
+            }
+
             #[cfg(desktop)]
             {
             let mut restore_maximized = false;
