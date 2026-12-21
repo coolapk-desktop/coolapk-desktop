@@ -52,13 +52,26 @@
       <h2 v-if="answerTitle" class="answer-title">{{ answerTitle }}</h2>
     </div>
 
+    <FeedArticleBody
+      v-if="useArticleBody"
+      :feed-id="answer.id"
+      :username="answer.username || answer.userInfo?.username"
+      :segments="articleSegments"
+      :all-images="answerImages"
+      :highlight-keyword="highlightKeyword"
+      content-type="feed"
+      variant="feed"
+      @open-link="openSharedLink"
+    />
     <FeedContent
+      v-else
       :feed-id="answer.id"
       :message="answer.message || answer.message_raw_output"
       :username="answer.username || answer.userInfo?.username"
       :force-expanded="detailMode"
       :max-lines="maxLines"
       :highlight-keyword="highlightKeyword"
+      @detail-loaded="handleExpandedDetail"
     />
 
     <VoteCard v-if="answer.vote" :feed-id="answer.id" :vote="answer.vote" />
@@ -66,11 +79,27 @@
     <FeedVideoCard :feed="answer" />
 
     <FeedImageGrid
-      v-if="answerImages.length"
+      v-if="answerImages.length && (!useArticleBody || !hasInlineArticleImages)"
       :images="answerImages"
       :content-id="answer.id"
       content-type="feed"
     />
+
+    <a
+      v-for="(link, index) in sharedLinks"
+      :key="`${link.url}-${index}`"
+      :href="link.url"
+      class="shared-link-card"
+      :title="link.url"
+      @click.stop.prevent="openSharedLink(link)"
+    >
+      <AppImage v-if="link.image" :src="link.image" image-class="shared-link-image" alt="" fit="cover" />
+      <i v-else class="fas fa-link shared-link-image" aria-hidden="true"></i>
+      <span class="shared-link-copy">
+        <span class="shared-link-title">{{ link.title }}</span>
+        <span class="shared-link-description">{{ link.description }}</span>
+      </span>
+    </a>
 
     <QuestionRelatedContent v-if="showRelatedContent" :content="answer" />
 
@@ -203,10 +232,18 @@ import { useOfficialMobileFeedDetail } from '../../composables/useOfficialMobile
 import { feedPageVisibleKey } from '../../utils/feedPageVisibility';
 import type { FeedItem } from '../../types/feed';
 import { CoolapkTauriAPI } from '../../api/coolapk';
+import AppImage from '../common/AppImage.vue';
 import FeedActionBar from '../feed/FeedActionBar.vue';
+import FeedArticleBody from '../feed/FeedArticleBody.vue';
 import FeedCollectionPickerDialog from '../feed/FeedCollectionPickerDialog.vue';
 import FeedCommentSection from '../feed/FeedCommentSection.vue';
 import FeedContent from '../feed/FeedContent.vue';
+import {
+  extractArticleImages,
+  extractArticleSegments,
+  extractFeedSharedLinks,
+  type FeedSharedLink,
+} from '../../utils/articleContent';
 import FeedHeader from '../feed/FeedHeader.vue';
 import FeedImageGrid from '../feed/FeedImageGrid.vue';
 import FeedInteractionListDialog from '../feed/FeedInteractionListDialog.vue';
@@ -296,7 +333,41 @@ onActivated(() => { componentActive.value = true; });
 onDeactivated(() => { componentActive.value = false; });
 const showDeviceInfo = computed(() => settingsStore.settings.showDeviceInfo);
 const authorUid = computed(() => getUserUid(props.answer));
-const answerImages = computed<FeedImageInput[]>(() => extractFeedImageInputs(props.answer));
+const expandedDetail = ref<Record<string, unknown> | null>(null);
+watch(() => props.answer.id, () => { expandedDetail.value = null; });
+const effectiveAnswer = computed<FeedItem & Record<string, unknown>>(() => (
+  expandedDetail.value
+    ? ({ ...props.answer, ...expandedDetail.value } as FeedItem & Record<string, unknown>)
+    : (props.answer as FeedItem & Record<string, unknown>)
+));
+
+function handleExpandedDetail(detail: Record<string, unknown>) {
+  expandedDetail.value = detail;
+}
+
+const articleSegments = computed(() => extractArticleSegments(effectiveAnswer.value));
+const hasInlineArticleImages = computed(() => articleSegments.value.some((segment) => segment.type === 'images'));
+const hasInlineArticleLinks = computed(() => articleSegments.value.some((segment) => segment.type === 'shareUrl'));
+const useArticleBody = computed(() => (props.detailMode || Boolean(expandedDetail.value))
+  && (hasInlineArticleLinks.value || hasInlineArticleImages.value));
+
+const answerImages = computed<FeedImageInput[]>(() => {
+  const articleImages = extractArticleImages(effectiveAnswer.value);
+  if (articleImages.length) return articleImages;
+  return extractFeedImageInputs(effectiveAnswer.value);
+});
+
+const sharedLinks = computed<FeedSharedLink[]>(() => {
+  if (useArticleBody.value && hasInlineArticleLinks.value) return [];
+  return extractFeedSharedLinks(effectiveAnswer.value);
+});
+
+function openSharedLink(link: FeedSharedLink) {
+  const { url } = link;
+  const route = normalizeCoolapkRoute(url);
+  if (route) void router.push(route);
+  else void CoolapkTauriAPI.openUrl(url, settingsStore.settings.externalLinkMode);
+}
 const answerTitle = computed(() => {
   const source = String(props.answer.title || props.answer.message_title || props.answer.messageTitle || '').trim();
   return source.replace(/^\s*\[(?:回答|答案)\]\s*/u, '').trim();
@@ -1011,6 +1082,13 @@ defineExpose({ refreshComments: () => showComments.value ? openComments(true) : 
 .answer-quoted-feed { margin: 8px 0; padding: 9px 12px; border: 1px solid var(--border-light); border-radius: 9px; background: var(--background-secondary); cursor: pointer; }
 .answer-quoted-author { color: var(--brand-primary); font-weight: 600; }
 .answer-quoted-message { margin-top: 4px; color: var(--text-secondary); font-size: 13px; line-height: 1.55; }
+
+.shared-link-card { display: flex; align-items: center; gap: 8px; min-height: 44px; max-width: 680px; padding: 6px 12px; margin: 8px 0; border-radius: 8px; background: var(--background-secondary); color: var(--text-primary); text-decoration: none; }
+.shared-link-card:hover { background: var(--surface-hover); }
+.shared-link-image { display: grid; place-items: center; width: 24px; height: 24px; flex-shrink: 0; border-radius: 4px; }
+.shared-link-copy { display: flex; flex-direction: column; min-width: 0; font-size: 12px; }
+.shared-link-title, .shared-link-description { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shared-link-description { color: var(--text-secondary); }
 
 .answer-related-list { display: flex; flex-direction: column; gap: 8px; margin: 12px 0 8px; }
 .answer-related-card { display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 78px; padding: 10px 12px; border-radius: 12px; background: var(--background-secondary); cursor: pointer; transition: background .18s ease, box-shadow .18s ease; }

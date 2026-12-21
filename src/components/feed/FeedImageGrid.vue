@@ -63,6 +63,8 @@ import {
 
 const props = defineProps<{
   images?: unknown[];
+  viewerImages?: unknown[];
+  viewerIndexOffset?: number;
   variant?: 'feed' | 'comment';
   contentId?: string | number;
   contentType?: LivePhotoContextType;
@@ -139,7 +141,11 @@ function openViewer(index: number, event?: MouseEvent) {
   }
   const sourceEl = event?.currentTarget instanceof HTMLElement ? event.currentTarget : null;
   captureImageViewerAnchor(sourceEl, item.sourceUrl);
-  appStore.openImageViewer(images, index, {
+  const galleryImages = props.viewerImages?.length ? normalizeFeedImageItems(props.viewerImages) : images;
+  const galleryIndex = props.viewerImages?.length
+    ? Math.min(Math.max(0, (props.viewerIndexOffset ?? 0) + index), Math.max(0, galleryImages.length - 1))
+    : index;
+  appStore.openImageViewer(galleryImages, galleryIndex, {
     contentId: props.contentId,
     contentType: contentType.value,
     fromDetail: detailImageScope.value,

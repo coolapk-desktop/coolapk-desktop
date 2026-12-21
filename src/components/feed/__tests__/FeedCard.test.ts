@@ -997,6 +997,82 @@ describe('动态关联和视频内容', () => {
     }
   });
 
+  it.each([true, false])('图文动态详情按原文顺序渲染 shareUrl 链接卡片并可打开外链（移动=%s）', async officialMobileDetail => {
+    const wrapper = mount(FeedCard, {
+      props: {
+        detailMode: true,
+        officialMobileDetail,
+        feed: {
+          id: '75555077',
+          feedType: 'feedArticle',
+          is_html_article: 1,
+          title: 'Poweramp音乐播放器',
+          message: '运行系统要求：Android 5.0+\n\n提取码：8vPJ',
+          message_raw_output: JSON.stringify([
+            { type: 'text', message: '#poweramp#' },
+            { type: 'image', url: 'https://image.coolapk.com/1.jpg', description: '' },
+            { type: 'image', url: 'https://image.coolapk.com/2.jpg', description: '' },
+            { type: 'text', message: '运行系统要求：Android 5.0+' },
+            { type: 'shareUrl', title: '夸克网盘分享', subTitle: '', url: 'https://pan.quark.cn/s/471042825416', logo: '' },
+            { type: 'text', message: '提取码：8vPJ' },
+          ]),
+        },
+      },
+      global: { stubs: { AppImage: true, FeedImageGrid: true, FeedHeader: true, FeedActionBar: true, FeedCommentSection: true } },
+    });
+    try {
+      const links = wrapper.findAll('.shared-link-card');
+      expect(links).toHaveLength(1);
+      expect(links[0].attributes('href')).toBe('https://pan.quark.cn/s/471042825416');
+      expect(links[0].get('.shared-link-title').text()).toBe('夸克网盘分享');
+      expect(links[0].get('.shared-link-description').text()).toBe('https://pan.quark.cn/s/471042825416');
+      expect(wrapper.findAll('feed-image-grid-stub')).toHaveLength(1);
+
+      // 确认链接卡片紧邻“提取码：8vPJ”之前，与官方图文排版顺序一致。
+      const bodyChildren = Array.from(wrapper.get('.feed-article-body').element.children);
+      const linkIndex = bodyChildren.indexOf(links[0].element);
+      expect(linkIndex).toBeGreaterThan(0);
+      expect(bodyChildren[linkIndex + 1]?.textContent).toContain('提取码：8vPJ');
+
+      await links[0].trigger('click');
+      expect(mocks.openUrl).toHaveBeenCalledWith('https://pan.quark.cn/s/471042825416', expect.any(String));
+    } finally {
+      wrapper.unmount();
+    }
+  });
+
+  it('列表态图文动态展开加载详情后显示 shareUrl 下载链接', async () => {
+    const wrapper = mount(FeedCard, {
+      props: {
+        detailMode: false,
+        feed: {
+          id: '75555077',
+          feedType: 'feedArticle',
+          message: '简介... 查看更多',
+        },
+      },
+      global: { stubs: { AppImage: true, FeedImageGrid: true, FeedHeader: true, FeedContent: true, FeedActionBar: true, FeedCommentSection: true } },
+    });
+    try {
+      expect(wrapper.find('.shared-link-card').exists()).toBe(false);
+      wrapper.findComponent({ name: 'FeedContent' }).vm.$emit('detail-loaded', {
+        feedType: 'feedArticle',
+        is_html_article: 1,
+        message_raw_output: JSON.stringify([
+          { type: 'text', message: '简介完整正文' },
+          { type: 'shareUrl', title: '夸克网盘分享', subTitle: '', url: 'https://pan.quark.cn/s/471042825416', logo: '' },
+          { type: 'text', message: '提取码：8vPJ' },
+        ]),
+      });
+      await nextTick();
+      const link = wrapper.get('.shared-link-card');
+      expect(link.attributes('href')).toBe('https://pan.quark.cn/s/471042825416');
+      expect(link.get('.shared-link-title').text()).toBe('夸克网盘分享');
+    } finally {
+      wrapper.unmount();
+    }
+  });
+
   beforeEach(() => {
     vi.clearAllMocks();
     setActivePinia(createPinia());

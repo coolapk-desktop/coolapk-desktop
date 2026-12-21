@@ -119,6 +119,20 @@
     </Teleport>
 
     <OfficialRatingDetailBody v-if="isRatingDetail" :feed="feed" />
+    <FeedArticleBody
+      v-else-if="useArticleBody"
+      :feed-id="feed.id"
+      :title="feedContentTitle"
+      :username="feed.username || feed.userInfo?.username"
+      :segments="articleSegments"
+      :all-images="feedImages"
+      :highlight-keyword="highlightKeyword"
+      :question-mode="isQuestionCard"
+      :answer-mode="isAnswerCard"
+      :content-type="replyMode ? 'reply' : 'feed'"
+      :variant="replyMode ? 'comment' : 'feed'"
+      @open-link="openSharedLink"
+    />
     <FeedContent v-else
       :feed-id="feed.id"
       :title="feedContentTitle"
@@ -129,6 +143,7 @@
       :highlight-keyword="highlightKeyword"
       :question-mode="isQuestionCard"
       :answer-mode="isAnswerCard"
+      @detail-loaded="handleExpandedDetail"
     />
 
     <!-- 闲置价格不依赖外链；外部商品链接保留为显式按钮。 -->
@@ -148,6 +163,7 @@
     <FeedVideoCard :feed="feed" />
 
     <FeedImageGrid
+      v-if="!useArticleBody || !hasInlineArticleImages"
       v-model:image-ratios="feedImageRatios"
       :images="feedImages"
       :content-id="feed.id"
@@ -155,12 +171,19 @@
       :variant="replyMode ? 'comment' : 'feed'"
     />
 
-    <a v-if="sharedLink" :href="sharedLink.url" class="shared-link-card" @click.stop.prevent="openSharedLink">
-      <AppImage v-if="sharedLink.image" :src="sharedLink.image" image-class="shared-link-image" alt="" fit="cover" />
+    <a
+      v-for="(link, index) in sharedLinks"
+      :key="`${link.url}-${index}`"
+      :href="link.url"
+      class="shared-link-card"
+      :title="link.url"
+      @click.stop.prevent="openSharedLink(link)"
+    >
+      <AppImage v-if="link.image" :src="link.image" image-class="shared-link-image" alt="" fit="cover" />
       <i v-else class="fas fa-link shared-link-image" aria-hidden="true"></i>
       <span class="shared-link-copy">
-        <span class="shared-link-title">{{ sharedLink.title }}</span>
-        <span class="shared-link-description">{{ sharedLink.description }}</span>
+        <span class="shared-link-title">{{ link.title }}</span>
+        <span class="shared-link-description">{{ link.description }}</span>
       </span>
     </a>
 
@@ -419,7 +442,14 @@ import { openDesktopFeedCommentsKey } from '../../utils/desktopFeedComments';
 import OfficialFeedProductCard from './OfficialFeedProductCard.vue';
 import FeedHeader from './FeedHeader.vue';
 import FeedContent from './FeedContent.vue';
+import FeedArticleBody from './FeedArticleBody.vue';
 import OfficialRatingDetailBody from './OfficialRatingDetailBody.vue';
+import {
+  extractArticleImages,
+  extractArticleSegments,
+  extractFeedSharedLinks,
+  type FeedSharedLink,
+} from '../../utils/articleContent';
 import { topicScoreStars } from '../../utils/topicRating';
 import VoteCard from './VoteCard.vue';
 import FeedImageGrid from './FeedImageGrid.vue';
@@ -658,31 +688,30 @@ watch(authorUid, (newUid) => {
   if (newUid) preloadUserProfile(newUid);
 });
 
+const expandedDetail = ref<Record<string, unknown> | null>(null);
+watch(() => props.feed.id, () => { expandedDetail.value = null; });
+const effectiveFeed = computed<FeedItem & Record<string, unknown>>(() => (
+  expandedDetail.value
+    ? ({ ...props.feed, ...expandedDetail.value } as FeedItem & Record<string, unknown>)
+    : (props.feed as FeedItem & Record<string, unknown>)
+));
+
+function handleExpandedDetail(detail: Record<string, unknown>) {
+  expandedDetail.value = detail;
+}
+
+const articleSegments = computed(() => extractArticleSegments(effectiveFeed.value));
+const hasInlineArticleImages = computed(() => articleSegments.value.some((segment) => segment.type === 'images'));
+const hasInlineArticleLinks = computed(() => articleSegments.value.some((segment) => segment.type === 'shareUrl'));
+const useArticleBody = computed(() => !isRatingDetail.value
+  && !props.replyMode
+  && (props.detailMode || Boolean(expandedDetail.value))
+  && (hasInlineArticleLinks.value || hasInlineArticleImages.value));
+
 const feedImages = computed<FeedImageInput[]>(() => {
-  const feed = props.feed as FeedItem & Record<string, unknown>;
-  const isArticle = feed.feedType === 'feedArticle'
-    || feed.feed_type === 'feedArticle'
-    || Number(feed.isHtmlArticle ?? feed.is_html_article ?? 0) === 1;
-
-  if (isArticle) {
-    const rawModels = feed.message_raw_output ?? feed.messageRawOutput;
-    let models: unknown = rawModels;
-    if (typeof models === 'string') {
-      try { models = JSON.parse(models); } catch { models = null; }
-    }
-    if (Array.isArray(models)) {
-      const articleImages = models.flatMap((model): string[] => {
-        if (!model || typeof model !== 'object') return [];
-        const image = model as Record<string, unknown>;
-        return image.type === 'image' && typeof image.url === 'string' && image.url.trim()
-          ? [image.url]
-          : [];
-      });
-      if (articleImages.length) return articleImages;
-    }
-  }
-
-  return extractFeedImageInputs(props.feed);
+  const articleImages = extractArticleImages(effectiveFeed.value);
+  if (articleImages.length) return articleImages;
+  return extractFeedImageInputs(effectiveFeed.value);
 });
 
 const secondHandInfo = computed<Record<string, any> | null>(() => {
@@ -765,31 +794,13 @@ function openSecondHandLink() {
   if (secondHandLink.value) void CoolapkTauriAPI.openUrl(secondHandLink.value, 'internal');
 }
 
-const sharedLink = computed(() => {
-  const { feed } = props;
-  if (feed.feedType !== 'url') return null;
-
-  const title = String(feed.extra_title || feed.extraTitle || '').trim();
-  const href = String(feed.extra_url || feed.extraUrl || '').trim();
-  if (!title || !/^(https?:\/\/|\/)/i.test(href)) return null;
-
-  try {
-    const url = new URL(href, 'https://www.coolapk.com');
-    if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
-    return {
-      title,
-      url: url.href,
-      image: String(feed.extra_pic || feed.extraPic || '').trim(),
-      description: String(feed.extra_info || feed.extraInfo || '').trim() || url.href,
-    };
-  } catch {
-    return null;
-  }
+const sharedLinks = computed<FeedSharedLink[]>(() => {
+  if (useArticleBody.value && hasInlineArticleLinks.value) return [];
+  return extractFeedSharedLinks(effectiveFeed.value);
 });
 
-function openSharedLink() {
-  if (!sharedLink.value) return;
-  const { url } = sharedLink.value;
+function openSharedLink(link: FeedSharedLink) {
+  const { url } = link;
   const route = normalizeCoolapkRoute(url);
   if (route) void router.push(route);
   else void CoolapkTauriAPI.openUrl(url, settingsStore.settings.externalLinkMode);

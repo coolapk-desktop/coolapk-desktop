@@ -37,7 +37,7 @@ import { renderCoolapkRichText } from '../../utils/richText';
 import { handleAnchorClick } from '../../utils/anchorClick';
 import { useSettingsStore } from '../../stores/settings';
 import { hasFeedMoreSuffix, stripFeedMoreSuffix } from '../../utils/feedContent';
-import { loadFeedFullText } from '../../utils/feedFullTextCache';
+import { getCachedFeedFullDetail, loadFeedFullText } from '../../utils/feedFullTextCache';
 import { logDiagnostic } from '../../utils/diagnosticLogger';
 
 const router = useRouter();
@@ -52,6 +52,10 @@ const props = defineProps<{
   highlightKeyword?: string;
   questionMode?: boolean;
   answerMode?: boolean;
+}>();
+
+const emit = defineEmits<{
+  (e: 'detail-loaded', detail: Record<string, unknown>): void;
 }>();
 
 const settingsStore = useSettingsStore();
@@ -125,7 +129,11 @@ async function handleExpand() {
   expanding.value = true;
   try {
     const message = await loadFeedFullText(requestedFeedId);
-    if (String(props.feedId) === requestedFeedId) fullMessage.value = message;
+    if (String(props.feedId) === requestedFeedId) {
+      fullMessage.value = message;
+      const detail = getCachedFeedFullDetail(requestedFeedId);
+      if (detail) emit('detail-loaded', detail);
+    }
   } catch (error) {
     console.warn('加载动态完整正文失败：', error);
     expandError.value = true;

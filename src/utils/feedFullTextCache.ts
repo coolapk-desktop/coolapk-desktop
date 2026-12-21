@@ -9,6 +9,7 @@ type QueueTask = {
 };
 
 const fullTextCache = new Map<string, string>();
+const fullDetailCache = new Map<string, Record<string, unknown>>();
 const pendingRequests = new Map<string, Promise<string>>();
 // 写后失效的代次：动态被编辑/删除后在途请求不得把旧正文回写到缓存。
 const invalidationEpoch = new Map<string, number>();
@@ -76,10 +77,16 @@ export function loadFeedFullText(feedId: string | number): Promise<string> {
     logDiagnostic('info', 'feed_full_text', 'request_started', `feed_id=${key}`);
     try {
       const response: any = await CoolapkTauriAPI.getFeedDetail(key);
+      const detail = response?.data && typeof response.data === 'object' && !Array.isArray(response.data)
+        ? (response.data as Record<string, unknown>)
+        : null;
       const message = getFeedDetailMessage(response?.data);
       if (!message) throw new Error('动态详情没有返回完整正文');
       // 请求期间动态被编辑或删除时不再回写，避免缓存旧正文。
-      if ((invalidationEpoch.get(key) || 0) === epoch) fullTextCache.set(key, message);
+      if ((invalidationEpoch.get(key) || 0) === epoch) {
+        fullTextCache.set(key, message);
+        if (detail) fullDetailCache.set(key, detail);
+      }
       logDiagnostic('info', 'feed_full_text', 'request_succeeded', `feed_id=${key} elapsed_ms=${Date.now() - started} length=${message.length}`);
       return message;
     } catch (error) {
@@ -99,6 +106,10 @@ export function getCachedFeedFullText(feedId: string | number): string {
   return fullTextCache.get(String(feedId).trim()) || '';
 }
 
+export function getCachedFeedFullDetail(feedId: string | number): Record<string, unknown> | null {
+  return fullDetailCache.get(String(feedId).trim()) || null;
+}
+
 /**
  * 动态正文被编辑或删除后立即失效该条缓存（写后失效）。
  * 只做写后失效：缓存命中时再比对 lastupdate 需要额外请求，展开正文时成本更高，
@@ -109,6 +120,7 @@ export function invalidateFeedFullText(feedId: string | number | undefined | nul
   if (!key) return;
   invalidationEpoch.set(key, (invalidationEpoch.get(key) || 0) + 1);
   fullTextCache.delete(key);
+  fullDetailCache.delete(key);
   // 放弃在途请求的共享入口，下次展开会重新拉取最新正文。
   pendingRequests.delete(key);
   logDiagnostic('info', 'feed_full_text', 'cache_invalidated', `feed_id=${key}`);
@@ -117,6 +129,7 @@ export function invalidateFeedFullText(feedId: string | number | undefined | nul
 /** 仅供测试或账号上下文重置时清空内存正文缓存。 */
 export function clearFeedFullTextCache() {
   fullTextCache.clear();
+  fullDetailCache.clear();
   pendingRequests.clear();
   requestQueue.splice(0, requestQueue.length);
 }
