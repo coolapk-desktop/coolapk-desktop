@@ -36,6 +36,10 @@ const SECURE_SESSION_COOKIE: &str = "__Host-coolapk_web_session";
 const DEMO_SESSION_COOKIE: &str = "coolapk_web_demo_session";
 const SECURE_DEMO_SESSION_COOKIE: &str = "__Host-coolapk_web_demo_session";
 const DEMO_LOGIN_DISABLED: &str = "演示模式不支持登录";
+const INVALID_ORIGIN_ERROR: &str = "请求来源无效";
+const STANDALONE_ORIGIN_ERROR: &str =
+    "请求来源无效：仅允许通过 HTTPS 或本机地址（localhost / 127.0.0.1）访问";
+const ORIGIN_REJECT_LOG_INTERVAL: Duration = Duration::from_secs(30);
 const MAX_SESSIONS: usize = 512;
 const MAX_REQUEST_BYTES: usize = 256 * 1024;
 const MAX_UPLOAD_BYTES: usize = 272 * 1024 * 1024;
@@ -84,6 +88,7 @@ struct WebState {
     public_media: CoolapkClient,
     uploads: tokio::sync::Semaphore,
     downloads: Arc<tokio::sync::Semaphore>,
+    last_origin_reject_log: Mutex<Option<Instant>>,
 }
 
 type WebError = (StatusCode, Json<Value>);
@@ -218,13 +223,42 @@ fn standalone_origin_allowed(origin: &str) -> bool {
     })
 }
 
+fn sanitize_log_value(value: Option<&str>) -> String {
+    let Some(raw) = value.map(str::trim).filter(|v| !v.is_empty()) else {
+        return "-".to_owned();
+    };
+    let mut out = String::new();
+    for ch in raw.chars().take(128) {
+        if !ch.is_control() {
+            out.push(ch);
+        }
+    }
+    if out.is_empty() {
+        "-".to_owned()
+    } else {
+        out
+    }
+}
+
+fn should_emit_origin_reject_log(last_logged: &Mutex<Option<Instant>>, now: Instant) -> bool {
+    let mut guard = last_logged.lock().expect("origin reject log lock");
+    let should_log = guard.is_none_or(|prev| now.duration_since(prev) >= ORIGIN_REJECT_LOG_INTERVAL);
+    if should_log {
+        *guard = Some(now);
+    }
+    should_log
+}
+
 async fn check_request(
     State(state): State<Arc<WebState>>,
     request: Request,
     next: Next,
 ) -> Response {
     let headers = request.headers();
-    let fetch_same_origin = headers.get("sec-fetch-site").is_some_and(|v| v == "same-origin");
+    let fetch_site = headers
+        .get("sec-fetch-site")
+        .and_then(|value| value.to_str().ok());
+    let fetch_same_origin = fetch_site == Some("same-origin");
     let origin = headers.get(header::ORIGIN).and_then(|value| value.to_str().ok());
     let same_origin = match state.desktop_origin.as_deref() {
         Some(expected) if request.method() != axum::http::Method::GET => origin == Some(expected),
@@ -235,7 +269,27 @@ async fn check_request(
         None => fetch_same_origin && origin.is_some_and(standalone_origin_allowed),
     };
     if !same_origin {
-        return error(StatusCode::FORBIDDEN, "请求来源无效").into_response();
+        if state.desktop_origin.is_none() {
+            if should_emit_origin_reject_log(&state.last_origin_reject_log, Instant::now()) {
+                eprintln!(
+                    "[coolapk-web] 拦截请求 {} {} (origin={}, sec-fetch-site={}): 仅允许同源 HTTPS 或本机地址（localhost / 127.0.0.1）访问",
+                    request.method(),
+                    sanitize_log_value(Some(request.uri().path())),
+                    sanitize_log_value(origin),
+                    sanitize_log_value(fetch_site),
+                );
+            }
+            let message = if origin.is_some_and(|value| !standalone_origin_allowed(value))
+                || fetch_site.is_none()
+                || (request.method() != axum::http::Method::GET && origin.is_none())
+            {
+                STANDALONE_ORIGIN_ERROR
+            } else {
+                INVALID_ORIGIN_ERROR
+            };
+            return error(StatusCode::FORBIDDEN, message).into_response();
+        }
+        return error(StatusCode::FORBIDDEN, INVALID_ORIGIN_ERROR).into_response();
     }
     let limit = match request.uri().path() {
         "/command/get_image_data_url"
@@ -862,6 +916,7 @@ fn new_state(desktop_origin: Option<String>) -> WebState {
         public_media: CoolapkClient::new(),
         uploads: tokio::sync::Semaphore::new(2),
         downloads: Arc::new(tokio::sync::Semaphore::new(4)),
+        last_origin_reject_log: Mutex::new(None),
     }
 }
 
@@ -1309,17 +1364,43 @@ mod tests {
     async fn refuses_foreign_origins_and_native_or_untrusted_requests() {
         let state = state();
         let app = router(Arc::clone(&state), PathBuf::from("dist-web"));
-        assert_eq!(
-            app.clone()
-                .oneshot(Request::post("/api/session")
+        let cross_site = app
+            .clone()
+            .oneshot(
+                Request::post("/api/session")
                     .header(header::ORIGIN, "https://wrong.example")
                     .header("sec-fetch-site", "cross-site")
                     .body(Body::empty())
-                    .unwrap())
-                .await
-                .unwrap()
-                .status(),
-            StatusCode::FORBIDDEN
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(cross_site.status(), StatusCode::FORBIDDEN);
+        let cross_site_body = axum::body::to_bytes(cross_site.into_body(), 4096)
+            .await
+            .unwrap();
+        assert_eq!(
+            serde_json::from_slice::<Value>(&cross_site_body).unwrap(),
+            json!({ "error": INVALID_ORIGIN_ERROR })
+        );
+
+        let lan_http = app
+            .clone()
+            .oneshot(
+                Request::post("/api/session")
+                    .header(header::ORIGIN, "http://192.168.1.10:17521")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(lan_http.status(), StatusCode::FORBIDDEN);
+        let lan_http_body = axum::body::to_bytes(lan_http.into_body(), 4096)
+            .await
+            .unwrap();
+        assert_eq!(
+            serde_json::from_slice::<Value>(&lan_http_body).unwrap(),
+            json!({ "error": STANDALONE_ORIGIN_ERROR })
         );
         assert_eq!(
             post(
@@ -1358,5 +1439,26 @@ mod tests {
             .await;
             assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{name}");
         }
+    }
+
+    #[test]
+    fn origin_reject_log_sanitizes_values_and_rate_limits() {
+        assert_eq!(sanitize_log_value(None), "-");
+        assert_eq!(sanitize_log_value(Some("  ")), "-");
+        assert_eq!(
+            sanitize_log_value(Some("http://192.168.1.10:17521\r\nforged")),
+            "http://192.168.1.10:17521forged"
+        );
+        let last_logged = Mutex::new(None);
+        let start = Instant::now();
+        assert!(should_emit_origin_reject_log(&last_logged, start));
+        assert!(!should_emit_origin_reject_log(
+            &last_logged,
+            start + Duration::from_secs(5)
+        ));
+        assert!(should_emit_origin_reject_log(
+            &last_logged,
+            start + ORIGIN_REJECT_LOG_INTERVAL
+        ));
     }
 }
