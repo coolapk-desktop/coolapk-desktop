@@ -9,6 +9,7 @@ import { logDiagnostic, logDiagnosticLimited, classifyDiagnosticRequestError, su
 import { apiEnvelopeError } from '../utils/apiErrorMessage';
 import { extractCaptchaParamsFromError, verifyWithCaptcha } from '../utils/neteaseCaptcha';
 import type { UpdatePackageType } from '../utils/updateChecker';
+import type { UpdateDownloadProxy, UpdateDownloadRoute } from '../types/settings';
 import { showToast } from '../utils/toast';
 import { getOriginalImageUrl } from '../utils/image';
 import { getMemoryCachedResourceSync, retainResourceUrl } from '../utils/resourceCache';
@@ -1884,11 +1885,19 @@ export class CoolapkTauriAPI {
 
   static async downloadUpdate(
     url: string,
-    options?: { speedLimitKbps?: number }
+    options?: {
+      speedLimitKbps?: number;
+      route?: UpdateDownloadRoute;
+      proxy?: UpdateDownloadProxy;
+      customProxy?: string;
+    }
   ) {
     return await invoke<string>('download_update', {
       url,
       speedLimitKbps: options?.speedLimitKbps ?? 0,
+      route: options?.route,
+      proxy: options?.proxy,
+      customProxy: options?.customProxy,
     });
   }
 

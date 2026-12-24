@@ -2,6 +2,7 @@
 use reqwest::{Client, Url};
 use std::collections::VecDeque;
 use std::sync::{Mutex, OnceLock};
+use std::time::Duration;
 
 pub(crate) const UPDATE_ALLOWED_HOSTS: &[&str] = &[
     "github.com",
@@ -17,7 +18,6 @@ pub(crate) enum Policy {
     Download,
     #[cfg(all(feature = "web", any(desktop, not(feature = "native"))))]
     DownloadNoRedirect,
-    Updater,
 }
 
 #[derive(PartialEq, Eq)]
@@ -58,12 +58,6 @@ impl Sessions {
             Policy::DownloadNoRedirect => builder
                 .user_agent("Dalvik/2.1.0 (Linux; U; Android 16; 23113RKC6C Build/AQ3A.250226.002) +CoolMarket/16.6.5-2610162-universal")
                 .redirect(reqwest::redirect::Policy::none()),
-            Policy::Updater => builder.user_agent("coolapk-desktop-updater")
-                .redirect(reqwest::redirect::Policy::custom(|attempt| {
-                    if update_redirect_allowed(attempt.url(), attempt.previous().len()) {
-                        attempt.follow()
-                    } else { attempt.error("更新包跳转到了不可信地址") }
-                })),
         };
         let client = builder
             .build()
@@ -77,13 +71,49 @@ impl Sessions {
     }
 }
 
+#[cfg(test)]
 fn update_redirect_allowed(url: &Url, previous: usize) -> bool {
-    previous < 10
-        && url.scheme() == "https"
-        && url
-            .host_str()
-            .map(|host| UPDATE_ALLOWED_HOSTS.contains(&host))
-            .unwrap_or(false)
+    update_redirect_allowed_with_proxy(url, previous, None)
+}
+
+pub(crate) fn update_redirect_allowed_with_proxy(
+    url: &Url,
+    previous: usize,
+    proxy_host: Option<&str>,
+) -> bool {
+    if previous >= 10 || url.scheme() != "https" {
+        return false;
+    }
+    let Some(host) = url.host_str().map(|value| value.to_ascii_lowercase()) else {
+        return false;
+    };
+    if UPDATE_ALLOWED_HOSTS.contains(&host.as_str()) {
+        return true;
+    }
+    proxy_host.is_some_and(|allowed| {
+        let allowed = allowed.to_ascii_lowercase();
+        host == allowed || host.ends_with(&format!(".{allowed}"))
+    })
+}
+
+pub(crate) fn updater_client(proxy_host: Option<&str>) -> Result<Client, String> {
+    let owned_proxy = proxy_host.map(|value| value.to_ascii_lowercase());
+    super::client::http_client_builder()
+        .user_agent("coolapk-desktop-updater")
+        .connect_timeout(Duration::from_secs(10))
+        .redirect(reqwest::redirect::Policy::custom(move |attempt| {
+            if update_redirect_allowed_with_proxy(
+                attempt.url(),
+                attempt.previous().len(),
+                owned_proxy.as_deref(),
+            ) {
+                attempt.follow()
+            } else {
+                attempt.error("更新包跳转到了不可信地址")
+            }
+        }))
+        .build()
+        .map_err(|_| "创建更新下载 HTTP 客户端失败".to_string())
 }
 
 pub(crate) fn session(url: &str, policy: Policy) -> Result<Client, String> {
@@ -206,6 +236,25 @@ mod tests {
             &Url::parse("https://github.com/a").unwrap(),
             10
         ));
+    }
+
+    #[test]
+    fn updater_proxy_redirect_allows_proxy_domain_subdomains_and_github_only() {
+        for (url, allowed) in [
+            ("https://gh-proxy.com/file.exe", true),
+            ("https://cdn.gh-proxy.com/file.exe", true),
+            ("https://release-assets.githubusercontent.com/file.exe", true),
+            ("http://gh-proxy.com/file.exe", false),
+            ("https://evilgh-proxy.com/file.exe", false),
+            ("https://gh-proxy.com.evil.test/file.exe", false),
+            ("https://example.com/file.exe", false),
+        ] {
+            assert_eq!(
+                update_redirect_allowed_with_proxy(&Url::parse(url).unwrap(), 1, Some("gh-proxy.com")),
+                allowed,
+                "url={url}"
+            );
+        }
     }
 
     #[tokio::test]

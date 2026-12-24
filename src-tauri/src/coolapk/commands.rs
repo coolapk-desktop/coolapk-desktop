@@ -4,7 +4,7 @@ use super::apk_download::{
 };
 #[cfg(test)]
 use super::apk_download::{build_coolapk_download_url, download_object_string};
-use super::http_session::{session, Policy as SessionPolicy, UPDATE_ALLOWED_HOSTS};
+use super::http_session::{updater_client, Policy as SessionPolicy, UPDATE_ALLOWED_HOSTS};
 use crate::coolapk::client::{CoolapkClient, DeviceProfile};
 use crate::download_manager::{DownloadControl, DownloadManager};
 use crate::diagnostics::{login_checkpoint, LoginStage};
@@ -2558,20 +2558,293 @@ mod login_callback_tests {
 }
 
 /// 后台静默下载更新安装包，实时向前端广播下载进度；
-/// 支持限速（speed_limit_kbps，0 为不限速），网络请求使用全局代理设置。
+/// 支持限速（speed_limit_kbps，0 为不限速）、多线路与加速代理自动回退，网络请求使用全局代理设置。
 ///
-/// 安全约束：仅允许 https + GitHub 官方域名白名单（含 release 资源重定向目标），
-/// 文件名净化 + 体积上限，防止前端被注入时被利用下载并执行任意文件。
+/// 安全约束：原始目标链接仅允许 https + GitHub 官方域名白名单，
+/// 加速代理仅允许内置列表或用户配置的合法 https 前缀，
+/// 结合文件名净化、体积上限、响应头与魔数校验，防止异常代理返回错误页面或非法文件。
 const UPDATE_MAX_BYTES: u64 = 500 * 1024 * 1024;
+const UPDATE_CONNECT_AND_HEADERS_TIMEOUT_SECS: u64 = 15;
+const UPDATE_CHUNK_IDLE_TIMEOUT_SECS: u64 = 30;
+const MAX_UPDATE_CUSTOM_PROXY_LEN: usize = 256;
+
+const BUILTIN_UPDATE_PROXIES: &[(&str, &str)] = &[
+    ("gh-proxy.com", "https://gh-proxy.com/"),
+    ("gh-proxy.org", "https://gh-proxy.org/"),
+    ("wget.la", "https://wget.la/"),
+    ("ghproxy.net", "https://ghproxy.net/"),
+];
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct UpdateDownloadCandidate {
+    label: String,
+    url: String,
+    proxy_host: Option<String>,
+}
+
+fn normalize_update_custom_proxy(raw: Option<&str>) -> Option<(String, String)> {
+    let trimmed = raw?.trim();
+    if trimmed.is_empty()
+        || trimmed.len() > MAX_UPDATE_CUSTOM_PROXY_LEN
+        || trimmed.bytes().any(|b| b <= 0x20 || b == 0x7f)
+    {
+        return None;
+    }
+    let parsed = reqwest::Url::parse(trimmed).ok()?;
+    if parsed.scheme() != "https"
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+        || parsed.query().is_some()
+        || parsed.fragment().is_some()
+    {
+        return None;
+    }
+    let host = parsed.host_str()?.to_ascii_lowercase();
+    if host.is_empty() {
+        return None;
+    }
+    let origin = parsed.origin().ascii_serialization();
+    let path = parsed.path().trim_end_matches('/');
+    Some((format!("{origin}{path}/"), host))
+}
+
+fn build_update_download_candidates(
+    target_url: &str,
+    route: Option<&str>,
+    preferred_proxy: Option<&str>,
+    custom_proxy: Option<&str>,
+) -> Vec<UpdateDownloadCandidate> {
+    let direct = UpdateDownloadCandidate {
+        label: "GitHub 直连".to_string(),
+        url: target_url.to_string(),
+        proxy_host: None,
+    };
+    let normalized_route = match route.map(str::trim) {
+        Some("direct") => "direct",
+        Some("proxy") => "proxy",
+        _ => "auto",
+    };
+    if normalized_route == "direct" {
+        return vec![direct];
+    }
+
+    let mut proxy_entries: Vec<(String, String, String)> = Vec::new();
+    let mut push_proxy = |label: String, prefix: String, host: String| {
+        if !proxy_entries.iter().any(|(_, existing, _)| existing == &prefix) {
+            proxy_entries.push((label, prefix, host));
+        }
+    };
+
+    match preferred_proxy.map(str::trim) {
+        Some("custom") => {
+            if let Some((prefix, host)) = normalize_update_custom_proxy(custom_proxy) {
+                push_proxy(format!("自定义代理 ({host})"), prefix, host);
+            }
+        }
+        Some(selected) => {
+            if let Some((name, prefix)) = BUILTIN_UPDATE_PROXIES
+                .iter()
+                .find(|(name, _)| *name == selected)
+            {
+                push_proxy((*name).to_string(), (*prefix).to_string(), (*name).to_string());
+            }
+        }
+        None => {}
+    }
+
+    for &(name, prefix) in BUILTIN_UPDATE_PROXIES {
+        push_proxy(name.to_string(), prefix.to_string(), name.to_string());
+    }
+
+    let proxy_candidates = proxy_entries
+        .into_iter()
+        .map(|(label, prefix, host)| UpdateDownloadCandidate {
+            label,
+            url: format!("{prefix}{target_url}"),
+            proxy_host: Some(host),
+        });
+
+    let mut candidates = Vec::new();
+    if normalized_route == "proxy" {
+        candidates.extend(proxy_candidates);
+        candidates.push(direct);
+    } else {
+        candidates.push(direct);
+        candidates.extend(proxy_candidates);
+    }
+    candidates
+}
+
+fn is_suspicious_update_content_type(content_type: Option<&str>) -> bool {
+    let Some(raw) = content_type else {
+        return false;
+    };
+    let mime = raw
+        .split(';')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
+    matches!(
+        mime.as_str(),
+        "text/html" | "application/xhtml+xml" | "application/json" | "text/plain" | "text/xml"
+    )
+}
+
+fn is_valid_update_package_header(extension: &str, header: &[u8]) -> bool {
+    if header.is_empty() {
+        return false;
+    }
+    match extension {
+        "exe" => header.len() >= 2 && &header[..2] == b"MZ",
+        "msi" => header.len() >= 4 && header[..4] == [0xD0, 0xCF, 0x11, 0xE0],
+        "apk" => header.len() >= 2 && &header[..2] == b"PK",
+        "deb" => header.len() >= 8 && &header[..8] == b"!<arch>\n",
+        "rpm" => header.len() >= 4 && header[..4] == [0xED, 0xAB, 0xEE, 0xDB],
+        "appimage" => header.len() >= 4 && &header[..4] == b"\x7fELF",
+        "dmg" => {
+            let trimmed = header
+                .iter()
+                .skip_while(|b| b.is_ascii_whitespace())
+                .copied()
+                .take(16)
+                .collect::<Vec<_>>();
+            let lower = String::from_utf8_lossy(&trimmed).to_ascii_lowercase();
+            !(lower.starts_with("<!doctype")
+                || lower.starts_with("<html")
+                || lower.starts_with("<?xml")
+                || lower.starts_with('{'))
+        }
+        _ => false,
+    }
+}
+
+async fn download_update_from_candidate(
+    app: &tauri::AppHandle,
+    candidate: &UpdateDownloadCandidate,
+    partial_path: &Path,
+    extension: &str,
+    limit_bytes_per_sec: u64,
+) -> Result<(), String> {
+    use tauri::Emitter;
+    use tokio::io::AsyncWriteExt;
+
+    let client = updater_client(candidate.proxy_host.as_deref())?;
+    let mut response = tokio::time::timeout(
+        std::time::Duration::from_secs(UPDATE_CONNECT_AND_HEADERS_TIMEOUT_SECS),
+        client.get(&candidate.url).send(),
+    )
+    .await
+    .map_err(|_| format!("连接超时（>{UPDATE_CONNECT_AND_HEADERS_TIMEOUT_SECS}s）"))?
+    .map_err(|e| e.to_string())?;
+
+    if !response.status().is_success() {
+        return Err(format!("HTTP {}", response.status()));
+    }
+    let content_type = response
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok());
+    if is_suspicious_update_content_type(content_type) {
+        return Err(format!(
+            "返回了非安装包内容（{}）",
+            content_type.unwrap_or("unknown")
+        ));
+    }
+
+    let total = response.content_length().unwrap_or(0);
+    if total > UPDATE_MAX_BYTES {
+        return Err("更新包体积异常（超过 500MB），已拒绝下载".to_string());
+    }
+    let mut file = tokio::fs::File::create(partial_path)
+        .await
+        .map_err(|e| e.to_string())?;
+    let mut downloaded: u64 = 0;
+    let mut header_probe = Vec::with_capacity(32);
+    let mut header_verified = false;
+    // 限速：按 1 秒滑动窗口累积字节数，超出配额后补眠
+    let mut window_bytes: u64 = 0;
+    let mut window_start = tokio::time::Instant::now();
+    loop {
+        let next_chunk = tokio::time::timeout(
+            std::time::Duration::from_secs(UPDATE_CHUNK_IDLE_TIMEOUT_SECS),
+            response.chunk(),
+        )
+        .await
+        .map_err(|_| format!("下载传输超时（>{UPDATE_CHUNK_IDLE_TIMEOUT_SECS}s 无响应）"))?
+        .map_err(|e| e.to_string())?;
+
+        let Some(chunk) = next_chunk else {
+            break;
+        };
+        downloaded += chunk.len() as u64;
+        if downloaded > UPDATE_MAX_BYTES {
+            drop(file);
+            let _ = tokio::fs::remove_file(partial_path).await;
+            return Err("更新包体积异常（超过 500MB），已中止下载".to_string());
+        }
+        if !header_verified {
+            let need = 32usize.saturating_sub(header_probe.len());
+            if need > 0 {
+                let take = need.min(chunk.len());
+                header_probe.extend_from_slice(&chunk[..take]);
+            }
+            if header_probe.len() >= 8 {
+                if !is_valid_update_package_header(extension, &header_probe) {
+                    drop(file);
+                    let _ = tokio::fs::remove_file(partial_path).await;
+                    return Err("下载内容不是有效的安装包文件".to_string());
+                }
+                header_verified = true;
+            }
+        }
+        file.write_all(&chunk).await.map_err(|e| e.to_string())?;
+        if limit_bytes_per_sec > 0 {
+            window_bytes += chunk.len() as u64;
+            let elapsed = window_start.elapsed().as_secs_f64();
+            if elapsed >= 1.0 {
+                window_bytes = 0;
+                window_start = tokio::time::Instant::now();
+            } else {
+                let budget = window_bytes as f64 / limit_bytes_per_sec as f64;
+                if budget > elapsed {
+                    tokio::time::sleep(std::time::Duration::from_secs_f64(budget - elapsed)).await;
+                }
+            }
+        }
+        if total > 0 {
+            let _ = app.emit(
+                "update-download-progress",
+                serde_json::json!({ "downloaded": downloaded, "total": total }),
+            );
+        }
+    }
+    file.flush().await.map_err(|e| e.to_string())?;
+    file.sync_all().await.map_err(|e| e.to_string())?;
+    // Windows 下启动安装程序前必须释放下载文件句柄，否则 CreateProcess 可能返回 os error 32。
+    drop(file);
+    if downloaded == 0 || !is_valid_update_package_header(extension, &header_probe) {
+        let _ = tokio::fs::remove_file(partial_path).await;
+        return Err("下载内容为空或不是有效的安装包文件".to_string());
+    }
+    // 服务端声明了文件大小时校验完整性，避免保存半成品安装包
+    if total > 0 && downloaded != total {
+        let _ = tokio::fs::remove_file(partial_path).await;
+        return Err(format!("下载中断：已下载 {downloaded}/{total} 字节"));
+    }
+    Ok(())
+}
 
 #[tauri::command]
 pub async fn download_update(
     app: tauri::AppHandle,
     url: String,
     speed_limit_kbps: Option<u64>,
+    route: Option<String>,
+    proxy: Option<String>,
+    custom_proxy: Option<String>,
 ) -> Result<String, String> {
     use tauri::Emitter;
-    use tokio::io::AsyncWriteExt;
 
     let parsed_url = reqwest::Url::parse(&url).map_err(|e| format!("更新链接无效: {e}"))?;
     if parsed_url.scheme() != "https" {
@@ -2612,61 +2885,48 @@ pub async fn download_update(
     let path = dir.join(unique_name);
     let partial_path = path.with_extension(format!("{extension}.part"));
 
-    let client = session(&url, SessionPolicy::Updater)?;
-    let mut response = client.get(&url).send().await.map_err(|e| e.to_string())?;
-    if !response.status().is_success() {
-        return Err(format!("下载失败：HTTP {}", response.status()));
-    }
-
-    let total = response.content_length().unwrap_or(0);
-    if total > UPDATE_MAX_BYTES {
-        return Err("更新包体积异常（超过 500MB），已拒绝下载".to_string());
-    }
-    let mut file = tokio::fs::File::create(&partial_path)
-        .await
-        .map_err(|e| e.to_string())?;
-    let mut downloaded: u64 = 0;
-    // 限速：按 1 秒滑动窗口累积字节数，超出配额后补眠
     let limit_bytes_per_sec = speed_limit_kbps.unwrap_or(0).saturating_mul(1024);
-    let mut window_bytes: u64 = 0;
-    let mut window_start = tokio::time::Instant::now();
-    while let Some(chunk) = response.chunk().await.map_err(|e| e.to_string())? {
-        downloaded += chunk.len() as u64;
-        if downloaded > UPDATE_MAX_BYTES {
-            drop(file);
-            let _ = tokio::fs::remove_file(&partial_path).await;
-            return Err("更新包体积异常（超过 500MB），已中止下载".to_string());
-        }
-        file.write_all(&chunk).await.map_err(|e| e.to_string())?;
-        if limit_bytes_per_sec > 0 {
-            window_bytes += chunk.len() as u64;
-            let elapsed = window_start.elapsed().as_secs_f64();
-            if elapsed >= 1.0 {
-                window_bytes = 0;
-                window_start = tokio::time::Instant::now();
-            } else {
-                let budget = window_bytes as f64 / limit_bytes_per_sec as f64;
-                if budget > elapsed {
-                    tokio::time::sleep(std::time::Duration::from_secs_f64(budget - elapsed)).await;
-                }
-            }
-        }
-        if total > 0 {
+    let candidates = build_update_download_candidates(
+        &url,
+        route.as_deref(),
+        proxy.as_deref(),
+        custom_proxy.as_deref(),
+    );
+
+    let mut errors = Vec::new();
+    let mut succeeded = false;
+    for (index, candidate) in candidates.iter().enumerate() {
+        if index > 0 {
             let _ = app.emit(
                 "update-download-progress",
-                serde_json::json!({ "downloaded": downloaded, "total": total }),
+                serde_json::json!({ "downloaded": 0, "total": 0, "reset": true }),
             );
         }
+        match download_update_from_candidate(
+            &app,
+            candidate,
+            &partial_path,
+            &extension,
+            limit_bytes_per_sec,
+        )
+        .await
+        {
+            Ok(()) => {
+                succeeded = true;
+                break;
+            }
+            Err(error) => {
+                let _ = tokio::fs::remove_file(&partial_path).await;
+                log::warn!("更新下载线路 [{}] 失败：{}", candidate.label, error);
+                errors.push(format!("{}: {}", candidate.label, error));
+            }
+        }
     }
-    file.flush().await.map_err(|e| e.to_string())?;
-    file.sync_all().await.map_err(|e| e.to_string())?;
-    // Windows 下启动安装程序前必须释放下载文件句柄，否则 CreateProcess 可能返回 os error 32。
-    drop(file);
-    // 服务端声明了文件大小时校验完整性，避免保存半成品安装包
-    if total > 0 && downloaded != total {
-        let _ = tokio::fs::remove_file(&partial_path).await;
-        return Err(format!("下载中断：已下载 {downloaded}/{total} 字节"));
+
+    if !succeeded {
+        return Err(format!("所有下载线路均失败（{}）", errors.join("；")));
     }
+
     tokio::fs::rename(&partial_path, &path)
         .await
         .map_err(|e| format!("保存更新包失败：{e}"))?;
@@ -3498,5 +3758,100 @@ mod download_tests {
         assert!(validate_download_path_for_file_operation(&partial).is_ok());
         assert!(validate_download_path_for_file_operation(&text).is_err());
         let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn update_download_candidates_follow_route_and_deduplicate_proxies() {
+        let target = "https://github.com/coolapk-desktop/coolapk-desktop/releases/download/v1.51.3/coolapk-desktop_1.51.3_x64-setup.exe";
+
+        let auto_default = super::build_update_download_candidates(target, Some("auto"), Some("gh-proxy.org"), None);
+        assert_eq!(
+            auto_default.iter().map(|c| c.url.as_str()).collect::<Vec<_>>(),
+            vec![
+                target,
+                "https://gh-proxy.org/https://github.com/coolapk-desktop/coolapk-desktop/releases/download/v1.51.3/coolapk-desktop_1.51.3_x64-setup.exe",
+                "https://gh-proxy.com/https://github.com/coolapk-desktop/coolapk-desktop/releases/download/v1.51.3/coolapk-desktop_1.51.3_x64-setup.exe",
+                "https://wget.la/https://github.com/coolapk-desktop/coolapk-desktop/releases/download/v1.51.3/coolapk-desktop_1.51.3_x64-setup.exe",
+                "https://ghproxy.net/https://github.com/coolapk-desktop/coolapk-desktop/releases/download/v1.51.3/coolapk-desktop_1.51.3_x64-setup.exe",
+            ]
+        );
+        assert_eq!(auto_default[0].proxy_host, None);
+        assert_eq!(auto_default[1].proxy_host.as_deref(), Some("gh-proxy.org"));
+
+        let direct_only = super::build_update_download_candidates(target, Some("direct"), Some("wget.la"), None);
+        assert_eq!(direct_only.len(), 1);
+        assert_eq!(direct_only[0].url, target);
+        assert_eq!(direct_only[0].proxy_host, None);
+
+        let proxy_custom = super::build_update_download_candidates(
+            target,
+            Some("proxy"),
+            Some("custom"),
+            Some("https://mirror.example.com/gh"),
+        );
+        assert_eq!(
+            proxy_custom.iter().map(|c| c.url.as_str()).collect::<Vec<_>>(),
+            vec![
+                "https://mirror.example.com/gh/https://github.com/coolapk-desktop/coolapk-desktop/releases/download/v1.51.3/coolapk-desktop_1.51.3_x64-setup.exe",
+                "https://gh-proxy.com/https://github.com/coolapk-desktop/coolapk-desktop/releases/download/v1.51.3/coolapk-desktop_1.51.3_x64-setup.exe",
+                "https://gh-proxy.org/https://github.com/coolapk-desktop/coolapk-desktop/releases/download/v1.51.3/coolapk-desktop_1.51.3_x64-setup.exe",
+                "https://wget.la/https://github.com/coolapk-desktop/coolapk-desktop/releases/download/v1.51.3/coolapk-desktop_1.51.3_x64-setup.exe",
+                "https://ghproxy.net/https://github.com/coolapk-desktop/coolapk-desktop/releases/download/v1.51.3/coolapk-desktop_1.51.3_x64-setup.exe",
+                target,
+            ]
+        );
+        assert_eq!(proxy_custom[0].proxy_host.as_deref(), Some("mirror.example.com"));
+        assert_eq!(proxy_custom.last().unwrap().proxy_host, None);
+
+        // 自定义代理与内置代理重合时不重复尝试；非法自定义代理忽略并退回内置代理列表。
+        let dup_custom = super::build_update_download_candidates(
+            target,
+            Some("auto"),
+            Some("custom"),
+            Some("https://wget.la/"),
+        );
+        assert_eq!(dup_custom.len(), 5);
+        assert_eq!(dup_custom[1].proxy_host.as_deref(), Some("wget.la"));
+
+        let invalid_custom = super::build_update_download_candidates(
+            target,
+            Some("auto"),
+            Some("custom"),
+            Some("http://insecure.example.com/"),
+        );
+        assert_eq!(invalid_custom.len(), 5);
+        assert_eq!(invalid_custom[1].proxy_host.as_deref(), Some("gh-proxy.com"));
+    }
+
+    #[test]
+    fn update_custom_proxy_and_content_validation_reject_unsafe_inputs() {
+        assert_eq!(
+            super::normalize_update_custom_proxy(Some(" https://proxy.example.com/prefix/ ")),
+            Some(("https://proxy.example.com/prefix/".to_string(), "proxy.example.com".to_string()))
+        );
+        for bad in [
+            "",
+            "http://proxy.example.com/",
+            "https://user:pass@proxy.example.com/",
+            "https://proxy.example.com/?a=1",
+            "https://proxy.example.com/#frag",
+            "not-a-url",
+        ] {
+            assert_eq!(super::normalize_update_custom_proxy(Some(bad)), None, "bad={bad}");
+        }
+
+        assert!(super::is_suspicious_update_content_type(Some("text/html; charset=utf-8")));
+        assert!(super::is_suspicious_update_content_type(Some("application/json")));
+        assert!(!super::is_suspicious_update_content_type(Some("application/octet-stream")));
+        assert!(!super::is_suspicious_update_content_type(None));
+
+        assert!(super::is_valid_update_package_header("exe", b"MZ\x90\x00\x03\x00\x00\x00"));
+        assert!(!super::is_valid_update_package_header("exe", b"<!DOCTYPE html>"));
+        assert!(super::is_valid_update_package_header("apk", b"PK\x03\x04\x14\x00\x00\x00"));
+        assert!(super::is_valid_update_package_header("deb", b"!<arch>\ndebian-binary"));
+        assert!(super::is_valid_update_package_header("rpm", b"\xed\xab\xee\xdb\x03\x00\x00\x00"));
+        assert!(super::is_valid_update_package_header("appimage", b"\x7fELF\x02\x01\x01\x00"));
+        assert!(super::is_valid_update_package_header("dmg", b"\x00\x00\x00\x00koly"));
+        assert!(!super::is_valid_update_package_header("dmg", b"  <html>403</html>"));
     }
 }

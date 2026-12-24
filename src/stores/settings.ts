@@ -13,6 +13,13 @@ import { buildCustomThemeColors } from '../utils/themeColors';
 import { isLinuxDesktopRuntime, observeLinuxSystemTheme, type SystemTheme } from '../utils/linuxSystemTheme';
 import { isTouchMobilePlatform } from '../utils/platform';
 import { normalizeLikeNotificationMuteUntil } from '../utils/likeNotificationMute';
+import {
+  DEFAULT_UPDATE_DOWNLOAD_PROXY,
+  DEFAULT_UPDATE_DOWNLOAD_ROUTE,
+  isUpdateDownloadProxy,
+  isUpdateDownloadRoute,
+  normalizeUpdateCustomProxy,
+} from '../utils/updateDownloadRoute';
 import { showToast } from '../utils/toast';
 import type {
   AppSettings,
@@ -237,6 +244,9 @@ const defaultSettings: AppSettings = {
   deviceSignature: '',
   imageOpenMode: 'internal',
   updateSpeedLimitKBps: 0,
+  updateDownloadRoute: DEFAULT_UPDATE_DOWNLOAD_ROUTE,
+  updateDownloadProxy: DEFAULT_UPDATE_DOWNLOAD_PROXY,
+  updateDownloadCustomProxy: '',
   networkProxyUrl: '',
   notifyDownloadComplete: true,
   updateChannel: 'stable',
@@ -412,6 +422,9 @@ export function normalizeSettings(value: unknown): AppSettings {
   result.publishDeviceSignature = readBoolean(source.publishDeviceSignature, result.publishDeviceSignature);
   result.deviceSignature = readString(source.deviceSignature, result.deviceSignature).slice(0, 40);
   result.updateSpeedLimitKBps = [0, 500, 1024, 2048, 5120].includes(Number(source.updateSpeedLimitKBps)) ? Number(source.updateSpeedLimitKBps) : result.updateSpeedLimitKBps;
+  if (isUpdateDownloadRoute(source.updateDownloadRoute)) result.updateDownloadRoute = source.updateDownloadRoute;
+  if (isUpdateDownloadProxy(source.updateDownloadProxy)) result.updateDownloadProxy = source.updateDownloadProxy;
+  result.updateDownloadCustomProxy = normalizeUpdateCustomProxy(source.updateDownloadCustomProxy);
   // 旧版下载代理升级为全局代理，已有全局地址始终优先。
   result.networkProxyUrl = readString(source.networkProxyUrl, readString(source.proxyUrl, result.networkProxyUrl));
   result.notifyDownloadComplete = readBoolean(source.notifyDownloadComplete, result.notifyDownloadComplete);

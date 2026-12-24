@@ -98,6 +98,64 @@
 
       <div class="setting-row">
         <div class="row-info">
+          <span class="row-label">下载线路</span>
+          <span class="row-sub">加速代理由第三方提供，可获知本机的 IP 地址及所下载的文件；支持按线路自动回退。</span>
+        </div>
+        <select
+          id="update-download-route"
+          v-model="settingsStore.settings.updateDownloadRoute"
+          class="select-control"
+          aria-label="下载线路"
+        >
+          <option value="auto">自动（GitHub、加速代理）</option>
+          <option value="proxy">加速代理优先</option>
+          <option value="direct">仅 GitHub 直连</option>
+        </select>
+      </div>
+
+      <div class="setting-row">
+        <div class="row-info">
+          <span class="row-label">加速代理</span>
+          <span class="row-sub">{{ updateProxyDescription }}</span>
+        </div>
+        <select
+          id="update-download-proxy"
+          v-model="settingsStore.settings.updateDownloadProxy"
+          class="select-control"
+          aria-label="加速代理"
+          :disabled="settingsStore.settings.updateDownloadRoute === 'direct'"
+        >
+          <option v-for="proxy in BUILTIN_UPDATE_DOWNLOAD_PROXIES" :key="proxy" :value="proxy">{{ proxy }}</option>
+          <option value="custom">自定义...</option>
+        </select>
+      </div>
+
+      <div
+        v-if="settingsStore.settings.updateDownloadProxy === 'custom' && settingsStore.settings.updateDownloadRoute !== 'direct'"
+        class="setting-row"
+      >
+        <div class="row-info">
+          <span class="row-label">自定义加速代理地址</span>
+          <span class="row-sub">填写 HTTPS 代理前缀（如 https://gh-proxy.com/），留空或无效时自动回退至内置代理</span>
+          <input
+            id="update-download-custom-proxy"
+            v-model="customProxyDraft"
+            type="url"
+            class="text-input custom-proxy-input"
+            aria-label="自定义加速代理地址"
+            placeholder="https://gh-proxy.com/"
+            autocomplete="off"
+            spellcheck="false"
+            @input="handleCustomProxyInput"
+            @blur="commitCustomProxy"
+            @keydown.enter="commitCustomProxy"
+          />
+          <span v-if="customProxyError" class="custom-proxy-error" role="alert">{{ customProxyError }}</span>
+        </div>
+      </div>
+
+      <div class="setting-row">
+        <div class="row-info">
           <span class="row-label">实验性功能</span>
           <span class="row-sub">启用实验性功能，例如测试版更新渠道</span>
         </div>
@@ -270,12 +328,17 @@ powershell -ExecutionPolicy Bypass -File .\scripts\dev-live-tile.ps1</code></pre
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import { useSettingsStore } from '../../stores/settings';
 import AppSwitch from '../../components/common/AppSwitch.vue';
 import AppButton from '../../components/common/AppButton.vue';
 import { getPlatformInfo, isTouchMobilePlatform } from '../../utils/platform';
 import { invoke } from '../../api/runtime';
+import {
+  BUILTIN_UPDATE_DOWNLOAD_PROXIES,
+  normalizeUpdateCustomProxy,
+  validateUpdateCustomProxy,
+} from '../../utils/updateDownloadRoute';
 
 const settingsStore = useSettingsStore();
 // 桌面端语义的开关：手机上窗口永远窄，开了只会把移动外壳关掉，因此不展示。
@@ -361,6 +424,59 @@ const nativeSyncFailureText = computed(() => {
 const updateTipHidden = computed(
   () => settingsStore.settings.ignoreAllUpdates || Boolean(settingsStore.settings.ignoredUpdateVersion)
 );
+
+const updateProxyDescription = computed(() => {
+  if (settingsStore.settings.updateDownloadRoute === 'direct') {
+    return '当前已设为仅 GitHub 直连，下载更新包时不会使用第三方加速代理。';
+  }
+  if (settingsStore.settings.updateDownloadRoute === 'proxy') {
+    return '优先尝试此代理，失败时依次尝试其他内置代理和 GitHub 直连。';
+  }
+  return 'GitHub 连接失败时，依次尝试此代理和其他内置代理。';
+});
+
+const customProxyDraft = ref(settingsStore.settings.updateDownloadCustomProxy);
+const customProxyError = ref('');
+
+watch(() => settingsStore.settings.updateDownloadCustomProxy, (value) => {
+  if (value !== customProxyDraft.value && (!customProxyError.value || !customProxyDraft.value.trim())) {
+    customProxyDraft.value = value;
+  }
+});
+
+function handleCustomProxyInput() {
+  const raw = customProxyDraft.value.trim();
+  if (!raw) {
+    customProxyError.value = '';
+    settingsStore.settings.updateDownloadCustomProxy = '';
+    return;
+  }
+  const normalized = normalizeUpdateCustomProxy(raw);
+  if (normalized) {
+    customProxyError.value = '';
+    settingsStore.settings.updateDownloadCustomProxy = normalized;
+  } else {
+    customProxyError.value = validateUpdateCustomProxy(raw);
+  }
+}
+
+function commitCustomProxy() {
+  const raw = customProxyDraft.value.trim();
+  if (!raw) {
+    customProxyDraft.value = '';
+    customProxyError.value = '';
+    settingsStore.settings.updateDownloadCustomProxy = '';
+    return;
+  }
+  const normalized = normalizeUpdateCustomProxy(raw);
+  if (normalized) {
+    customProxyDraft.value = normalized;
+    customProxyError.value = '';
+    settingsStore.settings.updateDownloadCustomProxy = normalized;
+  } else {
+    customProxyError.value = validateUpdateCustomProxy(raw);
+  }
+}
 
 onMounted(async () => {
   // 以系统实际状态为准校正开关（如用户在任务管理器中关闭了自启动）
@@ -508,6 +624,24 @@ function reopenTip() {
   min-width: 0;
   box-sizing: border-box;
   transition: border-color var(--duration-fast) var(--ease-default);
+}
+
+.select-control:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.custom-proxy-input {
+  margin-top: 4px;
+  font-family: var(--font-mono, Consolas, monospace);
+  font-size: var(--font-size-caption);
+}
+
+.custom-proxy-error {
+  margin-top: 2px;
+  font-size: var(--font-size-caption);
+  color: var(--danger);
+  line-height: 1.4;
 }
 
 .text-input {

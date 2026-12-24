@@ -15,6 +15,8 @@ export type ExternalLinkMode = 'internal' | 'system';
 export type TimeDisplayMode = 'relative' | 'absolute';
 export type MessageEnterBehavior = 'send' | 'newline';
 export type UpdateChannel = 'stable' | 'beta';
+export type UpdateDownloadRoute = 'auto' | 'direct' | 'proxy';
+export type UpdateDownloadProxy = 'gh-proxy.com' | 'gh-proxy.org' | 'wget.la' | 'ghproxy.net' | 'custom';
 export type LiveTileSource = 'index_v8' | 'hot' | 'news' | 'digest';
 export type PageTransitionStyle = 'fluid' | 'native';
 
@@ -241,6 +243,9 @@ export interface AppSettings {
   deviceSignature: string;
   imageOpenMode: ExternalLinkMode;
   updateSpeedLimitKBps: number;
+  updateDownloadRoute: UpdateDownloadRoute;
+  updateDownloadProxy: UpdateDownloadProxy;
+  updateDownloadCustomProxy: string;
   networkProxyUrl: string;
   notifyDownloadComplete: boolean;
   updateChannel: UpdateChannel;

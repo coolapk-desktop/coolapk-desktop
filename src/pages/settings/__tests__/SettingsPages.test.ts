@@ -347,6 +347,43 @@ describe('设置页面交互', () => {
     expect(settings.settings.alwaysOnTop).toBe(true);
   });
 
+  it('启动页支持配置更新下载线路、内置加速代理和自定义加速代理', async () => {
+    const { wrapper, settings } = mountPage(StartupSettingsPage);
+    await flushPromises();
+    const routeSelect = wrapper.get('#update-download-route');
+    const proxySelect = wrapper.get('#update-download-proxy');
+
+    expect(settings.settings.updateDownloadRoute).toBe('auto');
+    expect(settings.settings.updateDownloadProxy).toBe('gh-proxy.com');
+    expect(proxySelect.attributes('disabled')).toBeUndefined();
+    expect(wrapper.find('#update-download-custom-proxy').exists()).toBe(false);
+
+    // 切换为仅 GitHub 直连时禁用加速代理选择器。
+    await routeSelect.setValue('direct');
+    expect(settings.settings.updateDownloadRoute).toBe('direct');
+    expect(proxySelect.attributes('disabled')).toBeDefined();
+
+    // 切换为加速代理优先并选择自定义代理，校验非法与合法地址。
+    await routeSelect.setValue('proxy');
+    expect(proxySelect.attributes('disabled')).toBeUndefined();
+    await proxySelect.setValue('wget.la');
+    expect(settings.settings.updateDownloadProxy).toBe('wget.la');
+    await proxySelect.setValue('ghproxy.net');
+    expect(settings.settings.updateDownloadProxy).toBe('ghproxy.net');
+
+    await proxySelect.setValue('custom');
+    const customInput = wrapper.get('#update-download-custom-proxy');
+    await customInput.setValue('http://insecure.example');
+    expect(wrapper.get('.custom-proxy-error').text()).toContain('https://');
+    expect(settings.settings.updateDownloadCustomProxy).toBe('');
+
+    await customInput.setValue('https://mirror.example.com/gh');
+    await customInput.trigger('blur');
+    expect(wrapper.find('.custom-proxy-error').exists()).toBe(false);
+    expect(settings.settings.updateDownloadCustomProxy).toBe('https://mirror.example.com/gh/');
+    expect((customInput.element as HTMLInputElement).value).toBe('https://mirror.example.com/gh/');
+  });
+
   it('桌面行为同步失败时启动页显示生效告警，恢复后消失', async () => {
     const { wrapper, settings } = mountPage(StartupSettingsPage);
     await flushPromises();

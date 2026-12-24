@@ -23,6 +23,7 @@ const mocks = vi.hoisted(() => ({
     updateChannel: 'stable', ignoredUpdateVersion: '', ignoreAllUpdates: false,
     checkUpdateOnStartup: false, autoCleanCache: false, desktopNotifications: false,
     notifyDownloadComplete: true, updateSpeedLimitKBps: 0,
+    updateDownloadRoute: 'auto', updateDownloadProxy: 'gh-proxy.com', updateDownloadCustomProxy: '',
   },
 }));
 vi.mock('../utils/platform', () => ({ getPlatformInfo: async () => mocks.platform }));
@@ -383,5 +384,34 @@ describe('桌面自动更新交互', () => {
     expect(localStorage.getItem('coolapk_pending_update')).toBeNull();
     expect(wrapper.text()).not.toContain('更新包已下载');
     expect(mocks.checkLatestRelease).toHaveBeenLastCalledWith('stable', undefined, 'installer');
+  });
+
+  it('下载更新时透传下载线路与加速代理配置', async () => {
+    mocks.settings.updateDownloadRoute = 'proxy';
+    mocks.settings.updateDownloadProxy = 'custom';
+    mocks.settings.updateDownloadCustomProxy = 'https://mirror.example.com/gh/';
+    mocks.checkLatestRelease.mockResolvedValue({
+      hasNew: true,
+      latestVersion: 'v9.9.9',
+      installerUrl: 'https://github.com/coolapk-desktop/coolapk-desktop/releases/download/v9.9.9/coolapk-desktop_9.9.9_aarch64.dmg',
+      installerName: 'coolapk-desktop_9.9.9_aarch64.dmg',
+      packageType: 'installer',
+      releaseNotes: '更新说明',
+    });
+    wrapper = mountApp();
+    await flushPromises();
+    window.dispatchEvent(new Event('check-for-update'));
+    await flushPromises();
+    await wrapper.findAll('button').find((button) => button.text().includes('后台下载更新'))!.trigger('click');
+    await flushPromises();
+    expect(mocks.downloadUpdate).toHaveBeenCalledWith(
+      'https://github.com/coolapk-desktop/coolapk-desktop/releases/download/v9.9.9/coolapk-desktop_9.9.9_aarch64.dmg',
+      {
+        speedLimitKbps: 0,
+        route: 'proxy',
+        proxy: 'custom',
+        customProxy: 'https://mirror.example.com/gh/',
+      }
+    );
   });
 });

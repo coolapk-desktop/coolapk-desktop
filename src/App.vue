@@ -609,8 +609,14 @@ async function startBackgroundDownload(info: UpdateInfo, manual = false) {
   let unlisten: (() => void) | null = null;
   let lastDownloaded = 0;
   try {
-    unlisten = await listen<{ downloaded: number; total: number }>('update-download-progress', (event) => {
-      const { downloaded, total } = event.payload;
+    unlisten = await listen<{ downloaded: number; total: number; reset?: boolean }>('update-download-progress', (event) => {
+      const { downloaded, total, reset } = event.payload;
+      if (reset) {
+        lastDownloaded = 0;
+        downloading.value = { downloaded: 0, total: 0, percent: 0 };
+        downloadStore.updateUpdateProgress(updateTaskId, 0, 0);
+        return;
+      }
       // 丢弃异常的倒退事件，避免进度条因旧任务或事件乱序反复跳动。
       if (downloaded < lastDownloaded) return;
       lastDownloaded = downloaded;
@@ -623,6 +629,9 @@ async function startBackgroundDownload(info: UpdateInfo, manual = false) {
     });
     const path = await CoolapkTauriAPI.downloadUpdate(url, {
       speedLimitKbps: settingsStore.settings.updateSpeedLimitKBps,
+      route: settingsStore.settings.updateDownloadRoute,
+      proxy: settingsStore.settings.updateDownloadProxy,
+      customProxy: settingsStore.settings.updateDownloadCustomProxy,
     });
     logDiagnostic('info', 'update', 'download_finished');
     const downloadedVersion = normalizeVersion(info.latestVersion || '') || info.latestVersion || '';
