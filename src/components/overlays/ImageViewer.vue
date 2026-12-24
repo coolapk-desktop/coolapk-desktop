@@ -21,6 +21,18 @@
         <!-- 顶部工具栏 -->
         <div class="viewer-topbar" :class="{ 'has-window-controls': showWindowControls, 'has-macos-controls': usesMacOverlay && !isFullscreen }">
           <div class="topbar-left">
+            <button
+              v-if="showWindowControls"
+              type="button"
+              class="viewer-back-btn"
+              data-tauri-drag-region="false"
+              aria-label="退出看图"
+              :title="showShortcutHints ? '退出看图 (Esc)' : '退出看图'"
+              @click="close"
+            >
+              <i class="fas fa-arrow-left" aria-hidden="true"></i>
+              <span>返回</span>
+            </button>
             <span class="counter-text">{{ currentIndex + 1 }} / {{ totalCount }}</span>
             <button
               v-if="currentItem?.isLivePhoto"
@@ -52,8 +64,16 @@
             >
               <i :class="savingOriginal ? 'fas fa-circle-notch fa-spin' : 'fas fa-download'"></i>
             </button>
-            <button class="viewer-btn" aria-label="退出看图" :title="showShortcutHints ? '退出看图 (Esc)' : '退出看图'" @click="close"><i class="fas fa-times" aria-hidden="true"></i></button>
+            <button
+              v-if="!showWindowControls"
+              type="button"
+              class="viewer-btn"
+              aria-label="退出看图"
+              :title="showShortcutHints ? '退出看图 (Esc)' : '退出看图'"
+              @click="close"
+            ><i class="fas fa-times" aria-hidden="true"></i></button>
           </div>
+          <div v-if="showWindowControls" class="viewer-drag-region viewer-drag-region-trailing" data-tauri-drag-region></div>
           <WindowControls v-if="showWindowControls" class="viewer-window-controls" :is-maximized="isMaximized" @minimize="minimizeWindow" @toggle-maximize="toggleMaximize" @close="closeWindow" />
         </div>
 
@@ -1629,8 +1649,8 @@ onUnmounted(() => {
 
 .viewer-drag-region {
   align-self: stretch;
-  flex: 1 1 24px;
-  min-width: 24px;
+  flex: 1 1 16px;
+  min-width: 12px;
 }
 
 .viewer-topbar .viewer-window-controls {
@@ -1645,6 +1665,43 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   gap: 10px;
+}
+
+.viewer-back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px 0 10px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  color: rgba(255, 255, 255, 0.92);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.18s ease, border-color 0.18s ease, color 0.18s ease;
+}
+
+.viewer-back-btn i {
+  font-size: 12px;
+}
+
+.viewer-back-btn:hover {
+  background: rgba(255, 255, 255, 0.18);
+  border-color: rgba(255, 255, 255, 0.26);
+  color: #ffffff;
+}
+
+.viewer-back-btn:active {
+  background: rgba(255, 255, 255, 0.24);
+}
+
+.viewer-back-btn:focus-visible {
+  outline: 2px solid var(--brand-primary, #10b966);
+  outline-offset: 2px;
 }
 
 .counter-text {
@@ -2133,13 +2190,26 @@ onUnmounted(() => {
     margin-left: auto;
   }
 
-  /* 桌面窄窗先留出固定的窗口按钮行，图片操作在下方完整显示。 */
+  /* 桌面窄窗先留出固定的窗口按钮行，图片操作在下方居中完整显示。 */
+  .viewer-topbar.has-window-controls .viewer-drag-region-trailing {
+    display: none;
+  }
+
   .viewer-topbar.has-window-controls .topbar-actions {
     flex: 1 0 100%;
     order: 1;
     gap: 2px;
-    padding-right: 8px;
+    justify-content: center;
+    margin-left: 0;
+    padding-right: 0;
     padding-bottom: 4px;
+  }
+
+  .viewer-back-btn {
+    height: 28px;
+    padding: 0 10px 0 8px;
+    font-size: 12px;
+    gap: 4px;
   }
 
   .viewer-window-controls { min-height: 36px; }

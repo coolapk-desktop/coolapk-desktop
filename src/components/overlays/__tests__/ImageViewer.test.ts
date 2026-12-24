@@ -45,14 +45,22 @@ const loadResourceMock = vi.mocked(loadImageResource);
 const memoryCacheMock = vi.mocked(getMemoryCachedResourceSync);
 const toastMock = vi.mocked(showToast);
 
-it('桌面看图栏保留窗口操作，退出看图只关闭图片', async () => {
+it('桌面看图栏保留窗口操作，退出看图置于左上角并与窗口关闭按钮隔离', async () => {
   windowState.controls = true;
+  windowState.minimize.mockClear();
+  windowState.maximize.mockClear();
+  windowState.close.mockClear();
   const store = useAppStore();
   const wrapper = mount(ImageViewer, { global: { stubs: { Teleport: true } } });
   try {
     store.openImageViewer(['https://img.example/photo.jpg']);
     await flushPromises();
-    expect(wrapper.get('.viewer-drag-region').attributes('data-tauri-drag-region')).toBeDefined();
+    const dragRegions = wrapper.findAll('.viewer-drag-region');
+    expect(dragRegions).toHaveLength(2);
+    for (const region of dragRegions) expect(region.attributes('data-tauri-drag-region')).toBeDefined();
+    expect(wrapper.find('.topbar-actions button[aria-label="退出看图"]').exists()).toBe(false);
+    const backBtn = wrapper.get('.topbar-left button.viewer-back-btn[aria-label="退出看图"]');
+    expect(backBtn.text()).toContain('返回');
     await wrapper.get('.viewer-window-controls button[aria-label="最小化"]').trigger('click');
     await wrapper.get('.viewer-window-controls button[aria-label="最大化"]').trigger('click');
     await wrapper.get('.viewer-window-controls button[aria-label="关闭"]').trigger('click');
@@ -60,10 +68,23 @@ it('桌面看图栏保留窗口操作，退出看图只关闭图片', async () =
     expect(windowState.maximize).toHaveBeenCalledOnce();
     expect(windowState.close).toHaveBeenCalledOnce();
     expect(store.activeImageViewer).not.toBeNull();
-    await wrapper.get('button[aria-label="退出看图"]').trigger('click');
+    await backBtn.trigger('click');
     expect(store.activeImageViewer).toBeNull();
     expect(windowState.close).toHaveBeenCalledOnce();
   } finally { wrapper.unmount(); windowState.controls = false; }
+});
+
+it('无窗口控制按钮时，退出看图仍保留在工具栏右侧', async () => {
+  windowState.controls = false;
+  const store = useAppStore();
+  const wrapper = mount(ImageViewer, { global: { stubs: { Teleport: true } } });
+  try {
+    store.openImageViewer(['https://img.example/web.jpg']);
+    await flushPromises();
+    expect(wrapper.find('.topbar-left .viewer-back-btn').exists()).toBe(false);
+    await wrapper.get('.topbar-actions button[aria-label="退出看图"]').trigger('click');
+    expect(store.activeImageViewer).toBeNull();
+  } finally { wrapper.unmount(); }
 });
 
 it('移动端看图层关闭后恢复系统栏配色', async () => {
