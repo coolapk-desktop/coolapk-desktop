@@ -37,6 +37,10 @@ on:
         type: string
         required: false
         default: ''
+      sign_windows_test:
+        description: '仅运行 Windows SignPath 测试签名联调（使用 test-signing，不发布 Release）'
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -53,7 +57,7 @@ env:
 jobs:
   docker-image:
     name: 构建酷安 Web 镜像 (${{ matrix.arch }})
-    if: ${{ !inputs.test_platform }}
+    if: ${{ !inputs.test_platform && !inputs.sign_windows_test }}
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
@@ -126,7 +130,7 @@ jobs:
   docker-image-publish:
     name: 发布酷安 Web 多架构镜像
     needs: docker-image
-    if: ${{ !inputs.test_platform && ((github.event_name == 'push' && github.ref_type == 'tag') || inputs.build_version != '' || (inputs.create_release && inputs.release_tag != '')) }}
+    if: ${{ !inputs.test_platform && !inputs.sign_windows_test && ((github.event_name == 'push' && github.ref_type == 'tag') || inputs.build_version != '' || (inputs.create_release && inputs.release_tag != '')) }}
     runs-on: ubuntu-24.04
     permissions:
       packages: write
@@ -169,7 +173,7 @@ jobs:
   # ─── 前端测试矩阵（多代理并行） ───
   frontend-tests:
     name: ${{ matrix.name }}
-    if: ${{ !inputs.test_platform }}
+    if: ${{ !inputs.test_platform && !inputs.sign_windows_test }}
     runs-on: ubuntu-22.04
     timeout-minutes: 15
     strategy:
@@ -229,7 +233,7 @@ jobs:
   # ─── Rust 测试 ───
   rust-tests:
     name: Rust 测试 (${{ matrix.name }})
-    if: ${{ !inputs.test_platform }}
+    if: ${{ !inputs.test_platform && !inputs.sign_windows_test }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     strategy:
@@ -297,6 +301,81 @@ jobs:
         if: runner.os != 'Windows'
         run: sh scripts/test-desktop-update.sh
 
+  # ─── Windows SignPath 签名配置探测 ───
+  # 测试版（beta-release.yml）与手动单平台测试包保持未签名。
+  # 正式版需同时配置 SIGNPATH_API_TOKEN 与变量 SIGNPATH_RELEASE_SIGNING=true 才启用正式签名，
+  # 避免正式证书签发前或 fork 仓库缺少配置时阻塞正常发版。
+  # 手动触发 sign_windows_test=true 时强制走 test-signing 策略，用于 SignPath 联调与审核。
+  windows-signing-check:
+    name: 检查 Windows SignPath 签名配置
+    if: ${{ (inputs.test_platform && inputs.test_platform != 'ios-arm64' && inputs.test_platform != 'android-arm64') || (!inputs.test_platform && (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch' || inputs.build_version != '')) }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    outputs:
+      enabled: ${{ steps.check.outputs.enabled }}
+      mode: ${{ steps.check.outputs.mode }}
+      policy: ${{ steps.check.outputs.policy }}
+      organization_id: ${{ steps.check.outputs.organization_id }}
+      project_slug: ${{ steps.check.outputs.project_slug }}
+      artifact_configuration_slug: ${{ steps.check.outputs.artifact_configuration_slug }}
+    steps:
+      - name: 探测 SignPath 签名开关与参数
+        id: check
+        shell: bash
+        env:
+          SIGN_WINDOWS_TEST: ${{ github.event_name == 'workflow_dispatch' && inputs.sign_windows_test }}
+          CREATE_RELEASE: ${{ github.event_name == 'workflow_dispatch' && inputs.create_release }}
+          IS_RELEASE: ${{ !inputs.test_platform && !inputs.build_version && ((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && inputs.create_release && inputs.release_tag != '')) }}
+          SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+          SIGNPATH_RELEASE_SIGNING: ${{ vars.SIGNPATH_RELEASE_SIGNING }}
+          SIGNPATH_RELEASE_POLICY_SLUG: ${{ vars.SIGNPATH_RELEASE_POLICY_SLUG }}
+          SIGNPATH_TEST_POLICY_SLUG: ${{ vars.SIGNPATH_TEST_POLICY_SLUG }}
+          SIGNPATH_ORGANIZATION_ID: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          SIGNPATH_PROJECT_SLUG: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          SIGNPATH_ARTIFACT_CONFIGURATION_SLUG: ${{ vars.SIGNPATH_ARTIFACT_CONFIGURATION_SLUG }}
+        run: |
+          org_id="${SIGNPATH_ORGANIZATION_ID:-862145c2-9dc3-4555-bff1-94790aed95f2}"
+          project_slug="${SIGNPATH_PROJECT_SLUG:-coolapk-desktop}"
+          artifact_slug="${SIGNPATH_ARTIFACT_CONFIGURATION_SLUG:-windows-binaries}"
+          release_policy="${SIGNPATH_RELEASE_POLICY_SLUG:-release-signing}"
+          test_policy="${SIGNPATH_TEST_POLICY_SLUG:-test-signing}"
+
+          echo "organization_id=$org_id" >> "$GITHUB_OUTPUT"
+          echo "project_slug=$project_slug" >> "$GITHUB_OUTPUT"
+          echo "artifact_configuration_slug=$artifact_slug" >> "$GITHUB_OUTPUT"
+
+          if [[ "$SIGN_WINDOWS_TEST" == "true" ]]; then
+            if [[ "$CREATE_RELEASE" == "true" ]]; then
+              echo "sign_windows_test 不能与 create_release 同时勾选，请分开触发。" >&2
+              exit 1
+            fi
+            if [[ -z "$SIGNPATH_API_TOKEN" ]]; then
+              echo "缺少 SIGNPATH_API_TOKEN Secret，无法运行 SignPath 测试签名联调。" >&2
+              exit 1
+            fi
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+            echo "mode=test" >> "$GITHUB_OUTPUT"
+            echo "policy=$test_policy" >> "$GITHUB_OUTPUT"
+            echo "已启用 Windows SignPath 测试签名联调（策略：$test_policy，配置：$artifact_slug）。"
+          elif [[ "$IS_RELEASE" == "true" ]]; then
+            if [[ -n "$SIGNPATH_API_TOKEN" && "$SIGNPATH_RELEASE_SIGNING" == "true" ]]; then
+              echo "enabled=true" >> "$GITHUB_OUTPUT"
+              echo "mode=release" >> "$GITHUB_OUTPUT"
+              echo "policy=$release_policy" >> "$GITHUB_OUTPUT"
+              echo "已启用 Windows SignPath 正式发布签名（策略：$release_policy，配置：$artifact_slug）。"
+            else
+              echo "enabled=false" >> "$GITHUB_OUTPUT"
+              echo "mode=none" >> "$GITHUB_OUTPUT"
+              echo "policy=" >> "$GITHUB_OUTPUT"
+              echo "未同时配置 SIGNPATH_API_TOKEN 与 SIGNPATH_RELEASE_SIGNING=true，本次正式版跳过 Windows SignPath 签名。"
+            fi
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "mode=none" >> "$GITHUB_OUTPUT"
+            echo "policy=" >> "$GITHUB_OUTPUT"
+            echo "非正式发布且未开启测试签名联调，保持 Windows 未签名构建。"
+          fi
+
   # ─── 构建（仅 tag / 手动触发） ───
   desktop-matrix:
     name: 选择桌面打包目标
@@ -311,6 +390,7 @@ jobs:
         shell: bash
         env:
           TEST_PLATFORM: ${{ inputs.test_platform }}
+          SIGN_WINDOWS_TEST: ${{ github.event_name == 'workflow_dispatch' && inputs.sign_windows_test }}
           DESKTOP_TARGETS: |
             [
             {"target": "windows-x64", "name": "Windows x64", "platform": "windows-latest", "args": "--bundles nsis", "rustTargets": "", "portableArch": "x64", "portableTarget": ""},
@@ -320,13 +400,18 @@ jobs:
             {"target": "macos-x64", "name": "macOS Intel", "platform": "macos-latest", "args": "--target x86_64-apple-darwin --bundles app,dmg", "rustTargets": "x86_64-apple-darwin"}
             ]
         run: |
-          # 普通发布保留全部桌面目标，手动测试只保留选中的目标。
-          selected="$(jq -ce --arg target "$TEST_PLATFORM" '[.[] | select($target == "" or .target == $target)] | select(length > 0)' <<< "$DESKTOP_TARGETS")"
+          if [[ "$SIGN_WINDOWS_TEST" == "true" ]]; then
+            # SignPath 测试签名联调仅构建 Windows 双架构目标。
+            selected="$(jq -ce '[.[] | select(.target == "windows-x64" or .target == "windows-arm64")]' <<< "$DESKTOP_TARGETS")"
+          else
+            # 普通发布保留全部桌面目标，手动测试只保留选中的目标。
+            selected="$(jq -ce --arg target "$TEST_PLATFORM" '[.[] | select($target == "" or .target == $target)] | select(length > 0)' <<< "$DESKTOP_TARGETS")"
+          fi
           echo "include=$selected" >> "$GITHUB_OUTPUT"
 
   build:
     name: ${{ matrix.name }}
-    needs: desktop-matrix
+    needs: [desktop-matrix, windows-signing-check]
     runs-on: ${{ matrix.platform }}
     timeout-minutes: 60
     strategy:
@@ -421,8 +506,40 @@ jobs:
             fs.writeFileSync("src-tauri/tauri.conf.json", JSON.stringify(conf, null, 2));
           '
 
+      - name: 编译 Windows 主程序（待 SignPath 签名）
+        if: ${{ runner.os == 'Windows' && needs.windows-signing-check.outputs.enabled == 'true' }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ([string]::IsNullOrWhiteSpace('${{ matrix.rustTargets }}')) {
+            npm run tauri -- build --no-bundle --ci
+          } else {
+            npm run tauri -- build --no-bundle --target '${{ matrix.rustTargets }}' --ci
+          }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $releaseDir = if ([string]::IsNullOrWhiteSpace('${{ matrix.portableTarget }}')) {
+            'src-tauri\target\release'
+          } else {
+            'src-tauri\target\${{ matrix.portableTarget }}\release'
+          }
+          $source = Join-Path $releaseDir 'coolapk_desktop.exe'
+          if (-not (Test-Path -LiteralPath $source -PathType Leaf)) {
+            throw "未找到待签名 Windows 主程序: $source"
+          }
+          $outDir = Join-Path 'unsigned-win-bin' '${{ matrix.portableArch }}'
+          New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+          Copy-Item -LiteralPath $source -Destination (Join-Path $outDir 'coolapk_desktop.exe') -Force
+
+      - name: 上传未签名 Windows 主程序
+        if: ${{ runner.os == 'Windows' && needs.windows-signing-check.outputs.enabled == 'true' }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: windows-unsigned-bin-${{ matrix.portableArch }}
+          path: unsigned-win-bin
+          if-no-files-found: error
+
       - name: 构建与上传产物（非 Tag 推送）
-        if: ${{ !(runner.os == 'Linux' && inputs.build_version != '') && (inputs.test_platform || (!startsWith(github.ref, 'refs/tags/v') && !(github.event_name == 'workflow_dispatch' && inputs.create_release && inputs.release_tag != ''))) }}
+        if: ${{ !(runner.os == 'Windows' && needs.windows-signing-check.outputs.enabled == 'true') && !(runner.os == 'Linux' && inputs.build_version != '') && (inputs.test_platform || (!startsWith(github.ref, 'refs/tags/v') && !(github.event_name == 'workflow_dispatch' && inputs.create_release && inputs.release_tag != ''))) }}
         uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -432,7 +549,7 @@ jobs:
           workflowArtifactNamePattern: '[platform]-[arch]-[bundle]${{ env.TEST_ARTIFACT_SUFFIX }}'
 
       - name: 发布 Release 产物
-        if: ${{ !inputs.test_platform && (startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.create_release && inputs.release_tag != '')) }}
+        if: ${{ !(runner.os == 'Windows' && needs.windows-signing-check.outputs.enabled == 'true') && !inputs.test_platform && (startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.create_release && inputs.release_tag != '')) }}
         uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -497,7 +614,7 @@ jobs:
         run: gh release upload "$RELEASE_TAG" src-tauri/target/release/bundle/appimage/*.AppImage --repo "$GITHUB_REPOSITORY"
 
       - name: 准备 Windows 单文件便携版
-        if: ${{ runner.os == 'Windows' }}
+        if: ${{ runner.os == 'Windows' && needs.windows-signing-check.outputs.enabled != 'true' }}
         shell: pwsh
         run: >-
           ./scripts/prepare-windows-portable.ps1
@@ -505,7 +622,7 @@ jobs:
           -RustTarget '${{ matrix.portableTarget }}'
 
       - name: 上传 Windows 单文件便携版
-        if: ${{ runner.os == 'Windows' }}
+        if: ${{ runner.os == 'Windows' && needs.windows-signing-check.outputs.enabled != 'true' }}
         uses: actions/upload-artifact@v6
         with:
           name: windows-${{ matrix.portableArch }}-portable${{ env.TEST_ARTIFACT_SUFFIX }}
@@ -527,7 +644,7 @@ jobs:
 
   ios-build:
     name: iOS ARM64 未签名 IPA
-    if: ${{ inputs.test_platform == 'ios-arm64' || (!inputs.test_platform && (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch' || inputs.build_version != '')) }}
+    if: ${{ !inputs.sign_windows_test && (inputs.test_platform == 'ios-arm64' || (!inputs.test_platform && (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch' || inputs.build_version != ''))) }}
     runs-on: macos-latest
     timeout-minutes: 60
     steps:
@@ -684,7 +801,7 @@ jobs:
   # 上游 Secrets 齐全时输出 true，行为与原来完全一致；补齐 Secrets 后无需再改代码。
   android-signing-check:
     name: 检查 Android 签名 Secrets
-    if: ${{ inputs.test_platform == 'android-arm64' || (!inputs.test_platform && (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch' || inputs.build_version != '')) }}
+    if: ${{ !inputs.sign_windows_test && (inputs.test_platform == 'android-arm64' || (!inputs.test_platform && (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch' || inputs.build_version != ''))) }}
     runs-on: ubuntu-22.04
     timeout-minutes: 5
     outputs:
@@ -870,9 +987,9 @@ jobs:
         run: gh release upload "$RELEASE_TAG" ios-release/*.ipa --repo "$GITHUB_REPOSITORY" --clobber
 
   publish-windows-portable:
-    name: 发布 Windows 单文件便携版
-    needs: build
-    if: ${{ !inputs.test_platform && (startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.create_release && inputs.release_tag != '')) }}
+    name: 发布 Windows 单文件便携版（未签名回退）
+    needs: [windows-signing-check, build]
+    if: ${{ needs.windows-signing-check.outputs.enabled != 'true' && !inputs.test_platform && (startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.create_release && inputs.release_tag != '')) }}
     runs-on: ubuntu-22.04
     steps:
       - name: 下载 Windows 单文件产物
@@ -885,4 +1002,228 @@ jobs:
       - name: 上传到 GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$RELEASE_TAG" portable/*.exe --repo "$GITHUB_REPOSITORY"
+        run: gh release upload "$RELEASE_TAG" portable/*.exe --repo "$GITHUB_REPOSITORY" --clobber
+
+  # ─── Windows SignPath 双阶段签名与发布（方案 A：主程序 + 便携版 + NSIS 安装包全签） ───
+  sign-and-publish-windows:
+    name: Windows SignPath 双阶段签名与打包 (${{ needs.windows-signing-check.outputs.policy }})
+    needs: [windows-signing-check, build]
+    if: ${{ needs.windows-signing-check.outputs.enabled == 'true' }}
+    runs-on: windows-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.build_sha || (inputs.create_release && inputs.release_tag != '' && inputs.release_tag) || github.sha }}
+
+      - name: 安装 Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: 安装 Rust（用于 Tauri NSIS 打包器）
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-pc-windows-msvc
+
+      - name: 安装前端依赖（含 Tauri CLI）
+        run: npm ci --no-audit --no-fund
+
+      - name: 同步标签版本号
+        if: ${{ needs.windows-signing-check.outputs.mode == 'release' }}
+        shell: bash
+        run: npm run version:set -- "${RELEASE_TAG#v}"
+
+      - name: 准备 Tauri 打包配置
+        shell: bash
+        run: |
+          mkdir -p dist
+          if [[ ! -f dist/index.html ]]; then
+            printf '<!doctype html><html><body></body></html>\n' > dist/index.html
+          fi
+          node -e '
+            const fs = require("fs");
+            const conf = JSON.parse(fs.readFileSync("src-tauri/tauri.conf.json", "utf8"));
+            conf.productName = "coolapk-desktop";
+            conf.build.beforeBuildCommand = "";
+            fs.writeFileSync("src-tauri/tauri.conf.json", JSON.stringify(conf, null, 2));
+          '
+
+      - name: 下载未签名 Windows 双架构主程序
+        uses: actions/download-artifact@v7
+        with:
+          pattern: windows-unsigned-bin-*
+          path: unsigned-binaries
+          merge-multiple: true
+
+      - name: 校验待签名主程序目录结构
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($rel in @('x64\coolapk_desktop.exe', 'arm64\coolapk_desktop.exe')) {
+            $full = Join-Path 'unsigned-binaries' $rel
+            if (-not (Test-Path -LiteralPath $full -PathType Leaf)) {
+              throw "缺少待签名主程序: $full"
+            }
+          }
+
+      - name: 上传合并后的未签名主程序（第 1 轮签名输入）
+        id: upload_unsigned_binaries
+        uses: actions/upload-artifact@v6
+        with:
+          name: windows-unsigned-binaries
+          path: unsigned-binaries
+          if-no-files-found: error
+
+      - name: SignPath 签名 Windows 主程序 (x64 + ARM64)
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ needs.windows-signing-check.outputs.organization_id }}
+          project-slug: ${{ needs.windows-signing-check.outputs.project_slug }}
+          signing-policy-slug: ${{ needs.windows-signing-check.outputs.policy }}
+          artifact-configuration-slug: ${{ needs.windows-signing-check.outputs.artifact_configuration_slug }}
+          github-artifact-id: ${{ steps.upload_unsigned_binaries.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 1800
+          output-artifact-directory: signed-binaries
+
+      - name: 校验已签名主程序并生成便携版与 NSIS 安装包
+        shell: pwsh
+        env:
+          SIGN_MODE: ${{ needs.windows-signing-check.outputs.mode }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $signedDir = 'signed-binaries'
+          if (-not (Test-Path -LiteralPath (Join-Path $signedDir 'x64\coolapk_desktop.exe') -PathType Leaf)) {
+            $zip = Get-ChildItem -Path $signedDir -Filter '*.zip' | Select-Object -First 1
+            if ($zip) {
+              Expand-Archive -LiteralPath $zip.FullName -DestinationPath $signedDir -Force
+            }
+          }
+
+          $targets = @(
+            @{ Arch = 'x64'; RustTarget = ''; TargetDir = 'src-tauri\target\release' },
+            @{ Arch = 'arm64'; RustTarget = 'aarch64-pc-windows-msvc'; TargetDir = 'src-tauri\target\aarch64-pc-windows-msvc\release' }
+          )
+
+          New-Item -ItemType Directory -Force -Path 'unsigned-installers' | Out-Null
+
+          foreach ($item in $targets) {
+            $signedExe = Join-Path $signedDir "$($item.Arch)\coolapk_desktop.exe"
+            if (-not (Test-Path -LiteralPath $signedExe -PathType Leaf)) {
+              throw "未找到 SignPath 签名后的主程序: $signedExe"
+            }
+
+            $sig = Get-AuthenticodeSignature -FilePath $signedExe
+            Write-Host "[$($item.Arch)] 主程序签名状态: $($sig.Status) | Subject: $($sig.SignerCertificate.Subject)"
+            if ($null -eq $sig.SignerCertificate) {
+              throw "主程序未包含 Authenticode 签名: $signedExe"
+            }
+            if ($env:SIGN_MODE -eq 'release' -and $sig.Status -ne 'Valid') {
+              throw "正式版主程序签名校验未通过 ($($sig.Status)): $signedExe"
+            }
+
+            New-Item -ItemType Directory -Force -Path $item.TargetDir | Out-Null
+            Copy-Item -LiteralPath $signedExe -Destination (Join-Path $item.TargetDir 'coolapk_desktop.exe') -Force
+
+            ./scripts/prepare-windows-portable.ps1 -Architecture $item.Arch -RustTarget $item.RustTarget
+
+            if ([string]::IsNullOrWhiteSpace($item.RustTarget)) {
+              npm run tauri -- bundle --bundles nsis --ci
+            } else {
+              npm run tauri -- bundle --bundles nsis --target $item.RustTarget --ci
+            }
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+            $installer = Get-ChildItem -Path (Join-Path $item.TargetDir 'bundle\nsis') -Filter '*-setup.exe' | Select-Object -First 1
+            if ($null -eq $installer) {
+              throw "未找到打包生成的 NSIS 安装包: $($item.Arch)"
+            }
+            Copy-Item -LiteralPath $installer.FullName -Destination (Join-Path 'unsigned-installers' $installer.Name) -Force
+          }
+
+          Get-ChildItem -Path 'unsigned-installers' | Format-Table Name, Length
+
+      - name: 上传合并后的未签名 NSIS 安装包（第 2 轮签名输入）
+        id: upload_unsigned_installers
+        uses: actions/upload-artifact@v6
+        with:
+          name: windows-unsigned-installers
+          path: unsigned-installers
+          if-no-files-found: error
+
+      - name: SignPath 签名 Windows NSIS 安装包 (x64 + ARM64)
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ needs.windows-signing-check.outputs.organization_id }}
+          project-slug: ${{ needs.windows-signing-check.outputs.project_slug }}
+          signing-policy-slug: ${{ needs.windows-signing-check.outputs.policy }}
+          artifact-configuration-slug: ${{ needs.windows-signing-check.outputs.artifact_configuration_slug }}
+          github-artifact-id: ${{ steps.upload_unsigned_installers.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 1800
+          output-artifact-directory: signed-installers
+
+      - name: 校验已签名 NSIS 安装包并整理最终 Windows 产物
+        shell: pwsh
+        env:
+          SIGN_MODE: ${{ needs.windows-signing-check.outputs.mode }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $signedDir = 'signed-installers'
+          $installers = @(Get-ChildItem -Path $signedDir -Filter '*-setup.exe')
+          if ($installers.Count -eq 0) {
+            $zip = Get-ChildItem -Path $signedDir -Filter '*.zip' | Select-Object -First 1
+            if ($zip) {
+              Expand-Archive -LiteralPath $zip.FullName -DestinationPath $signedDir -Force
+              $installers = @(Get-ChildItem -Path $signedDir -Filter '*-setup.exe')
+            }
+          }
+          if ($installers.Count -ne 2) {
+            throw "预期 2 个已签名 NSIS 安装包，实际找到 $($installers.Count) 个"
+          }
+
+          New-Item -ItemType Directory -Force -Path 'windows-signed-release' | Out-Null
+
+          foreach ($file in $installers) {
+            $sig = Get-AuthenticodeSignature -FilePath $file.FullName
+            Write-Host "[Installer] $($file.Name) 签名状态: $($sig.Status) | Subject: $($sig.SignerCertificate.Subject)"
+            if ($null -eq $sig.SignerCertificate) {
+              throw "安装包未包含 Authenticode 签名: $($file.FullName)"
+            }
+            if ($env:SIGN_MODE -eq 'release' -and $sig.Status -ne 'Valid') {
+              throw "正式版安装包签名校验未通过 ($($sig.Status)): $($file.FullName)"
+            }
+            Copy-Item -LiteralPath $file.FullName -Destination (Join-Path 'windows-signed-release' $file.Name) -Force
+          }
+
+          $portables = @(Get-ChildItem -Path 'src-tauri\target\portable' -Filter '*-portable.exe')
+          if ($portables.Count -ne 2) {
+            throw "预期 2 个已签名便携版可执行文件，实际找到 $($portables.Count) 个"
+          }
+          foreach ($file in $portables) {
+            Copy-Item -LiteralPath $file.FullName -Destination (Join-Path 'windows-signed-release' $file.Name) -Force
+          }
+
+          Get-ChildItem -Path 'windows-signed-release' | Format-Table Name, Length
+
+      - name: 上传已签名 Windows 工作流产物
+        uses: actions/upload-artifact@v6
+        with:
+          name: windows-signed-${{ needs.windows-signing-check.outputs.mode }}
+          path: windows-signed-release/*.exe
+          if-no-files-found: error
+
+      - name: 上传已签名 Windows 产物到 GitHub Release
+        if: ${{ needs.windows-signing-check.outputs.mode == 'release' }}
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $files = @(Get-ChildItem -Path 'windows-signed-release' -Filter '*.exe' | ForEach-Object { $_.FullName })
+          gh release upload "$env:RELEASE_TAG" @files --repo "$env:GITHUB_REPOSITORY" --clobber
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

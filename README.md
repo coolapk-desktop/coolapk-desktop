@@ -270,6 +270,17 @@ git push origin main v1.2.3
 
 Windows 客户端会自动识别当前运行方式：安装版下载同架构的 `-setup.exe` 静默升级，单文件版下载同架构的 `-portable.exe`，退出后原位替换并重启。两种更新包都必须与 Release 标签版本一致，避免装错版本。
 
+### Windows 代码签名策略（Code Signing Policy）
+
+Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
+
+- **签名范围**：仅对由本仓库公开 GitHub Actions 工作流自动构建的正式版 Windows 产物（`x64` / `ARM64` 主程序、单文件便携版及 NSIS 安装包）进行 Authenticode 代码签名。测试版预发行包与个人本地构建产物不包含该签名。
+- **团队角色**：
+  - **Committers & Reviewers**：[coolapk-desktop](https://github.com/coolapk-desktop) 组织维护者
+  - **Approvers**：[coolapk-desktop](https://github.com/coolapk-desktop) 组织维护者
+- **隐私与安全说明**：本程序不包含任何遥测或统计 SDK，所有凭据仅保存在本地设备，详见上方[隐私与网络访问](#隐私与网络访问)与 [SECURITY.md](SECURITY.md)。
+- **CI 配置说明**：仓库启用正式版 Windows 代码签名需配置 Secret `SIGNPATH_API_TOKEN` 及 Variables `SIGNPATH_ORGANIZATION_ID`、`SIGNPATH_PROJECT_SLUG`、`SIGNPATH_ARTIFACT_CONFIGURATION_SLUG`、`SIGNPATH_RELEASE_SIGNING=true`；未配置时自动降级为未签名构建。
+
 ## 常用检查
 
 ```bash

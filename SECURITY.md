@@ -89,6 +89,16 @@ https://github.com/coolapk-desktop/coolapk-desktop/security/advisories/new
 
 本项目目前不设漏洞赏金计划。
 
+## 代码签名策略（Code Signing Policy）
+
+Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
+
+- **适用范围**：正式版 Windows 构建产物（`x64` / `ARM64` 主程序、单文件便携版 `-portable.exe` 与 NSIS 安装包 `-setup.exe`）由本仓库公开的 GitHub Actions 在受托管运行环境中自动构建，并经审批后通过 SignPath Foundation 证书签名发布。测试版与第三方自行构建的二进制文件不受本策略覆盖。
+- **成员角色**：
+  - **Committers & Reviewers**：[coolapk-desktop](https://github.com/coolapk-desktop) 组织维护者
+  - **Approvers**：[coolapk-desktop](https://github.com/coolapk-desktop) 组织维护者
+- **隐私声明**：本项目不内置统计 SDK 或遥测服务，不向第三方服务器上传用户凭据或个人数据，详见 [README.md](README.md#隐私与网络访问)。
+
 ## 第三方服务说明
 
 coolapk-desktop 是社区维护的非官方酷安客户端，与酷安官方及深圳酷安网络科技有限公司无隶属、授权或合作关系。
