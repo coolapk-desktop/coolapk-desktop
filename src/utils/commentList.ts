@@ -162,15 +162,32 @@ function getCommentLikes(item: any): number {
   return Number.isFinite(value) ? value : 0;
 }
 
-function getCommentTimestamp(item: any): number {
-  const raw = item?.dateline ?? item?.createTime ?? item?.created_at ?? item?.infoHtml;
-  const numeric = Number(raw);
+function parseTimestampValue(raw: unknown): number {
+  if (raw === undefined || raw === null) return 0;
+  const text = String(raw).trim();
+  if (!text) return 0;
+
+  const numeric = Number(text);
   if (Number.isFinite(numeric) && numeric > 0) {
-    return numeric > 10_000_000_000 ? numeric / 1000 : numeric;
+    if (numeric >= 1_000_000_000_000) return numeric / 1000;
+    if (numeric >= 10_000_000_000) return numeric / 10;
+    return numeric;
   }
 
-  const parsed = Date.parse(String(raw ?? ''));
-  if (Number.isFinite(parsed)) return parsed / 1000;
+  // 仅解析包含完整年份的日期字符串，避免 V8 把“12-14”等月日文案误解析为 2001 年。
+  if (/\d{4}[-/]\d{1,2}[-/]\d{1,2}/.test(text)) {
+    const parsed = Date.parse(text);
+    if (Number.isFinite(parsed) && parsed > 0) return parsed / 1000;
+  }
+
+  return 0;
+}
+
+function getCommentTimestamp(item: any): number {
+  for (const raw of [item?.dateline, item?.createTime, item?.created_at, item?.infoHtml]) {
+    const timestamp = parseTimestampValue(raw);
+    if (timestamp > 0) return timestamp;
+  }
 
   return 0;
 }
@@ -195,7 +212,20 @@ export function formatCommentTime(
   item: any,
   nowSeconds: number = Math.floor(Date.now() / 1000),
 ): string {
-  // 接口的 infoHtml 有时是“回复”等操作文案，只接受明显的时间文本。
+  // 有精确时间戳时优先按当前时刻动态计算，避免缓存或页面保活后的静态相对时间文本长期过期。
+  const timestamp = getCommentTimestamp(item);
+  if (timestamp) {
+    const difference = Math.max(0, nowSeconds - timestamp);
+    if (difference < 60) return '刚刚';
+    if (difference < 3600) return `${Math.floor(difference / 60)}分钟前`;
+    if (difference < 86400) return `${Math.floor(difference / 3600)}小时前`;
+    if (difference < 2_592_000) return `${Math.floor(difference / 86400)}天前`;
+
+    const date = new Date(timestamp * 1000);
+    return `${date.getMonth() + 1}-${date.getDate()}`;
+  }
+
+  // 仅在缺失可用时间戳时回退到接口时间文案，并过滤“回复”等非时间操作词。
   for (const value of [item?.dateline_text, item?.infoHtml]) {
     const text = String(value ?? '').trim();
     if (
@@ -206,17 +236,7 @@ export function formatCommentTime(
     }
   }
 
-  const timestamp = getCommentTimestamp(item);
-  if (!timestamp) return '';
-
-  const difference = Math.max(0, nowSeconds - timestamp);
-  if (difference < 60) return '刚刚';
-  if (difference < 3600) return `${Math.floor(difference / 60)}分钟前`;
-  if (difference < 86400) return `${Math.floor(difference / 3600)}小时前`;
-  if (difference < 2_592_000) return `${Math.floor(difference / 86400)}天前`;
-
-  const date = new Date(timestamp * 1000);
-  return `${date.getMonth() + 1}-${date.getDate()}`;
+  return '';
 }
 
 export function formatCommentAbsoluteTime(item: any): string {

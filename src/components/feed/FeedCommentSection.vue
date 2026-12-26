@@ -1053,6 +1053,37 @@ watch(inputMsg, (val) => {
   }, DRAFT_SAVE_DELAY);
 });
 
+const RELATIVE_TIME_TICK_MS = 30_000;
+const nowSeconds = ref(Math.floor(Date.now() / 1000));
+let relativeTimeTimer: number | null = null;
+let sectionActive = false;
+
+function syncNowSeconds() {
+  const next = Math.floor(Date.now() / 1000);
+  if (next !== nowSeconds.value) nowSeconds.value = next;
+}
+
+function stopRelativeTimeTicker() {
+  if (relativeTimeTimer !== null) {
+    window.clearInterval(relativeTimeTimer);
+    relativeTimeTimer = null;
+  }
+}
+
+function startRelativeTimeTicker() {
+  syncNowSeconds();
+  stopRelativeTimeTicker();
+  if (!sectionActive || document.visibilityState === 'hidden') return;
+  relativeTimeTimer = window.setInterval(syncNowSeconds, RELATIVE_TIME_TICK_MS);
+}
+
+function handleRelativeTimeVisibilityChange() {
+  if (document.visibilityState === 'hidden') stopRelativeTimeTicker();
+  else startRelativeTimeTicker();
+}
+
+watch([() => props.comments, () => props.pinnedComments], syncNowSeconds);
+
 function isAbsoluteTimeVisible(item: any): boolean {
   return absoluteTimeIds.value.has(itemKey(item));
 }
@@ -1060,7 +1091,7 @@ function isAbsoluteTimeVisible(item: any): boolean {
 function displayCommentTime(item: any): string {
   return isAbsoluteTimeVisible(item)
     ? formatCommentAbsoluteTime(item)
-    : formatCommentTime(item);
+    : formatCommentTime(item, nowSeconds.value);
 }
 
 function toggleCommentTime(item: any) {
@@ -1226,18 +1257,52 @@ function collectReplyIds(items: any[]): string[] {
   return [...new Set(result)];
 }
 
+// 缓存的评论详情仅用于补齐设备、属地、长正文等静态元数据，不能拿旧相对时间文案或旧互动计数覆盖最新列表。
+const REPLY_DETAIL_SKIP_KEYS = new Set([
+  'dateline_text',
+  'infoHtml',
+]);
+const REPLY_DETAIL_PRESERVE_LIVE_KEYS = new Set([
+  'likenum',
+  'likeNum',
+  'like_num',
+  'replynum',
+  'replyNum',
+  'replyRows',
+  'replyRowsCount',
+  'replyRowsMore',
+  'rlist',
+  'userAction',
+  'isTop',
+  'is_top',
+]);
+const REPLY_DETAIL_TIMESTAMP_KEYS = new Set([
+  'dateline',
+  'createTime',
+  'created_at',
+  'lastupdate',
+  'lastUpdate',
+]);
+
+function hasMeaningfulReplyField(value: unknown): boolean {
+  return value !== undefined
+    && value !== null
+    && value !== ''
+    && value !== 0
+    && (!Array.isArray(value) || value.length > 0);
+}
+
 function mergeReplyDetail(item: any): any {
   const detail = replyDetails.value[String(item?.id ?? '')];
   if (!detail) return item;
 
   const merged = { ...item };
   Object.entries(detail).forEach(([key, value]) => {
-    const hasMeaningfulValue = value !== undefined
-      && value !== null
-      && value !== ''
-      && value !== 0
-      && (!Array.isArray(value) || value.length > 0);
-    if (hasMeaningfulValue) merged[key] = value;
+    if (REPLY_DETAIL_SKIP_KEYS.has(key)) return;
+    if (!hasMeaningfulReplyField(value)) return;
+    if (REPLY_DETAIL_PRESERVE_LIVE_KEYS.has(key) && item?.[key] !== undefined && item?.[key] !== null) return;
+    if (REPLY_DETAIL_TIMESTAMP_KEYS.has(key) && hasMeaningfulReplyField(item?.[key])) return;
+    merged[key] = value;
   });
   return merged;
 }
@@ -1849,16 +1914,20 @@ function handleContextReplyComment(event: Event) {
 function bindGlobalListeners() {
   // 捕获阶段先判断面板外部点击，避免评论卡片的 @click.stop 阻断关闭。
   window.addEventListener('click', handleClickOutside, true);
+  document.addEventListener('visibilitychange', handleRelativeTimeVisibilityChange);
   if (!props.standaloneTarget) window.addEventListener('coolapk-context-reply-comment', handleContextReplyComment);
 }
 
 function unbindGlobalListeners() {
   window.removeEventListener('click', handleClickOutside, true);
+  document.removeEventListener('visibilitychange', handleRelativeTimeVisibilityChange);
   window.removeEventListener('coolapk-context-reply-comment', handleContextReplyComment);
 }
 
 onMounted(() => {
+  sectionActive = true;
   bindGlobalListeners();
+  startRelativeTimeTicker();
   if (inputRef.value) {
     Object.defineProperty(inputRef.value, 'value', {
       get() {
@@ -1877,11 +1946,15 @@ onMounted(() => {
 });
 
 function handleActivated() {
+  sectionActive = true;
   bindGlobalListeners();
+  startRelativeTimeTicker();
   void nextTick(refreshLoadMoreObserver);
 }
 
 function handleDeactivated() {
+  sectionActive = false;
+  stopRelativeTimeTicker();
   unbindGlobalListeners();
   disconnectLoadMoreObserver();
 }
@@ -1889,6 +1962,8 @@ function handleDeactivated() {
 onActivated(handleActivated);
 onDeactivated(handleDeactivated);
 onUnmounted(() => {
+  sectionActive = false;
+  stopRelativeTimeTicker();
   unbindGlobalListeners();
   disconnectLoadMoreObserver();
 });

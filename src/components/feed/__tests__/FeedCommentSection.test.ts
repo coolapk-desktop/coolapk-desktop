@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DOMWrapper, flushPromises, mount } from '@vue/test-utils';
+import { KeepAlive, defineComponent, nextTick, ref } from 'vue';
 import { createPinia, setActivePinia } from 'pinia';
 import { useAuthStore } from '../../../stores/auth';
 import { useAppStore } from '../../../stores/app';
@@ -934,6 +935,81 @@ describe('评论完整信息展示', () => {
     await flushPromises();
     expect(mocks.getReplyDetail).toHaveBeenCalledWith('reply-1', { preferLocal: true });
     expect(wrapper.text()).toContain('小米 17 Ultra');
+  });
+
+  it('刷新与重新进入后不被缓存的评论详情相对时间覆盖，且随时间推进更新相对时间', async () => {
+    vi.useFakeTimers();
+    try {
+      const t1 = Math.floor(new Date(2026, 11, 14, 20, 33, 44).getTime() / 1000);
+      const t2 = Math.floor(new Date(2026, 11, 14, 19, 52, 29).getTime() / 1000);
+      const tJustNow = Math.floor(new Date(2026, 11, 14, 21, 59, 40).getTime() / 1000);
+      // 模拟用户 22:00 再次进入并刷新帖子，而 getReplyDetail 命中了数小时前缓存的旧相对时间与旧点赞数。
+      vi.setSystemTime(new Date(2026, 11, 14, 22, 0, 0));
+      mocks.getReplyDetail.mockImplementation(async (id: string) => ({
+        data: id === 'reply-1'
+          ? { id: 'reply-1', dateline: t1, dateline_text: '刚刚', infoHtml: '刚刚', likenum: 9, deviceTitle: '小米 14 Ultra' }
+          : id === 'reply-2'
+            ? { id: 'reply-2', dateline: t2, dateline_text: '4分钟前', infoHtml: '4分钟前', likenum: 1, deviceTitle: '小米 15' }
+            : { id: 'reply-3', dateline: tJustNow, dateline_text: '刚刚', infoHtml: '刚刚', likenum: 0 },
+      }));
+
+      const active = ref(true);
+      const Host = defineComponent({
+        components: { KeepAlive, FeedCommentSection },
+        setup() {
+          return {
+            active,
+            comments: [
+              { id: 'reply-1', uid: '1', username: '真想不出名来', message: '佬 今天还发嘛', dateline: t1, infoHtml: '1小时前', likenum: 0 },
+              { id: 'reply-2', uid: '2', username: '寂月空', message: '表情评论', dateline: t2, infoHtml: '2小时前', likenum: 12 },
+              { id: 'reply-3', uid: '3', username: '刚评论的酷友', message: '沙发', dateline: tJustNow, infoHtml: '刚刚', likenum: 2 },
+            ],
+            normalizeImg: (u: string) => u,
+            formatRichText: (t: string) => t,
+          };
+        },
+        template: '<KeepAlive><FeedCommentSection v-if="active" feed-id="feed-1" official-detail :comments="comments" :normalize-img="normalizeImg" :format-rich-text="formatRichText" /></KeepAlive>',
+      });
+      const wrapper = mount(Host, {
+        global: { stubs: { EmojiPanel: true, AppAvatar: true, AppImage: true } },
+      });
+      try {
+        await flushPromises();
+        expect(wrapper.findAll('.comment-time-button').map(btn => btn.text().trim())).toEqual(['1小时前', '2小时前', '刚刚']);
+        // 缓存详情里的旧点赞数（含当前列表为 0、旧缓存为 9）不得覆盖最新列表。
+        expect(wrapper.findAll('.comment-like-btn').map(el => el.text().trim())).toEqual(['赞', '12', '2']);
+
+        // 点击仍可精确切换完整绝对时间并恢复。
+        await wrapper.findAll('.comment-time-button')[0].trigger('click');
+        expect(wrapper.findAll('.comment-time-button')[0].text().trim()).toBe('2026-12-14 20:33:44');
+        await wrapper.findAll('.comment-time-button')[0].trigger('click');
+        expect(wrapper.findAll('.comment-time-button')[0].text().trim()).toBe('1小时前');
+
+        // 停留在页面超过 1 分钟后，定时器自动把“刚刚”推进为“1分钟前”。
+        vi.advanceTimersByTime(60_000);
+        await nextTick();
+        expect(wrapper.findAll('.comment-time-button').map(btn => btn.text().trim())).toEqual(['1小时前', '2小时前', '1分钟前']);
+
+        // 从后台切回前台，即使未重拉评论列表，相对时间也会立即同步。
+        vi.setSystemTime(new Date(2026, 11, 14, 23, 0, 0));
+        Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+        document.dispatchEvent(new Event('visibilitychange'));
+        await nextTick();
+        expect(wrapper.findAll('.comment-time-button').map(btn => btn.text().trim())).toEqual(['2小时前', '3小时前', '1小时前']);
+
+        // KeepAlive 缓存失活 1 小时后重新进入帖子，相对时间立即刷新。
+        active.value = false;
+        await nextTick();
+        vi.setSystemTime(new Date(2026, 11, 15, 0, 0, 0));
+        active.value = true;
+        await nextTick();
+        expect(wrapper.findAll('.comment-time-button').map(btn => btn.text().trim())).toEqual(['3小时前', '4小时前', '2小时前']);
+      } finally {
+        wrapper.unmount();
+      }
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('长评论的查看更多读取评论详情并在原位显示完整正文', async () => {

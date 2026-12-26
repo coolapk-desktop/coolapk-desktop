@@ -128,8 +128,18 @@ describe('评论列表处理', () => {
 
   it('忽略热门接口的回复文案并根据时间戳显示评论时间', () => {
     expect(formatCommentTime({ infoHtml: '回复', dateline: 1_000 }, 2_440)).toBe('24分钟前');
-    expect(formatCommentTime({ infoHtml: '6分钟前', dateline: 1_000 }, 2_440)).toBe('6分钟前');
+    expect(formatCommentTime({ infoHtml: '6分钟前', dateline: 1_000 }, 2_440)).toBe('24分钟前');
+    expect(formatCommentTime({ infoHtml: '6分钟前' }, 2_440)).toBe('6分钟前');
+    expect(formatCommentTime({ infoHtml: '12-14' }, 2_440)).toBe('12-14');
     expect(formatCommentTime({ dateline: 2_420 }, 2_440)).toBe('刚刚');
+  });
+
+  it('存在有效时间戳时优先按当前时间动态计算，不被缓存的过期相对时间文本覆盖', () => {
+    const commentedAt = Math.floor(new Date(2026, 11, 14, 20, 33, 44).getTime() / 1000);
+    const viewedLaterAt = Math.floor(new Date(2026, 11, 14, 22, 0, 0).getTime() / 1000);
+    expect(formatCommentTime({ dateline: commentedAt, dateline_text: '刚刚', infoHtml: '刚刚' }, viewedLaterAt)).toBe('1小时前');
+    expect(formatCommentTime({ dateline: 0, infoHtml: '6分钟前' }, viewedLaterAt)).toBe('6分钟前');
+    expect(formatCommentTime({ dateline_text: '3分钟前' }, viewedLaterAt)).toBe('3分钟前');
   });
 
   it('点击时间所需的完整时间格式精确到秒', () => {
