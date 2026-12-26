@@ -1626,7 +1626,7 @@ async function refreshMobilePage() { await fetchTopicData(activeCategoryUrl.valu
 .split-center-main.topic-reading-hidden .single-column-top-nav,
 .split-center-main.topic-reading-hidden :deep(.topic-sticky-controls),
 .split-center-main.topic-reading-hidden :deep(.topic-publish-fab) { opacity: 0; visibility: hidden; pointer-events: none; transition-delay: 0s, 0s, 220ms; }
-.split-center-main.topic-reading-hidden :deep(.topic-publish-fab) { transform: translate3d(0, calc(100% + 16px + env(safe-area-inset-bottom, 0px)), 0); }
+.split-center-main.topic-reading-hidden :deep(.topic-publish-fab) { transform: translate3d(0, calc(100% + 16px + var(--app-safe-area-bottom, 0px)), 0); }
 @media (prefers-reduced-motion: reduce) {
   .split-center-main.has-topic-top-nav .single-column-top-nav,
   .split-center-main.has-topic-top-nav :deep(.topic-sticky-controls),

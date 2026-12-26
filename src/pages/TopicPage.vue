@@ -1046,8 +1046,8 @@ async function refreshMobilePage() { page.value = 1; noMore.value = false; await
 .topic-publish-inline:hover { background: color-mix(in srgb, currentColor 9%, transparent); }
 .topic-publish-fab {
   position: fixed;
-  right: calc(16px + env(safe-area-inset-right, 0px));
-  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  right: calc(16px + var(--app-safe-area-right, 0px));
+  bottom: calc(16px + var(--app-safe-area-bottom, 0px));
   z-index: 21;
   display: grid;
   place-items: center;
