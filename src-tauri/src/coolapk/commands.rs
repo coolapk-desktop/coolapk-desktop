@@ -202,6 +202,10 @@ static IMAGE_TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
 /// 登录窗口使用桌面 Chromium UA，避免网易易盾把鼠标事件误判为仅支持触摸事件。
 const LOGIN_WEBVIEW_USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Safari/537.36";
+/// 登录窗先加载酷安主站再跳转，浏览器才会给 account.coolapk.com 带上酷安域 Referer；
+/// 直接导航到登录/退出路径没有 Referer，会被站点的 567 安全策略拦截。
+/// 带片段标记是为了只在跳板页跳转，避免登录成功后回到主站落地页时再次被拉去 logout。
+const LOGIN_BOUNCE_URL: &str = "https://www.coolapk.com/#coolapk-desktop-login";
 
 // 发帖搜索使用独立接口，避免改变发现页的话题搜索行为。
 // These operations have the same arguments and behavior in the app and the HTTP service.
@@ -2228,6 +2232,11 @@ pub async fn open_login_webview(app: tauri::AppHandle) -> Result<(), String> {
     let js_script = r#"
         (function() {
             var APP_ORIGIN = "__APP_ORIGIN__";
+            var LOGIN_URL = "__LOGIN_URL__";
+
+            function isBouncePage() {
+                return window.location.hostname === "www.coolapk.com" && window.location.hash === "#coolapk-desktop-login";
+            }
 
             function isLogoutPage() {
                 var href = window.location.href || "";
@@ -2257,6 +2266,12 @@ pub async fn open_login_webview(app: tauri::AppHandle) -> Result<(), String> {
                 return isLogoutPage();
             }
 
+            // 从酷安主站页面发起跳转，浏览器才会给登录路径请求带上酷安域 Referer。
+            if (isBouncePage()) {
+                window.location.replace(LOGIN_URL);
+                return;
+            }
+
             if (checkLogoutPage() && !isLogoutPage()) return;
 
             document.addEventListener('DOMContentLoaded', function() {
@@ -2264,7 +2279,8 @@ pub async fn open_login_webview(app: tauri::AppHandle) -> Result<(), String> {
             });
         })();
     "#
-    .replace("__APP_ORIGIN__", &app_origin);
+    .replace("__APP_ORIGIN__", &app_origin)
+    .replace("__LOGIN_URL__", login_url.as_str());
     #[cfg(target_os = "ios")]
     let js_script = format!("{js_script}\n{}", include_str!("ios-login-controls.js"));
 
@@ -2279,7 +2295,7 @@ pub async fn open_login_webview(app: tauri::AppHandle) -> Result<(), String> {
     let login_window = tauri::WebviewWindowBuilder::new(
         &app,
         "login_window",
-        tauri::WebviewUrl::External(login_url),
+        tauri::WebviewUrl::External(reqwest::Url::parse(LOGIN_BOUNCE_URL).map_err(|e| e.to_string())?),
     )
     .title("酷安官方授权登录")
     .inner_size(440.0, 620.0)
@@ -2374,10 +2390,15 @@ pub async fn open_login_webview(app: tauri::AppHandle) -> Result<(), String> {
                 last_attempt = None;
                 last_callback = callback.clone();
             }
-            let on_landing = url.scheme() == "https"
+            // 跳板页本身不是登录落地页，不能在这里验证旧会话，否则会跳过 logout 直接复用旧账号。
+            let on_bounce = url.scheme() == "https"
+                && url.host_str() == Some("www.coolapk.com")
+                && url.fragment() == Some("coolapk-desktop-login");
+            let on_landing = !on_bounce
+                && url.scheme() == "https"
                 && matches!(url.host_str(), Some("www.coolapk.com" | "m.coolapk.com" | "coolapk.com"));
             #[cfg(target_os = "ios")]
-            let ios_cookie_poll = callback.is_some() || should_poll_ios_login_cookies(&url);
+            let ios_cookie_poll = callback.is_some() || (!on_bounce && should_poll_ios_login_cookies(&url));
             #[cfg(not(target_os = "ios"))]
             let ios_cookie_poll = false;
             // iOS 等待会话写入期间持续轮询，账号校验由会话指纹和失败后的冷却时间限频。
@@ -2405,8 +2426,17 @@ pub async fn open_login_webview(app: tauri::AppHandle) -> Result<(), String> {
 mod login_callback_tests {
     use super::{
         extract_access_code_from_url, extract_callback_param, extract_ck_from_url,
-        login_callback_kind, login_failure_kind, LOGIN_WEBVIEW_USER_AGENT,
+        login_callback_kind, login_failure_kind, LOGIN_BOUNCE_URL, LOGIN_WEBVIEW_USER_AGENT,
     };
+
+    #[test]
+    fn login_bounce_url_uses_coolapk_origin_and_fragment_marker() {
+        let url = reqwest::Url::parse(LOGIN_BOUNCE_URL).unwrap();
+        assert_eq!(url.scheme(), "https");
+        assert_eq!(url.host_str(), Some("www.coolapk.com"));
+        assert_eq!(url.path(), "/");
+        assert_eq!(url.fragment(), Some("coolapk-desktop-login"));
+    }
 
     #[test]
     fn ios_waits_for_sms_login_on_account_page_but_not_logout_or_untrusted_pages() {
