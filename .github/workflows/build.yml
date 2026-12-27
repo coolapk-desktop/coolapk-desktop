@@ -217,6 +217,10 @@ jobs:
         if: matrix.task == 'unit'
         run: node --test scripts/test-beta-release.mjs
 
+      - name: 测试 MCP stdio 桥接脚本
+        if: matrix.task == 'unit'
+        run: node --test scripts/test-coolapk-mcp-stdio.mjs
+
       - name: 运行类型检查
         if: matrix.task == 'typecheck'
         run: npm run typecheck
