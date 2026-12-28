@@ -2229,7 +2229,7 @@ pub async fn open_login_webview(app: tauri::AppHandle) -> Result<(), String> {
     log::info!("login.webview_opened");
 
     // 登录完成后由 Rust monitor 读取 WebView2 Cookie 存储，避免 document.cookie 丢失 HttpOnly 和跨域 Cookie。
-    let js_script = r#"
+    let js_script = r##"
         (function() {
             var APP_ORIGIN = "__APP_ORIGIN__";
             var LOGIN_URL = "__LOGIN_URL__";
@@ -2278,7 +2278,7 @@ pub async fn open_login_webview(app: tauri::AppHandle) -> Result<(), String> {
                 checkLogoutPage();
             });
         })();
-    "#
+    "##
     .replace("__APP_ORIGIN__", &app_origin)
     .replace("__LOGIN_URL__", login_url.as_str());
     #[cfg(target_os = "ios")]
