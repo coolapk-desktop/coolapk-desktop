@@ -126,7 +126,7 @@ print(json.load(urllib.request.urlopen(request)))
 
 设置页的「MCP 服务」开关会让桌面端在**另一个本机回环端口**上提供 MCP 端点。它和上面选择的传输方式无关：Unix Socket 不能被 MCP 客户端直接使用，因此 MCP 始终走 TCP 回环，Windows / macOS / Linux 行为一致。
 
-- 端点：`http://127.0.0.1:<端口>/mcp`，端口随机，设置页的「MCP 接入地址」可直接复制。
+- 端点：`http://127.0.0.1:<端口>/mcp`，优先使用固定端口 `47654`，被占用时回退到系统随机端口，实际地址以设置页的「MCP 接入地址」和运行中的 `agent-bridge.json` 为准。
 - 认证：请求必须带 `Authorization: Bearer <token>`，与 REST 接口共用同一个 token。
 - 协议：MCP Streamable HTTP，只提供 `tools` 能力；不提供服务端推送流（`GET /mcp` 返回 `405`），也不保存会话状态，因此常驻开销只有工具表本身。
 - 开关 MCP 只会重建监听，token、授权范围与写操作闸门保持不变；关闭本地 Agent 接口则 MCP 一并停止。
@@ -208,6 +208,27 @@ npx -y mcp-remote http://127.0.0.1:47654/mcp \
 ```
 
 > MCP 端口与 token 跨重启保留（端口被占用时才会回退到随机端口），客户端配置一次即可长期使用；如重新生成了 token，需要在客户端同步更新。MCP 的调用同样只在本机完成，不会把 token 或请求转发到任何第三方。
+
+#### 桌面端未运行时避免启动握手报错（可选 stdio 桥接）
+
+由于 MCP HTTP 服务随桌面客户端进程启停（退出时会关闭监听并删除 `agent-bridge.json`），直接把 `http://127.0.0.1:47654/mcp` 或 `mcp-remote` 注册到 Claude Code、Codex、Cursor 等客户端后，只要桌面端没打开，新建会话就会在 MCP 启动握手阶段报错。
+
+如果希望保留常驻配置、又不想在桌面端关闭时触发启动失败提示，可以改用仓内提供的零依赖桥接脚本 [`scripts/coolapk-mcp-stdio.mjs`](../scripts/coolapk-mcp-stdio.mjs)（要求 Node.js `>=22`）：
+
+```json
+{
+  "mcpServers": {
+    "coolapk": {
+      "command": "node",
+      "args": ["/path/to/coolapk-desktop/scripts/coolapk-mcp-stdio.mjs"]
+    }
+  }
+}
+```
+
+- 每次调用都会动态读取当前平台的 `agent-bridge.json`（也可用 `COOLAPK_AGENT_BRIDGE_CONFIG` 指定路径），无需把 token 写进客户端配置，端口回退或 token 轮换后仍可正常连接。
+- 桌面端未运行、`agent-bridge.json` 不存在或 `mcp_enabled` 未开启时，桥接脚本会正常完成 `initialize` / `ping` 并返回空工具列表（`tools/list` 为 `[]`），调用工具仍返回 `-32001`；鉴权失败、HTTP 非 2xx 或配置非法时仍直接返回 `-32001`，不吞掉真实故障。
+- 启动桌面端后新开会话（或重连该 MCP）即可加载全部工具；脚本不启后台轮询，不做热更新。
 
 ### 给 AI 的说明
 
