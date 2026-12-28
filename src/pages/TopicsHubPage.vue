@@ -1594,12 +1594,12 @@ async function refreshMobilePage() { await fetchTopicData(activeCategoryUrl.valu
   left: 0;
   z-index: 30;
   width: 100%;
-  height: 48px;
-  min-height: 48px;
+  height: calc(48px + var(--mobile-window-controls-inset, 0px));
+  min-height: calc(48px + var(--mobile-window-controls-inset, 0px));
   display: flex;
   align-items: center;
   gap: 4px;
-  padding: 0 8px;
+  padding: var(--mobile-window-controls-inset, 0px) 8px 0;
   background: var(--topic-glass-tint);
   -webkit-backdrop-filter: blur(24px) saturate(165%);
   backdrop-filter: blur(24px) saturate(165%);
@@ -1608,7 +1608,7 @@ async function refreshMobilePage() { await fetchTopicData(activeCategoryUrl.valu
 }
 
 /* 标题条出现时仅给首屏正文预留位置，滚动内容可以进入玻璃后方。 */
-.split-center-main.has-topic-top-nav { --topic-hub-topbar-space: 48px; --topic-glass-tint: color-mix(in srgb, var(--surface) 45%, transparent); --topic-glass-edge: rgba(255, 255, 255, .65); }
+.split-center-main.has-topic-top-nav { --topic-hub-topbar-space: calc(48px + var(--mobile-window-controls-inset, 0px)); --topic-glass-tint: color-mix(in srgb, var(--surface) 45%, transparent); --topic-glass-edge: rgba(255, 255, 255, .65); }
 :global([data-theme="dark"] .split-center-main.has-topic-top-nav) { --topic-glass-tint: color-mix(in srgb, var(--surface) 65%, transparent); --topic-glass-edge: rgba(255, 255, 255, .18); }
 .split-center-main.topic-glass-joined .single-column-top-nav { background: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; }
 .split-center-main.topic-glass-joined :deep(.topic-sticky-controls) { isolation: isolate; background: transparent; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }

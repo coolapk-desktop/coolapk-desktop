@@ -4,6 +4,7 @@
     :class="{ 'is-macos': usesMacOverlay, 'has-window-controls': showWindowControls }"
     data-tauri-drag-region="deep"
   >
+    <div v-if="showWindowControls" class="narrow-titlebar-edge-blur" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
     <slot name="narrow-navigation"></slot>
     <div
       class="titlebar-sidebar-offset"
@@ -1133,6 +1134,71 @@ function handleUserClick() {
   align-items: center;
   user-select: none;
   z-index: 800;
+}
+
+/* 改编自 Motion Patterns · Edge Blur，MIT 许可随 index.html 一起打包。 */
+/* 仅窄窗口浮动标题栏开启；避免在容器本身设 opacity，确保内层 backdrop-filter 正常采样正文。 */
+.narrow-titlebar-edge-blur {
+  display: none;
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+}
+
+.narrow-titlebar-edge-blur::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to bottom, var(--surface) 45%, transparent);
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 180ms ease, visibility 0s linear 180ms;
+}
+
+.narrow-titlebar-edge-blur > span {
+  display: none;
+}
+
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) and ((mask-image: linear-gradient(#000, transparent)) or (-webkit-mask-image: linear-gradient(#000, transparent))) {
+  .narrow-titlebar-edge-blur::after {
+    background: linear-gradient(
+      to bottom,
+      color-mix(in srgb, var(--surface) 84%, transparent) 0%,
+      color-mix(in srgb, var(--surface) 48%, transparent) 55%,
+      transparent 100%
+    );
+  }
+
+  .narrow-titlebar-edge-blur > span {
+    display: block;
+    position: absolute;
+    inset: 0;
+    -webkit-backdrop-filter: blur(var(--blur-radius));
+    backdrop-filter: blur(var(--blur-radius));
+    -webkit-mask-image: linear-gradient(#000 var(--blur-start), transparent var(--blur-end));
+    mask-image: linear-gradient(#000 var(--blur-start), transparent var(--blur-end));
+    opacity: 0;
+    visibility: hidden;
+    transition: opacity 180ms ease, visibility 0s linear 180ms;
+  }
+
+  .narrow-titlebar-edge-blur > :nth-child(1) { --blur-radius: 1px; --blur-start: 50%; --blur-end: 100%; }
+  .narrow-titlebar-edge-blur > :nth-child(2) { --blur-radius: 2px; --blur-start: 28%; --blur-end: 78%; }
+  .narrow-titlebar-edge-blur > :nth-child(3) { --blur-radius: 4px; --blur-start: 10%; --blur-end: 58%; }
+  .narrow-titlebar-edge-blur > :nth-child(4) { --blur-radius: 8px; --blur-start: 0%; --blur-end: 40%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .narrow-titlebar-edge-blur::after,
+  .narrow-titlebar-edge-blur > span {
+    transition: none;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .narrow-titlebar-edge-blur > span { display: none; }
+  .narrow-titlebar-edge-blur::after { background: var(--surface); }
 }
 
 .titlebar-sidebar-offset {

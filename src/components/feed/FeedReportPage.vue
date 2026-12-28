@@ -96,7 +96,7 @@ void load();
 
 <style scoped>
 .feed-report-page{height:100%;overflow-y:auto;background:var(--surface);color:var(--text-primary);max-width:900px;margin:auto;padding-bottom:calc(24px + env(safe-area-inset-bottom))}
-.report-header{display:flex;align-items:center;gap:12px;position:sticky;top:0;background:var(--surface);z-index:2;padding:12px 16px;border-bottom:1px solid var(--border)}
+.report-header{display:flex;align-items:center;gap:12px;position:sticky;top:0;background:var(--surface);z-index:2;padding:calc(12px + var(--mobile-window-controls-inset, 0px)) 16px 12px;border-bottom:1px solid var(--border)}
 .report-header h1{font-size:17px;font-weight:600;margin:0;line-height:1.3}.report-header button{display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:50%;background:none;border:0;color:inherit;font-size:16px;padding:0;cursor:pointer;transition:background var(--duration-fast) var(--ease-default)}.report-header button:hover{background:var(--surface-hover)}
 .report-section-title{margin:0;padding:16px 16px 8px;background:var(--background-secondary);color:var(--text-secondary);font-size:13px;font-weight:500;border-bottom:1px solid var(--border)}
 .report-author{display:flex;align-items:center;gap:8px;padding:14px 16px;border-bottom:1px solid var(--border);font-size:15px;font-weight:600}

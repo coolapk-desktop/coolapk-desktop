@@ -870,14 +870,14 @@ async function refreshMobilePage() { if (queryStr.value) await fetchTab(activeTa
 }
 .is-mobile-search .search-main-column { position: relative; }
 .is-mobile-search .search-toolbar-frame { position: absolute; top: 0; left: 0; right: 0; z-index: 20; display: block; }
-.is-mobile-search .search-toolbar { will-change: transform; transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1); }
+.is-mobile-search .search-toolbar { padding-top: var(--mobile-window-controls-inset, 0px); will-change: transform; transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1); }
 .is-mobile-search .search-toolbar-content { gap: 8px; padding: 6px 16px; }
 .is-mobile-search .search-input-wrapper { height: 36px; gap: 0; padding: 0 2px; border: 0; border-radius: 8px; background: var(--surface-hover); }
 .is-mobile-search .search-field { height: 100%; font-size: 14px; }
 .is-mobile-search .clear-btn { display: none; }
 .is-mobile-search .search-input-wrapper:focus-within .clear-btn { display: grid; }
 /* 移动端搜索滚动容器始终预留顶部工具栏占位，收起/展开仅对绝对定位工具栏做纯 GPU transform 位移，彻底消除布局偏移。 */
-.is-mobile-search .search-scroll-container { padding-top: var(--search-toolbar-space, 48px); scroll-padding-top: var(--search-toolbar-space, 48px); }
+.is-mobile-search .search-scroll-container { padding-top: var(--search-toolbar-space, calc(48px + var(--mobile-window-controls-inset, 0px))); scroll-padding-top: var(--search-toolbar-space, calc(48px + var(--mobile-window-controls-inset, 0px))); }
 .search-toolbar-frame.is-collapsed { grid-template-rows: 0fr; pointer-events: none; }
 .search-toolbar-frame.is-collapsed .search-toolbar-clip { overflow: hidden; }
 .search-toolbar-frame.is-collapsed .search-toolbar { transform: translate3d(0, -100%, 0); }

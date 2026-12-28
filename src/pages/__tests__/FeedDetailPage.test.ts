@@ -157,7 +157,41 @@ describe('官方详情评论加载', () => {
       await wrapper.trigger('scroll');
       await vi.waitFor(() => expect(joined()).toBe(false));
       expect(backdrop.style.display).toBe('none');
+
+      // 下滑收起作者顶栏后，评论排序栏自动上移贴齐顶部安全区并沿用渐进模糊。
+      const toolbarEl = wrapper.get<HTMLElement>('.comment-toolbar').element;
+      toolbarEl.style.scrollMarginTop = '32px';
+      await wrapper.trigger('wheel', { deltaY: 120 });
+      (wrapper.element as HTMLElement).scrollTop = 240;
+      await wrapper.trigger('scroll');
+      await vi.waitFor(() => expect(wrapper.classes()).toContain('reading-actions-hidden'));
+      expect(joined()).toBe(false);
+      toolbarTop = 32;
+      scale = 1;
+      await wrapper.trigger('scroll');
+      await vi.waitFor(() => expect(joined()).toBe(true));
+      expect(height()).toBe('76px');
+      expect(backdrop.style.getPropertyValue('--feed-detail-backdrop-author-height')).toBe('32px');
+
+      // 反向滚动恢复作者顶栏时，渐进模糊高度平滑恢复至作者栏与排序栏总高度。
+      await wrapper.trigger('wheel', { deltaY: -20 });
+      (wrapper.element as HTMLElement).scrollTop = 220;
+      await wrapper.trigger('scroll');
+      await vi.waitFor(() => expect(wrapper.classes()).not.toContain('reading-actions-hidden'));
+      await vi.waitFor(() => expect(height()).toBe('104px'));
+      expect(backdrop.style.getPropertyValue('--feed-detail-backdrop-author-height')).toBe('60px');
     } finally { wrapper.unmount(); rect.mockRestore(); }
+  });
+
+  it('非官方移动详情页接入通用阅读滚动标记，方便外壳自动收起移动顶栏', async () => {
+    mocks.mobile.value = false;
+    mocks.context.mockReturnValue({ id: '42', uid: '1', username: '作者', message: '正文' });
+    mocks.detail.mockResolvedValue({ data: { id: '42', uid: '1', username: '作者', message: '正文' } });
+    const wrapper = mount(FeedDetailPage, { props: { feedId: '42' }, global: { stubs: { FeedCard: true } } });
+    try {
+      await flushPromises();
+      expect(wrapper.attributes('data-reading-scroll')).toBe('');
+    } finally { wrapper.unmount(); }
   });
 
   it.each(['top', 'comments'])('根据入口定位到 %s，详情刷新后不打断继续阅读', async scrollTo => {

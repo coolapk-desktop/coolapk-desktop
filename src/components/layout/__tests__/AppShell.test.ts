@@ -143,8 +143,15 @@ describe('AppShell', () => {
     const wrapper = mount(AppShell, { global: { stubs: { TopBar: TopBarStub, MainSidebar: MainSidebarStub, PageTabBar: PageTabBarStub, NetworkStatusBanner: NetworkStatusBannerStub, MobileTopBar: MobileTopBarStub, MobileBottomNav: MobileBottomNavStub } } });
     try {
       expect(wrapper.find('.mobile-top-bar-stub').exists()).toBe(false);
+      expect(wrapper.classes().includes('has-search-navigation')).toBe(path === '/search');
+      Object.assign(routeState.value, { path: '/my-plugins', fullPath: '/my-plugins' });
+      await nextTick();
+      expect(wrapper.classes()).toContain('has-plugins-navigation');
+      expect(wrapper.find('.mobile-top-bar-stub').exists()).toBe(false);
       Object.assign(routeState.value, { path: '/', fullPath: '/' });
       await nextTick();
+      expect(wrapper.classes()).not.toContain('has-search-navigation');
+      expect(wrapper.classes()).not.toContain('has-plugins-navigation');
       expect(wrapper.find('.mobile-top-bar-stub').exists()).toBe(true);
     } finally { wrapper.unmount(); }
   });

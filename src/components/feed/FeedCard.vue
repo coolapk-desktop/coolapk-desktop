@@ -27,7 +27,11 @@
 
     <div v-if="isPinnedFeed" class="feed-pinned-label"><i class="fas fa-thumbtack" aria-hidden="true"></i><span>置顶</span></div>
     <!-- targetType 是关联标的标题，由下方关联卡片展示；头部只显示明确的推荐来源。 -->
-    <div :class="{ 'official-detail-author': officialMobileDetail }">
+    <div
+      :class="{ 'official-detail-author': officialMobileDetail }"
+      :inert="(officialMobileDetail && detailHeaderHidden) || undefined"
+      :aria-hidden="(officialMobileDetail && detailHeaderHidden) || undefined"
+    >
     <button v-if="officialMobileDetail" class="official-back" type="button" aria-label="返回" @click.stop="navigateBack(router)"><i class="fas fa-arrow-left"></i></button>
     <FeedHeader
       :uid="authorUid"
@@ -516,8 +520,10 @@ import { syncFavoriteToFeed as writeFavoriteToFeed } from '../../utils/feedFavor
 import { getFeedFavoriteState, setFeedFavoriteState } from '../../stores/feedFavorites';
 import { captureRouteTransitionAnchor } from '../../utils/containerTransform';
 import { triggerHapticFeedback } from '../../utils/haptics';
+import { mobileDetailActionsHiddenKey } from '../../composables/useMobileReadingNavigation';
 
 const settingsStore = useSettingsStore();
+const detailHeaderHidden = inject(mobileDetailActionsHiddenKey, ref(false));
 const appStore = useAppStore();
 const userRelations = useUserRelationsStore();
 const router = useRouter();

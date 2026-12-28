@@ -1,10 +1,13 @@
 <template>
-  <div v-pull-refresh="{ refresh: refreshMobilePage, disabled: mobileRefreshBusy }" class="feed-detail-page custom-scrollbar" :data-resource-scroll-root="!showSplit || undefined" :class="{ 'is-official-mobile': officialMobileDetail, 'is-split': showSplit, 'no-image-detail-enabled': detailImagesEnabled, 'reading-actions-hidden': detailReading.hidden.value, 'has-joined-comment-header': commentHeaderJoined }" @scroll.capture="onDetailScroll" @wheel.capture.passive="detailReading.onWheel" @touchstart.capture.passive="detailReading.onTouchStart" @touchmove.capture.passive="detailReading.onTouchMove">
+  <div v-pull-refresh="{ refresh: refreshMobilePage, disabled: mobileRefreshBusy }" class="feed-detail-page custom-scrollbar" :data-resource-scroll-root="!showSplit || undefined" :data-reading-scroll="!officialMobileDetail && !showSplit ? '' : undefined" :class="{ 'is-official-mobile': officialMobileDetail, 'is-split': showSplit, 'no-image-detail-enabled': detailImagesEnabled, 'reading-actions-hidden': detailReading.hidden.value, 'has-joined-comment-header': commentHeaderJoined }" @scroll.capture="onDetailScroll" @wheel.capture.passive="detailReading.onWheel" @touchstart.capture.passive="detailReading.onTouchStart" @touchmove.capture.passive="detailReading.onTouchMove">
+    <div v-if="officialMobileDetail" class="feed-detail-safe-backdrop" aria-hidden="true">
+      <div class="feed-detail-safe-edge-blur"><span></span><span></span><span></span><span></span></div>
+    </div>
     <div v-if="officialMobileDetail" v-show="commentHeaderJoined" ref="headerBackdropRef" class="feed-detail-header-backdrop" aria-hidden="true">
       <div class="feed-detail-edge-blur"><span></span><span></span><span></span><span></span></div>
     </div>
-    <button v-if="officialMobileDetail && (!feedDetail || isAnswerDetail)" type="button" aria-label="返回" class="detail-fallback-back" @click="navigateBack(router)"><i class="fas fa-arrow-left"></i> 返回</button>
-    <div ref="detailShellRef" class="feed-detail-shell" :class="{ 'enter-at-comments': entryPosition === 'comments' }">
+    <button v-if="officialMobileDetail && (!feedDetail || isAnswerDetail)" type="button" aria-label="返回" class="detail-fallback-back" :inert="detailReading.hidden.value || undefined" :aria-hidden="detailReading.hidden.value || undefined" @click="navigateBack(router)"><i class="fas fa-arrow-left"></i> 返回</button>
+    <div ref="detailShellRef" class="feed-detail-shell" :class="{ 'enter-at-comments': entryPosition === 'comments', 'needs-fallback-top-inset': officialMobileDetail && (!feedDetail || isAnswerDetail) }">
       <LoadingState v-if="loading && !feedDetail" text="正在加载原动态..." />
       <ErrorState
         v-else-if="error && !feedDetail"
@@ -142,20 +145,28 @@ function updateHeaderBackdrop() {
   const headerRect = header.getBoundingClientRect();
   const toolbar = detailShellRef.value?.querySelector<HTMLElement>('.official-detail-comments .comment-toolbar');
   const toolbarRect = toolbar?.getBoundingClientRect();
-  // 只在排序栏贴到作者栏时启用共用渐变，避免动态正文的首行落在模糊区。
+  // 只在排序栏贴到作者栏（或收起后的顶部安全区）时启用共用渐变，避免动态正文的首行落在模糊区。
   if (!headerRect.height || !toolbar || !toolbarRect?.height) {
     commentHeaderJoined.value = false;
     return;
   }
   const headerHeight = header.offsetHeight || headerRect.height;
   const layoutScale = headerHeight / headerRect.height;
-  const gap = (toolbarRect.top - headerRect.top - headerRect.height) * layoutScale;
-  commentHeaderJoined.value = Math.abs(gap) <= 1;
+  const pageTop = page.getBoundingClientRect().top;
+  const toolbarOffset = (toolbarRect.top - pageTop) * layoutScale;
+  const hidden = detailReading.hidden.value;
+  // scroll-margin-top 无过渡动画，收起瞬间即可读取解析后的安全区像素值。
+  const safeTop = hidden ? (Number.parseFloat(getComputedStyle(toolbar).scrollMarginTop) || 0) : 0;
+  const targetTop = hidden ? safeTop : headerHeight;
+  const joinLimit = hidden && commentHeaderJoined.value
+    ? Math.max(safeTop, Number.parseFloat(getComputedStyle(toolbar).top) || 0)
+    : targetTop;
+  commentHeaderJoined.value = toolbarOffset >= -1 && toolbarOffset <= joinLimit + 1;
   if (!commentHeaderJoined.value) return;
   const toolbarHeight = toolbar.offsetHeight || toolbarRect.height * layoutScale;
-  const height = `${Math.round(headerHeight + toolbarHeight)}px`;
+  const height = `${Math.round(targetTop + toolbarHeight)}px`;
   if (backdrop.style.getPropertyValue('--feed-detail-backdrop-content-height') !== height) backdrop.style.setProperty('--feed-detail-backdrop-content-height', height);
-  const authorHeight = `${Math.round(headerHeight)}px`;
+  const authorHeight = `${Math.round(targetTop)}px`;
   if (backdrop.style.getPropertyValue('--feed-detail-backdrop-author-height') !== authorHeight) backdrop.style.setProperty('--feed-detail-backdrop-author-height', authorHeight);
 }
 
@@ -205,6 +216,7 @@ provide(feedPageVisibleKey, detailInteractive);
 const detailReading = useMobileReadingNavigation(computed(() => officialMobileDetail.value && detailInteractive.value
   && settingsStore.settings.autoHideMobileNavigation && !appStore.isSearchOpen && !appStore.isPublishOpen && !appStore.activeImageViewer), '.feed-detail-page.is-official-mobile');
 provide(mobileDetailActionsHiddenKey, detailReading.hidden);
+watch(() => detailReading.hidden.value, () => { void nextTick(updateHeaderBackdrop); }, { flush: 'post' });
 onActivated(() => {
   detailActive.value = true;
   entryPositionApplied = false;
@@ -457,7 +469,27 @@ watch(relatedTargetFeedId, (id, _, onCleanup) => {
 .feed-detail-page.is-official-mobile::-webkit-scrollbar { display: none; }
 /* 详情卡片不能创建内部裁切滚动容器，否则作者栏与评论栏的 sticky 会失效。 */
 .is-official-mobile :deep(.feed-card.is-official-mobile-detail) { overflow: visible; }
-.is-official-mobile :deep(.official-detail-comments .comment-toolbar) { top: var(--feed-detail-header-height, 60px); scroll-margin-top: var(--feed-detail-header-height, 60px); padding: 2px 0 4px; }
+/* 向下阅读时作者顶栏随底部操作栏同步上滑收起，评论排序栏自动上移贴齐顶部安全区。 */
+.is-official-mobile :deep(.official-detail-author),
+.is-official-mobile .detail-fallback-back {
+  will-change: transform;
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.is-official-mobile.reading-actions-hidden :deep(.official-detail-author),
+.is-official-mobile.reading-actions-hidden .detail-fallback-back {
+  transform: translate3d(0, -100%, 0);
+  pointer-events: none;
+}
+.is-official-mobile :deep(.official-detail-comments .comment-toolbar) {
+  top: var(--feed-detail-header-height, 60px);
+  scroll-margin-top: var(--feed-detail-header-height, 60px);
+  padding: 2px 0 4px;
+  transition: top 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.is-official-mobile.reading-actions-hidden :deep(.official-detail-comments .comment-toolbar) {
+  top: var(--app-safe-area-top, 0px);
+  scroll-margin-top: var(--app-safe-area-top, 0px);
+}
 @supports (color: color-mix(in srgb, #fff, transparent)) {
   .feed-detail-page.is-official-mobile {
     --detail-control-fill: color-mix(in srgb, var(--surface-hover) 68%, transparent);
@@ -482,7 +514,25 @@ watch(relatedTargetFeedId, (id, _, onCleanup) => {
 .has-joined-comment-header .detail-fallback-back,
 .has-joined-comment-header :deep(.official-detail-comments .comment-toolbar) { background: transparent; border-bottom-color: transparent; }
 /* 作者和排序栏共用一层背景。不要在容器上设 mask 或 opacity，否则内层无法采样正文。 */
+.feed-detail-safe-backdrop,
 .feed-detail-header-backdrop { position: sticky; top: 0; z-index: 4; height: 0; pointer-events: none; }
+.feed-detail-safe-edge-blur {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: var(--app-safe-area-top, 0px);
+}
+.feed-detail-safe-edge-blur::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to bottom, var(--surface) 45%, transparent);
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 180ms ease, visibility 0s linear 180ms;
+}
+.feed-detail-safe-edge-blur > span { display: none; }
 .feed-detail-edge-blur {
   /* 渐变在排序栏内淡出，栏下方的第一行评论保持清晰。 */
   --edge-blur-fade: 18px;
@@ -491,6 +541,7 @@ watch(relatedTargetFeedId, (id, _, onCleanup) => {
   right: 0;
   left: 0;
   height: var(--feed-detail-backdrop-content-height, 60px);
+  transition: height 220ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 .feed-detail-edge-blur::after {
   content: '';
@@ -505,6 +556,31 @@ watch(relatedTargetFeedId, (id, _, onCleanup) => {
 /* 改编自 Motion Patterns · Edge Blur，MIT 许可随 index.html 一起打包。 */
 .feed-detail-edge-blur > span { display: none; }
 @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) and ((mask-image: linear-gradient(#000, transparent)) or (-webkit-mask-image: linear-gradient(#000, transparent))) {
+  .feed-detail-safe-edge-blur::after {
+    background: linear-gradient(
+      to bottom,
+      color-mix(in srgb, var(--surface) 84%, transparent) 0%,
+      color-mix(in srgb, var(--surface) 48%, transparent) 55%,
+      transparent 100%
+    );
+  }
+  .feed-detail-safe-edge-blur > span {
+    display: block;
+    position: absolute;
+    inset: 0;
+    -webkit-backdrop-filter: blur(var(--blur-radius));
+    backdrop-filter: blur(var(--blur-radius));
+    -webkit-mask-image: linear-gradient(#000 var(--blur-start), transparent var(--blur-end));
+    mask-image: linear-gradient(#000 var(--blur-start), transparent var(--blur-end));
+    opacity: 0;
+    visibility: hidden;
+    transition: opacity 180ms ease, visibility 0s linear 180ms;
+  }
+  .feed-detail-safe-edge-blur > :nth-child(1) { --blur-radius: 1px; --blur-start: 50%; --blur-end: 100%; }
+  .feed-detail-safe-edge-blur > :nth-child(2) { --blur-radius: 2px; --blur-start: 28%; --blur-end: 78%; }
+  .feed-detail-safe-edge-blur > :nth-child(3) { --blur-radius: 4px; --blur-start: 10%; --blur-end: 58%; }
+  .feed-detail-safe-edge-blur > :nth-child(4) { --blur-radius: 8px; --blur-start: 0%; --blur-end: 40%; }
+
   .feed-detail-edge-blur::after {
     --author-height: var(--feed-detail-backdrop-author-height, 60px);
     /* 作者栏上半部保持实色，从作者栏底部到排序栏中段逐步露出正文。 */
@@ -512,6 +588,15 @@ watch(relatedTargetFeedId, (id, _, onCleanup) => {
       to bottom,
       var(--surface) calc(var(--author-height) * .5),
       color-mix(in srgb, var(--surface) 84%, transparent) var(--author-height),
+      color-mix(in srgb, var(--surface) 48%, transparent) calc(50% + var(--author-height) * .5),
+      transparent 100%
+    );
+  }
+  .reading-actions-hidden .feed-detail-edge-blur::after {
+    background: linear-gradient(
+      to bottom,
+      color-mix(in srgb, var(--surface) 86%, transparent) 0%,
+      color-mix(in srgb, var(--surface) 76%, transparent) var(--author-height),
       color-mix(in srgb, var(--surface) 48%, transparent) calc(50% + var(--author-height) * .5),
       transparent 100%
     );
@@ -534,11 +619,33 @@ watch(relatedTargetFeedId, (id, _, onCleanup) => {
   .feed-detail-edge-blur > :nth-child(4) { --blur-radius: 8px; --blur-start: calc(100% - 64px); --blur-end: calc(100% - 24px); }
 }
 
+.is-official-mobile.reading-actions-hidden:not(.has-joined-comment-header) .feed-detail-safe-edge-blur::after,
+.is-official-mobile.reading-actions-hidden:not(.has-joined-comment-header) .feed-detail-safe-edge-blur > span {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity 180ms ease, visibility 0s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .is-official-mobile :deep(.official-detail-author),
+  .is-official-mobile .detail-fallback-back,
+  .is-official-mobile :deep(.official-detail-comments .comment-toolbar),
+  .feed-detail-edge-blur,
+  .feed-detail-safe-edge-blur::after,
+  .feed-detail-safe-edge-blur > span {
+    transition: none;
+  }
+}
+
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .feed-detail-safe-edge-blur > span,
   .feed-detail-edge-blur > span { display: none; }
-  .feed-detail-edge-blur::after { background: linear-gradient(to bottom, var(--surface) calc(100% - var(--edge-blur-fade)), transparent); }
+  .feed-detail-safe-edge-blur::after { background: var(--surface); }
+  .feed-detail-edge-blur::after,
+  .reading-actions-hidden .feed-detail-edge-blur::after { background: linear-gradient(to bottom, var(--surface) calc(100% - var(--edge-blur-fade)), transparent); }
 }
 .is-official-mobile .feed-detail-shell { padding-bottom: calc(100px + var(--app-safe-area-bottom)); }
+.is-official-mobile .feed-detail-shell.needs-fallback-top-inset { padding-top: var(--mobile-window-controls-inset, 0px); }
 .is-official-mobile.reading-actions-hidden .feed-detail-shell { padding-bottom: 0; }
 .feed-detail-page {
   width: 100%;

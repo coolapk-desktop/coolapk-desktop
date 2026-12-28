@@ -12,6 +12,8 @@
       'reading-navigation-hidden': reading.hidden.value,
       'has-topic-navigation': route.path.startsWith('/topic/'),
       'has-home-navigation': route.path === '/',
+      'has-search-navigation': route.path === '/search',
+      'has-plugins-navigation': route.path.startsWith('/my-plugins'),
       'has-page-toolbar': hasPageToolbar,
       'has-topic-hub-detail': isTopicHubDetail,
       'has-web-desktop-navigation': useWebDesktopNavigation,
@@ -438,7 +440,7 @@ onUnmounted(() => {
 @supports (overflow: clip) { .app-main-content, .app-page-content { overflow: clip; } }
 
 .narrow-titlebar-back { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 36px; align-self: stretch; margin-left: 4px; padding: 0; border: 0; background: transparent; color: var(--text-primary); cursor: pointer; }
-.narrow-titlebar-back:hover { background: var(--surface-hover); }
+.narrow-titlebar-back:hover { background: var(--window-control-hover); }
 .narrow-titlebar-back:focus-visible { outline: 2px solid var(--brand-primary); outline-offset: -3px; }
 
 @media (min-width: 721px) {
@@ -474,9 +476,9 @@ onUnmounted(() => {
   /* 网格折叠同时释放高度，不能只把导航移出屏幕而留下占位；过渡过程由 GPU transform 接管，避免逐帧重排。 */
   .app-shell:not(.prevent-mobile-layout) .mobile-reading-topbar { display: grid; grid-template-rows: 1fr; flex: 0 0 auto; }
   .app-shell:not(.prevent-mobile-layout) .mobile-reading-topbar-content { display: block; min-height: 0; overflow: hidden; }
-  /* 页面自带工具栏时，外壳仅保留顶部安全区。 */
-  .app-shell:not(.prevent-mobile-layout).has-page-toolbar .mobile-reading-topbar { padding-top: var(--app-safe-area-top, 0px); }
-  .app-shell:not(.prevent-mobile-layout).has-page-toolbar.has-mobile-window-controls .mobile-reading-topbar { padding-top: 0; }
+  /* 页面自带工具栏时，外壳仅保留顶部安全区；搜索与话题聚合页由页内工具栏承接窗口控制区，收起时正文可进入半透明标题栏后方。 */
+  .app-shell:not(.prevent-mobile-layout).has-page-toolbar .mobile-reading-topbar { padding-top: var(--app-safe-area-top, 0px); background: var(--surface); }
+  .app-shell:not(.prevent-mobile-layout).has-page-toolbar.has-mobile-window-controls:is(.has-search-navigation, .has-topic-hub-detail) .mobile-reading-topbar { padding-top: 0; background: transparent; }
   /* Android 状态栏透明，话题标题栏上方的安全区也要使用导航底色。 */
   .app-shell.is-android:not(.prevent-mobile-layout).has-topic-hub-detail .mobile-reading-topbar { background: var(--surface); }
   /* 数码、发现收起搜索栏后仍保留状态栏安全区，底色与下方栏目栏一致，收起动画中也不露出外壳底色。 */
@@ -488,8 +490,7 @@ onUnmounted(() => {
   .app-shell:not(.prevent-mobile-layout).is-reading-topbar-animating .mobile-reading-topbar-content { position: absolute; top: var(--app-safe-area-top, 0px); left: 0; right: 0; overflow: hidden; z-index: 30; }
   .app-shell:not(.prevent-mobile-layout).is-reading-topbar-animating.has-mobile-window-controls .mobile-reading-topbar-content { top: 0; }
   .app-shell:not(.prevent-mobile-layout).is-reading-topbar-animating .mobile-reading-topbar-stack { display: block; background: var(--surface); }
-  .app-shell:not(.prevent-mobile-layout).is-reading-topbar-animating :deep(.mobile-top-bar) { min-height: var(--mobile-topbar-height); padding-top: 0; }
-  .app-shell:not(.prevent-mobile-layout).has-mobile-window-controls :deep(.top-bar.has-window-controls) { position: relative; z-index: 35; }
+  .app-shell:not(.prevent-mobile-layout).is-reading-topbar-animating:not(.has-mobile-window-controls) :deep(.mobile-top-bar) { min-height: var(--mobile-topbar-height); padding-top: 0; }
   .app-shell:not(.prevent-mobile-layout) :deep(.mobile-bottom-nav) { will-change: transform, opacity; transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease; }
   .app-shell:not(.prevent-mobile-layout).reading-navigation-hidden :deep(.mobile-bottom-nav) { transform: translate3d(0, calc(100% + var(--mobile-bottom-nav-offset, 8px) + 16px), 0); opacity: 0; pointer-events: none; }
   /* 仅更新阅读容器本身的内边距与定位属性，不改祖先节点的 CSS 变量，避免全树 3000+ 节点样式重算。 */
@@ -506,6 +507,8 @@ onUnmounted(() => {
   }
 
   .app-shell:not(.prevent-mobile-layout).has-mobile-window-controls {
+    --app-safe-area-top: var(--mobile-window-controls-height);
+    --mobile-window-controls-inset: var(--mobile-window-controls-height);
     --mobile-navigation-top: calc(var(--mobile-window-controls-height) + var(--mobile-topbar-height) + 8px);
   }
 
@@ -523,28 +526,23 @@ onUnmounted(() => {
   .app-shell:not(.prevent-mobile-layout):is(.has-home-navigation, .has-discovery-navigation) .mobile-reading-topbar { background: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; pointer-events: none; }
   .app-shell:not(.prevent-mobile-layout).has-home-navigation:not(.has-mobile-window-controls) .mobile-reading-topbar::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: var(--app-safe-area-top, 0px); background: var(--home-glass-tint); -webkit-backdrop-filter: blur(24px) saturate(165%); backdrop-filter: blur(24px) saturate(165%); opacity: 0; transition: opacity 180ms ease; pointer-events: none; z-index: 1; }
   .app-shell:not(.prevent-mobile-layout).has-home-navigation:not(.has-mobile-window-controls).reading-navigation-hidden .mobile-reading-topbar::before { opacity: 1; }
-  .app-shell:not(.prevent-mobile-layout).has-discovery-navigation:not(.has-mobile-window-controls) .mobile-reading-topbar::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: var(--app-safe-area-top, 0px); background: var(--surface); pointer-events: none; z-index: 1; }
+  .app-shell:not(.prevent-mobile-layout).has-discovery-navigation .mobile-reading-topbar::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: var(--app-safe-area-top, 0px); background: var(--surface); pointer-events: none; z-index: 1; }
   .app-shell:not(.prevent-mobile-layout):is(.has-home-navigation, .has-topic-navigation, .has-discovery-navigation) .mobile-reading-topbar-content { background: transparent; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
   .app-shell:not(.prevent-mobile-layout).has-home-navigation .mobile-reading-topbar-stack { display: block; pointer-events: auto; background: var(--home-glass-tint); -webkit-backdrop-filter: blur(24px) saturate(165%); backdrop-filter: blur(24px) saturate(165%); will-change: transform; transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1); }
   /* 数码与发现顶栏、正文区同步做纯合成层位移，避免收起/展开触发 flex 容器重排与布局偏移。 */
   .app-shell:not(.prevent-mobile-layout).has-discovery-navigation .mobile-reading-topbar-stack { display: block; pointer-events: auto; background: var(--surface); will-change: transform; transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1); }
-  .app-shell:not(.prevent-mobile-layout).has-discovery-navigation:not(.has-mobile-window-controls) .app-body { margin-top: var(--app-safe-area-top, 0px); }
-  .app-shell:not(.prevent-mobile-layout).has-discovery-navigation .app-body { will-change: transform; transform: translate3d(0, var(--mobile-topbar-height), 0); transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1); }
+  .app-shell:not(.prevent-mobile-layout).has-discovery-navigation .app-body { margin-top: var(--app-safe-area-top, 0px); will-change: transform; transform: translate3d(0, var(--mobile-topbar-height), 0); transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1); }
   .app-shell:not(.prevent-mobile-layout):is(.has-home-navigation, .has-discovery-navigation).reading-navigation-hidden .mobile-reading-topbar-stack { transform: translate3d(0, -100%, 0); pointer-events: none; }
   .app-shell:not(.prevent-mobile-layout).has-discovery-navigation.reading-navigation-hidden .app-body { transform: translate3d(0, 0, 0); }
   .app-shell:not(.prevent-mobile-layout).has-home-navigation.reading-navigation-hidden :deep(.mobile-home-pager.has-joined-toolbar .feed-scroll-container) { scroll-padding-top: var(--app-safe-area-top, 0px); }
   .app-shell:not(.prevent-mobile-layout).has-home-navigation.reading-navigation-hidden :deep(.mobile-home-pager.has-joined-toolbar .hot-channel-tabs.is-fixed) { top: var(--app-safe-area-top, 0px); }
   .app-shell:not(.prevent-mobile-layout).has-home-navigation.reading-navigation-hidden :deep(.mobile-home-pager.has-joined-toolbar .has-follow-subchannels .main-feed-column) { padding-top: var(--app-safe-area-top, 0px); }
-  .app-shell:not(.prevent-mobile-layout).has-home-navigation.has-mobile-window-controls.reading-navigation-hidden :deep(.mobile-home-pager.has-joined-toolbar .feed-scroll-container) { scroll-padding-top: 0px; }
-  .app-shell:not(.prevent-mobile-layout).has-home-navigation.has-mobile-window-controls.reading-navigation-hidden :deep(.mobile-home-pager.has-joined-toolbar .hot-channel-tabs.is-fixed) { top: 0px; }
-  .app-shell:not(.prevent-mobile-layout).has-home-navigation.has-mobile-window-controls.reading-navigation-hidden :deep(.mobile-home-pager.has-joined-toolbar .has-follow-subchannels .main-feed-column) { padding-top: 0px; }
   @media (prefers-reduced-motion: reduce) {
     .app-shell:not(.prevent-mobile-layout).has-home-navigation .mobile-reading-topbar-stack,
     .app-shell:not(.prevent-mobile-layout).has-discovery-navigation .mobile-reading-topbar-stack,
     .app-shell:not(.prevent-mobile-layout).has-discovery-navigation .app-body,
     .app-shell:not(.prevent-mobile-layout).has-home-navigation:not(.has-mobile-window-controls) .mobile-reading-topbar::before { transition: none; }
   }
-  .app-shell:not(.prevent-mobile-layout).has-mobile-window-controls:is(.has-home-navigation, .has-topic-navigation, .has-discovery-navigation) .mobile-reading-topbar { top: var(--mobile-window-controls-height); }
   @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
     .app-shell:not(.prevent-mobile-layout).has-topic-navigation .mobile-reading-topbar { background: var(--surface); }
     .app-shell:not(.prevent-mobile-layout).has-home-navigation .mobile-reading-topbar-stack,
@@ -572,12 +570,36 @@ onUnmounted(() => {
     display: none !important;
   }
 
-  /* 无系统标题栏的桌面平台在窄窗口仍需要最小化、最大化和关闭按钮。 */
+  /* 无系统标题栏的桌面平台在窄窗口以浮层覆盖顶端，正文滚动至其后方时呈现渐进半透明模糊。 */
   .app-shell:not(.prevent-mobile-layout).has-mobile-window-controls :deep(.top-bar.has-window-controls) {
     display: flex !important;
-    flex: 0 0 var(--mobile-window-controls-height);
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 35;
     height: var(--mobile-window-controls-height);
     min-height: var(--mobile-window-controls-height);
+    background-color: transparent;
+    border-bottom-color: transparent;
+  }
+
+  .app-shell:not(.prevent-mobile-layout).has-mobile-window-controls :deep(.top-bar.has-window-controls > .narrow-titlebar-edge-blur) {
+    display: block;
+  }
+
+  .app-shell:not(.prevent-mobile-layout).has-mobile-window-controls:is(.reading-navigation-hidden:not(.has-discovery-navigation), .has-plugins-navigation, .has-immersive-feed-detail) :deep(.top-bar.has-window-controls > .narrow-titlebar-edge-blur::after),
+  .app-shell:not(.prevent-mobile-layout).has-mobile-window-controls:is(.reading-navigation-hidden:not(.has-discovery-navigation), .has-plugins-navigation, .has-immersive-feed-detail) :deep(.top-bar.has-window-controls > .narrow-titlebar-edge-blur > span) {
+    opacity: 1;
+    visibility: visible;
+    transition: opacity 180ms ease, visibility 0s;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .app-shell:not(.prevent-mobile-layout).has-mobile-window-controls:is(.reading-navigation-hidden:not(.has-discovery-navigation), .has-plugins-navigation, .has-immersive-feed-detail) :deep(.top-bar.has-window-controls > .narrow-titlebar-edge-blur::after),
+    .app-shell:not(.prevent-mobile-layout).has-mobile-window-controls:is(.reading-navigation-hidden:not(.has-discovery-navigation), .has-plugins-navigation, .has-immersive-feed-detail) :deep(.top-bar.has-window-controls > .narrow-titlebar-edge-blur > span) {
+      transition: none;
+    }
   }
 
   .app-shell:not(.prevent-mobile-layout).has-mobile-window-controls :deep(.top-bar.has-window-controls > .titlebar-sidebar-offset),
@@ -590,9 +612,10 @@ onUnmounted(() => {
     height: var(--mobile-window-controls-height);
   }
 
-  /* 标题栏已有固定返回入口，隐藏滚动内容和移动顶栏中的重复按钮。 */
+  /* 标题栏已有固定返回入口，隐藏滚动内容和移动顶栏中的重复按钮；桌面自绘标题栏已提供顶部渐进模糊，无需详情页再叠一层安全区模糊。 */
   .app-shell:not(.prevent-mobile-layout).has-mobile-window-controls :deep(.official-back),
   .app-shell:not(.prevent-mobile-layout).has-mobile-window-controls :deep(.detail-fallback-back),
+  .app-shell:not(.prevent-mobile-layout).has-mobile-window-controls :deep(.feed-detail-safe-backdrop),
   .app-shell:not(.prevent-mobile-layout).has-mobile-window-controls :deep(.mobile-top-bar button[aria-label="返回"]) { display: none; }
 
   .app-shell:not(.prevent-mobile-layout).has-mobile-window-controls :deep(.network-status-banner) {

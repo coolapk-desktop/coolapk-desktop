@@ -10,7 +10,7 @@ import postcss from 'postcss';
 const browser = process.env.LAYOUT_BROWSER || 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
 if (!existsSync(browser)) throw new Error('请通过 LAYOUT_BROWSER 指定 Chromium 浏览器路径');
 const artifacts = mkdtempSync(join(tmpdir(), 'coolapk-mobile-reading-'));
-const components = ['layout/AppShell', 'layout/MobileTopBar', 'layout/MobileBottomNav', 'feed/MobileHomePager', 'feed/FeedTabs', 'feed/FeedCard', 'feed/FeedCommentSection'];
+const components = ['layout/AppShell', 'layout/TopBar', 'layout/MobileTopBar', 'layout/MobileBottomNav', 'feed/MobileHomePager', 'feed/FeedTabs', 'feed/FeedCard', 'feed/FeedCommentSection'];
 const css = ['tokens.css', 'themes.css', 'reset.css'].map(file => readFileSync('src/styles/' + file, 'utf8')).join('\n') + components.map(name => {
   const descriptor = parse(readFileSync(`src/components/${name}.vue`, 'utf8')).descriptor;
   return descriptor.styles.map(style => compileStyle({ source: style.content, filename: name + '.vue', id: 'data-v-reading', scoped: true }).code).join('\n');
@@ -27,7 +27,7 @@ const frames = cases.map(({ width, legacy, inset }) => {
     .top-bar{height:32px;min-height:32px;flex-shrink:0;display:flex;} .content{height:2400px;}
     html{--android-safe-area-bottom:${inset}px;}
     </style></head><body><div class="app-shell has-mobile-window-controls has-mobile-bottom-nav${inset ? ' is-android' : ''}">
-    <div class="top-bar has-window-controls">窗口按钮</div>
+    <div class="top-bar has-window-controls"><div class="narrow-titlebar-edge-blur" aria-hidden="true"><span></span><span></span><span></span><span></span></div>窗口按钮</div>
     <div class="mobile-reading-topbar"><div class="mobile-reading-topbar-content"><header class="mobile-top-bar"><button class="mobile-search-entry">搜索你感兴趣的内容</button></header></div></div>
     <div class="app-body"><div class="app-content-column"><main class="app-main-content"><div class="app-page-content">
     <div class="mobile-home-pager"><div class="home-main-column"><div class="home-toolbar">关注　头条　热榜　快讯　新机　摄影</div>
@@ -69,8 +69,23 @@ const frames = cases.map(({ width, legacy, inset }) => {
         stack.append(search,tabs);
         const homeTabs=box('.home-toolbar');
         const homeSearch=box('.mobile-search-entry');
-        checks.homeHeaderCompact=box('.mobile-top-bar').height===safeTop+44&&homeTabs.top===titleHeight+safeTop+44&&homeTabs.height===44;
-        checks.homeContentAligned=parseFloat(getComputedStyle(list,'::before').height)===homeTabs.bottom-titleHeight;
+        checks.homeHeaderCompact=box('.mobile-top-bar').height===titleHeight+safeTop+44&&homeTabs.top===titleHeight+safeTop+44&&homeTabs.height===44;
+        checks.homeContentAligned=parseFloat(getComputedStyle(list,'::before').height)===homeTabs.bottom&&box('.app-body').top===0;
+        if(!inset){
+          const barStyle=getComputedStyle(windowBar);
+          const barEdge=document.querySelector('.narrow-titlebar-edge-blur');
+          const barTint=getComputedStyle(barEdge,'::after');
+          const barLayers=Array.from(barEdge.children,child=>getComputedStyle(child));
+          checks.windowBarOverlay=barStyle.position==='absolute'&&windowBar.getBoundingClientRect().top===0&&barStyle.backgroundColor==='rgba(0, 0, 0, 0)'&&barStyle.borderBottomColor==='rgba(0, 0, 0, 0)';
+          checks.windowBarBlurHiddenWhenExpanded=barTint.opacity==='0'&&barLayers.every(layer=>layer.opacity==='0');
+          shell.classList.add('reading-navigation-hidden');
+          await wait();
+          const activeTint=getComputedStyle(barEdge,'::after');
+          const activeLayers=Array.from(barEdge.children,child=>getComputedStyle(child));
+          checks.windowBarProgressiveBlur=getComputedStyle(barEdge).pointerEvents==='none'&&activeTint.opacity==='1'&&activeTint.backgroundImage.startsWith('linear-gradient')&&activeLayers.length===4&&activeLayers.every((layer,index)=>layer.opacity==='1'&&layer.backdropFilter==='blur('+[1,2,4,8][index]+'px)'&&layer.maskImage.startsWith('linear-gradient'));
+          shell.classList.remove('reading-navigation-hidden');
+          await wait();
+        }
 
         shell.classList.remove('has-home-navigation');
         shell.classList.add('has-discovery-navigation');
@@ -92,14 +107,16 @@ const frames = cases.map(({ width, legacy, inset }) => {
         shell.classList.remove('reading-navigation-hidden','has-discovery-navigation');
       }
       if(inset){
+        const safeTop=28;
         shell.classList.remove('has-mobile-bottom-nav');
         shell.classList.add('has-immersive-feed-detail');
         const pageContent=document.querySelector('.app-page-content');
-        pageContent.innerHTML='<div data-v-reading class="feed-detail-page is-official-mobile reading-actions-hidden"><div data-v-reading class="feed-detail-header-backdrop" style="display:none"><div data-v-reading class="feed-detail-edge-blur"><span data-v-reading></span><span data-v-reading></span><span data-v-reading></span><span data-v-reading></span></div></div><div data-v-reading class="feed-detail-shell"><article data-v-reading class="feed-card is-official-mobile-detail"><header data-v-reading class="official-detail-author">作者<button data-v-reading class="official-follow-author">关注</button></header><section data-v-reading class="official-detail-comments"><div data-v-reading class="comment-toolbar"><div data-v-reading class="comment-toolbar-main"><strong data-v-reading class="comment-title">共 47 回复</strong><div data-v-reading class="comment-sort"><button data-v-reading class="comment-sort-button is-active">默认</button><button data-v-reading class="comment-sort-button">最新</button></div></div><div data-v-reading class="comment-toolbar-actions"><button data-v-reading class="comment-toolbar-action comment-search-trigger">搜</button></div></div><div class="content">动态评论</div></section></article></div></div>';
+        pageContent.innerHTML='<div data-v-reading class="feed-detail-page is-official-mobile"><div data-v-reading class="feed-detail-safe-backdrop"><div data-v-reading class="feed-detail-safe-edge-blur"><span data-v-reading></span><span data-v-reading></span><span data-v-reading></span><span data-v-reading></span></div></div><div data-v-reading class="feed-detail-header-backdrop" style="display:none"><div data-v-reading class="feed-detail-edge-blur"><span data-v-reading></span><span data-v-reading></span><span data-v-reading></span><span data-v-reading></span></div></div><div data-v-reading class="feed-detail-shell"><article data-v-reading class="feed-card is-official-mobile-detail"><header data-v-reading class="official-detail-author">作者<button data-v-reading class="official-follow-author">关注</button></header><section data-v-reading class="official-detail-comments"><div data-v-reading class="comment-toolbar"><div data-v-reading class="comment-toolbar-main"><strong data-v-reading class="comment-title">共 47 回复</strong><div data-v-reading class="comment-sort"><button data-v-reading class="comment-sort-button is-active">默认</button><button data-v-reading class="comment-sort-button">最新</button></div></div><div data-v-reading class="comment-toolbar-actions"><button data-v-reading class="comment-toolbar-action comment-search-trigger">搜</button></div></div><div class="content">动态评论</div></section></article></div></div>';
         const detail=document.querySelector('.feed-detail-page');
         const toolbar=document.querySelector('.comment-toolbar');
         const author=document.querySelector('.official-detail-author');
         const backdrop=document.querySelector('.feed-detail-header-backdrop');
+        const safeEdge=document.querySelector('.feed-detail-safe-edge-blur');
         document.querySelector('.feed-detail-shell').style.setProperty('--feed-detail-header-height',author.offsetHeight+'px');
         const bottomOverlay=getComputedStyle(shell,'::after');
         checks.feedHeaderOpaque=getComputedStyle(author).backgroundColor===getComputedStyle(detail).backgroundColor&&getComputedStyle(backdrop).display==='none';
@@ -111,6 +128,7 @@ const frames = cases.map(({ width, legacy, inset }) => {
         const chromeHeight=author.offsetHeight+toolbar.offsetHeight;
         backdrop.style.setProperty('--feed-detail-backdrop-content-height',chromeHeight+'px');
         backdrop.style.setProperty('--feed-detail-backdrop-author-height',author.offsetHeight+'px');
+        await wait();
         const edge=document.querySelector('.feed-detail-edge-blur');
         const edgeTint=getComputedStyle(edge,'::after');
         const blurLayers=Array.from(edge.children,child=>getComputedStyle(child));
@@ -124,6 +142,20 @@ const frames = cases.map(({ width, legacy, inset }) => {
         const search=getComputedStyle(document.querySelector('.comment-search-trigger'));
         const actionsWrap=getComputedStyle(document.querySelector('.comment-toolbar-actions'));
         checks.commentControlsShareFill=follow.backgroundColor===sort.backgroundColor&&sort.backgroundColor===search.backgroundColor&&follow.backgroundColor!=='rgba(0, 0, 0, 0)'&&follow.backgroundImage.startsWith('linear-gradient')&&follow.backgroundImage===sort.backgroundImage&&sort.backgroundImage===search.backgroundImage&&follow.borderTopColor===sort.borderTopColor&&sort.borderTopColor===search.borderTopColor&&actionsWrap.backgroundColor==='rgba(0, 0, 0, 0)'&&box('.comment-search-trigger').height===box('.comment-sort').height;
+        // 向下阅读收起详情顶栏与底栏后，作者栏移出视口，评论排序栏上移贴齐安全区。
+        detail.classList.add('reading-actions-hidden');
+        backdrop.style.setProperty('--feed-detail-backdrop-content-height',(safeTop+toolbar.offsetHeight)+'px');
+        backdrop.style.setProperty('--feed-detail-backdrop-author-height',safeTop+'px');
+        await wait();
+        const detailTop=detail.getBoundingClientRect().top;
+        checks.detailHeaderAutoHides=author.getBoundingClientRect().bottom<=detailTop&&getComputedStyle(author).pointerEvents==='none'&&toolbar.getBoundingClientRect().top===detailTop+safeTop&&edge.getBoundingClientRect().bottom<=toolbar.getBoundingClientRect().bottom+1;
+        detail.classList.remove('has-joined-comment-header');
+        backdrop.style.display='none';
+        await wait();
+        const safeTint=getComputedStyle(safeEdge,'::after');
+        const safeLayers=Array.from(safeEdge.children,child=>getComputedStyle(child));
+        checks.detailSafeAreaBlur=safeEdge.offsetHeight===safeTop&&safeTint.opacity==='1'&&safeLayers.length===4&&safeLayers.every((layer,index)=>layer.opacity==='1'&&layer.backdropFilter==='blur('+[1,2,4,8][index]+'px)');
+        detail.scrollTop=detail.scrollHeight;
         const lastCommentGap=innerHeight-box('.content').bottom;
         const contentPadding=['.is-official-mobile-detail','.official-detail-comments']
           .reduce((sum,selector)=>sum+parseFloat(getComputedStyle(document.querySelector(selector)).paddingBottom),0);

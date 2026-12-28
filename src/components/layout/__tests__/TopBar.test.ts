@@ -14,6 +14,7 @@ const state = vi.hoisted(() => ({
   getNotifications: vi.fn(),
   getFeedDetail: vi.fn(),
   markRead: vi.fn(),
+  showWindowControls: false,
 }));
 
 vi.mock('vue-router', async (importOriginal) => {
@@ -42,7 +43,7 @@ vi.mock('../../../stores/settings', () => ({
 vi.mock('../../../api/coolapk', () => ({ CoolapkTauriAPI: { getNotificationCount: vi.fn(), openUrl: vi.fn(), getNotifications: state.getNotifications, getFeedDetail: state.getFeedDetail } }));
 vi.mock('../../../utils/notificationRead', () => ({ markNotificationRead: state.markRead }));
 vi.mock('../../../composables/useDesktopWindow', () => ({
-  useDesktopWindow: () => ({ isMaximized: ref(false), usesMacOverlay: ref(false), showWindowControls: ref(false), minimize: vi.fn(), toggleMaximize: vi.fn(), close: vi.fn() }),
+  useDesktopWindow: () => ({ isMaximized: ref(false), usesMacOverlay: ref(false), showWindowControls: ref(state.showWindowControls), minimize: vi.fn(), toggleMaximize: vi.fn(), close: vi.fn() }),
 }));
 vi.mock('../../../composables/useShortcutHints', () => ({ useShortcutHints: () => ref(false) }));
 vi.mock('../../../utils/shortcuts', () => ({ usePlatformShortcuts: () => ({ formatShortcut: (value: string) => value }) }));
@@ -84,6 +85,25 @@ describe('顶部导航按钮状态', () => {
       expect(wrapper.findAll('.top-bar-right > .app-icon-button svg.sidebar-nav-icon, .notification-wrapper > .app-icon-button svg.sidebar-nav-icon, .message-wrapper > .app-icon-button svg.sidebar-nav-icon')).toHaveLength(3);
       expect(wrapper.find('.top-bar-center .fas, .top-bar-right > .app-icon-button .fas').exists()).toBe(false);
     } finally { wrapper.unmount(); }
+  });
+
+  it('仅在自绘窗口控制栏启用时渲染窄窗口渐进模糊背景层', () => {
+    state.showWindowControls = false;
+    const withoutControls = mount(TopBar);
+    try {
+      expect(withoutControls.find('.narrow-titlebar-edge-blur').exists()).toBe(false);
+    } finally { withoutControls.unmount(); }
+
+    state.showWindowControls = true;
+    const withControls = mount(TopBar);
+    try {
+      const blur = withControls.get('.narrow-titlebar-edge-blur');
+      expect(blur.attributes('aria-hidden')).toBe('true');
+      expect(blur.findAll('span')).toHaveLength(4);
+    } finally {
+      withControls.unmount();
+      state.showWindowControls = false;
+    }
   });
 });
 
