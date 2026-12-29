@@ -613,31 +613,20 @@
 </template>
 
 <script setup lang="ts">
-import { createEditorTextNodes } from "../../utils/editorTextNodes";
-import { ref, computed, watch, onMounted, onUnmounted, onActivated, onDeactivated, nextTick, getCurrentInstance } from 'vue';
-import { trackInitialScrollAnchor } from '../../utils/initialScrollAnchor';
-import { routeNavigationIsHistory } from '../../utils/routeScroll';
-import { triggerHapticFeedback } from '../../utils/haptics';
+import { ref, computed, watch, onMounted, onUnmounted, onActivated, onDeactivated, getCurrentInstance } from 'vue';
 import { useRouter } from 'vue-router';
-import { loadStatisticsReplies } from '../../utils/feedStatistics';
 import { htmlToPlainText } from '../../utils/htmlText';
 import { highlightRenderedHtml } from '../../utils/sanitizeHtml';
 import { normalizeUserUid } from '../../utils/userRoute';
 import { useDeviceModelNames } from '../../utils/deviceModelNames';
-
-const displayDeviceName = useDeviceModelNames();
-const router = useRouter();
 import { usePlatformShortcuts } from '../../utils/shortcuts';
 import { useShortcutHints } from '../../composables/useShortcutHints';
 import AppAvatar from '../common/AppAvatar.vue';
 import UserHoverCard from '../user/UserHoverCard.vue';
 import Button from '../ui/Button.vue';
 import FeedImageGrid from './FeedImageGrid.vue';
-import { isWebBuild } from '../../api/runtime';
-import { CoolapkTauriAPI } from '../../api/coolapk';
 import { useAuthStore } from '../../stores/auth';
 import ForwardDialog from '../overlays/ForwardDialog.vue';
-import { buildCoolapkReplyLink } from '../../utils/feedNavigation';
 import AppButton from '../common/AppButton.vue';
 import AppDialog from '../common/AppDialog.vue';
 import ErrorState from '../common/ErrorState.vue';
@@ -645,24 +634,41 @@ import LoadingState from '../common/LoadingState.vue';
 import PrivateShareDialog from './PrivateShareDialog.vue';
 import { createPrivateReplyCard } from '../../utils/privateFeedCard';
 import { useSettingsStore } from '../../stores/settings';
-import { EMOJI_MAP, EMOJI_BASE, getEmojiUrl } from '../../utils/coolapkEmoji';
-import { useRecentEmojis } from '../../utils/recentEmojis';
 import EmojiPanel from '../common/EmojiPanel.vue';
-import { isTouchMobilePlatform, isCoarsePointer } from '../../utils/platform';
 import AppImage from '../common/AppImage.vue';
-import { isSystemEmoji, type EmojiPicture } from '../../utils/emojiPanel';
-import { clearCommentDraft, loadCommentDraft, saveCommentDraft } from '../../utils/commentDrafts';
 import { handleAnchorClick } from '../../utils/anchorClick';
-import { showToast } from '../../utils/toast';
-import { requestConfirmation } from '../../utils/confirm';
-import { getErrorMessage } from '../../utils/errors';
 import { renderCoolapkRichText } from '../../utils/richText';
-import { hasFeedMoreSuffix } from '../../utils/feedContent';
-import { logDiagnostic, summarizeDiagnosticError } from '../../utils/diagnosticLogger';
-import { reactiveUserProfileMap, getCachedUserProfileSync } from '../../utils/userProfilePreloader';
-import { verifyWithCaptcha, extractCaptchaParamsFromResponse } from '../../utils/neteaseCaptcha';
-import { openShuzilmGuide, isRiskControlError, hasActiveShuzilmDeviceId } from '../../utils/shuzilmDeviceGuide';
 import { recordSelectionPointerStart, shouldSkipClickForSelection, type SelectionDragStart } from '../../utils/selection';
+import {
+  COMMENT_SORT_OPTIONS,
+  getCommentDeviceTitle,
+  getCommentImages,
+  getCommentLocation,
+  getCommentUserLevel,
+  getCommentVerifyTitle,
+  type CommentSortMode,
+  type CommentSortSelection,
+} from '../../utils/commentList';
+import {
+  formatLikeCount,
+  getCommentAvatar,
+  getCommentDeviceTooltip,
+  getCommentFloor,
+  getCommentPluginUrl,
+  getCommentText,
+  getCommentUid,
+  getSubReplyTotal,
+} from './comments/commentDisplayHelpers';
+import { useCommentReplyDetails } from './comments/useCommentReplyDetails';
+import { useCommentLikes } from './comments/useCommentLikes';
+import { useCommentManagement } from './comments/useCommentManagement';
+import { useCommentSubReplies } from './comments/useCommentSubReplies';
+import { useCommentTreeAndSearch } from './comments/useCommentTreeAndSearch';
+import { useCommentComposer, type CommentCreatedPayload } from './comments/useCommentComposer';
+
+const displayDeviceName = useDeviceModelNames();
+const router = useRouter();
+
 // 评论正文同样是可选中文本：按下位置用来区分「抖动产生的零星选区」与真正的选字拖动。
 let commentPointerStart: SelectionDragStart = null;
 function recordCommentPointerStart(event: PointerEvent) {
@@ -674,24 +680,6 @@ function consumeCommentPointerStart(): SelectionDragStart {
   commentPointerStart = null;
   return start;
 }
-import { useAndroidBackButton } from '../../utils/androidBackButton';
-import {
-  COMMENT_SORT_OPTIONS,
-  formatCommentAbsoluteTime,
-  formatCommentTime,
-  getCommentDeviceTitle,
-  getCommentImages,
-  getCommentLocation,
-  getCommentUserLevel,
-  getCommentVerifyTitle,
-  getReplyData,
-  getReplyPageCursor,
-  hasMoreReplyPages,
-  mergeReplies,
-  sortComments,
-  type CommentSortMode,
-  type CommentSortSelection,
-} from '../../utils/commentList';
 
 const props = withDefaults(
   defineProps<{
@@ -748,31 +736,6 @@ const props = withDefaults(
   }
 );
 
-function getCommentText(item: any): string {
-  const text = String(item?.message || item?.replyRowsText || '');
-  if (!text || getCommentImages(item).length === 0) return text;
-  return text.replace(/\[\s*图片\s*\]/gi, '').trim();
-}
-
-function formatCommentText(text: string): string {
-  if (!text) return '';
-  const html = props.formatRichText ? props.formatRichText(text) : renderCoolapkRichText(text);
-  return highlightRenderedHtml(html, commentSearchTerms.value);
-}
-
-function formatSearchName(value: string) {
-  const text = String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
-  return highlightRenderedHtml(text, commentSearchTerms.value);
-}
-
-/** 新评论创建结果：宿主据此就地插入列表/更新计数，无需整页重拉评论。 */
-type CommentCreatedPayload = {
-  /** 接口返回的新评论；服务端未回包时为 undefined。 */
-  comment?: any;
-  /** 有值时表示这是一条楼中楼回复，只更新计数，不插入主评论列表。 */
-  replyId?: string;
-};
-
 const emit = defineEmits<{
   (e: 'send-comment', text: string): void;
   (e: 'comment-created', payload: CommentCreatedPayload): void;
@@ -794,1237 +757,22 @@ function hasCommentCreatedListener(): boolean {
   if (!vnodeProps) return false;
   return Boolean(vnodeProps.onCommentCreated || vnodeProps['onComment-created']);
 }
+
 const authStore = useAuthStore();
-const repliesClosed = computed(() => Number(props.replyControl) === 1);
 const settingsStore = useSettingsStore();
 const { formatShortcut } = usePlatformShortcuts();
 const showShortcutHints = useShortcutHints();
 
-const inputMsg = ref('');
-const sending = ref(false);
-const inputRef = ref<HTMLDivElement | null>(null);
-const composerOpen = ref(Boolean(props.standaloneTarget));
-const floatingReplyComposer = ref(false);
-const inlineComposerHeight = ref(0);
-const floatingComposer = computed(() => props.officialDetail || !!props.standaloneTarget || floatingReplyComposer.value);
-const systemBarDimOwner = Symbol('comment-composer');
-watch([composerOpen, () => props.officialDetail], ([open, official]) => {
-  settingsStore.setAndroidSystemBarDimmed(systemBarDimOwner, Boolean(open && official));
-}, { flush: 'sync', immediate: !!props.standaloneTarget });
-onUnmounted(() => {
-  settingsStore.setAndroidSystemBarDimmed(systemBarDimOwner, false);
-  // 卸载前补一次落盘，避免最后 400ms 的输入随组件销毁丢失。
-  flushDraft();
-});
-async function openComposer() { if (repliesClosed.value) { showToast('动态已关闭回复'); return; } if (!authStore.isLoggedIn) { authStore.openLoginModal(); return; } composerOpen.value = true; await nextTick(); syncMsgToEditor(inputMsg.value); inputRef.value?.focus({ preventScroll: true }); }
-watch(composerOpen, async visible => { if (visible) { await nextTick(); syncMsgToEditor(inputMsg.value); } });
-onDeactivated(closeComposer);
-watch(repliesClosed, closed => { if (closed && composerOpen.value) closeComposer(); });
-useAndroidBackButton(() => !!props.standaloneTarget && composerOpen.value, closeComposer);
-defineExpose({ openComposer });
-const replyTargetUser = ref(props.standaloneTarget?.username || '');
-const replyTargetId = ref(props.standaloneTarget?.rid || '');
-const commentSortMode = ref<CommentSortMode>(props.defaultSortMode ?? settingsStore.settings.commentDefaultSortMode);
-const authorOnly = ref(props.defaultAuthorOnly);
-const commentSortOptions = COMMENT_SORT_OPTIONS;
-const absoluteTimeIds = ref<Set<string>>(new Set());
-const loadMoreSentinel = ref<HTMLElement | null>(null);
-let loadMoreObserver: IntersectionObserver | null = null;
-
-watch([() => props.defaultSortMode, () => props.defaultAuthorOnly], ([sortMode, authorFilter]) => {
-  if (sortMode) commentSortMode.value = sortMode;
-  authorOnly.value = authorFilter;
-});
-
-watch(() => settingsStore.settings.commentDefaultSortMode, (sortMode) => {
-  commentSortMode.value = sortMode;
-  authorOnly.value = false;
-});
-
-function disconnectLoadMoreObserver() {
-  loadMoreObserver?.disconnect();
-  loadMoreObserver = null;
-}
-
-function findScrollableParent(element: HTMLElement): HTMLElement | null {
-  const markedRoot = element.closest<HTMLElement>('[data-resource-scroll-root]');
-  if (markedRoot && markedRoot !== element) {
-    return markedRoot;
-  }
-  let parent = element.parentElement;
-  while (parent) {
-    const style = window.getComputedStyle(parent);
-    if (
-      /(auto|scroll|overlay)/.test(`${style.overflowY} ${style.overflowX}`)
-      && parent.scrollHeight > parent.clientHeight
-    ) {
-      return parent;
-    }
-    parent = parent.parentElement;
-  }
-  return null;
-}
-
-function refreshLoadMoreObserver() {
-  disconnectLoadMoreObserver();
-  if (
-    !props.hasMoreComments ||
-    props.loadingMoreComments ||
-    props.loadMoreError ||
-    !loadMoreSentinel.value ||
-    typeof IntersectionObserver === 'undefined'
-  ) {
-    return;
-  }
-
-  const root = findScrollableParent(loadMoreSentinel.value);
-  loadMoreObserver = new IntersectionObserver((entries) => {
-    if (entries.some((entry) => entry.isIntersecting)) {
-      emit('load-more-comments');
-    }
-  }, { root, rootMargin: '0px 0px 200px 0px', threshold: 0 });
-  loadMoreObserver.observe(loadMoreSentinel.value);
-}
-
-function selectCommentSort(mode: CommentSortMode) {
-  if (!authorOnly.value && commentSortMode.value === mode) return;
-  authorOnly.value = false;
-  commentSortMode.value = mode;
-  emit('comment-sort-change', { mode, authorOnly: false });
-}
-
-function selectAuthorOnly() {
-  authorOnly.value = !authorOnly.value;
-  emit('comment-sort-change', {
-    mode: commentSortMode.value,
-    authorOnly: authorOnly.value,
-  });
-}
-
-// 评论配图与酷安表情输入
-const MAX_IMAGES = 9;
-const images = ref<{ file?: File; preview: string; url?: string }[]>([]);
-const imageUploadTotal = ref(0);
-const uploadingImages = ref(false);
-const uploadedCount = ref(0);
-const imageInputRef = ref<HTMLInputElement | null>(null);
-const showEmojiPicker = ref(false);
-const emojiContainerRef = ref<HTMLElement | null>(null);
-const inlineEmojiPanelRef = ref<HTMLElement | null>(null);
-const { addRecent } = useRecentEmojis();
-// 恢复草稿时程序写入的正文：只跳过这一次写回，不影响后续输入落盘。
-let draftJustRestored: string | null = null;
-// 草稿按防抖落盘：逐字写入会每次全量重写整个草稿文件，既费 I/O 又容易卡输入。
-const DRAFT_SAVE_DELAY = 400;
-type PendingDraft = { account: string; feedId: string | number; replyId?: string; text: string };
-let pendingDraft: PendingDraft | null = null;
-let draftSaveTimer: ReturnType<typeof setTimeout> | null = null;
-// 本次编辑是否已产生过用户输入，用于阻止异步恢复的草稿覆盖已输入内容。
-let draftDirty = false;
-let draftRestoreToken = 0;
-
-function createEmojiImg(name: string, _filename?: string): HTMLImageElement {
-  const img = document.createElement('img');
-  img.className = 'coolapk-emoji';
-  img.src = getEmojiUrl(name) || `${EMOJI_BASE}coolapk_emotion_1_hahaha.png`;
-  img.alt = `[${name}]`;
-  img.title = name;
-  img.setAttribute('data-emoji', `[${name}]`);
-  img.setAttribute('contenteditable', 'false');
-  return img;
-}
-
-function parseTextToEditorNodes(text: string): Node[] {
-  return createEditorTextNodes(text);
-}
-
-function getEditorText(el: HTMLElement | null): string {
-  if (!el) return '';
-  let result = '';
-  const traverse = (node: Node) => {
-    if (node.nodeType === Node.TEXT_NODE) {
-      result += node.textContent || '';
-    } else if (node.nodeType === Node.ELEMENT_NODE) {
-      const element = node as HTMLElement;
-      if (element.tagName === 'IMG' && element.getAttribute('data-emoji')) {
-        result += element.getAttribute('data-emoji');
-      } else if (element.tagName === 'BR') {
-        result += '\n';
-      } else {
-        node.childNodes.forEach(traverse);
-        if (element.tagName === 'DIV' || element.tagName === 'P') {
-          if (node.nextSibling) result += '\n';
-        }
-      }
-    }
-  };
-  el.childNodes.forEach(traverse);
-  return result;
-}
-
-function syncMsgToEditor(text: string) {
-  const el = inputRef.value;
-  if (!el) return;
-  el.innerHTML = '';
-  const nodes = parseTextToEditorNodes(text);
-  nodes.forEach((n) => el.appendChild(n));
-}
-
-function handleEditorInput() {
-  const el = inputRef.value;
-  if (!el) return;
-  const text = getEditorText(el);
-  // 用户直接在编辑器里打字时立即标记 dirty，抢在异步草稿返回前生效。
-  if (text.trim()) draftDirty = true;
-  inputMsg.value = text;
-}
-
-function currentDraftAccount(): string {
-  return String(authStore.user?.uid || 'guest');
-}
-
-/** 丢弃仍在防抖窗口内的草稿写入（发表成功、目标切换后重新开始时使用）。 */
-function cancelPendingDraft() {
-  if (draftSaveTimer) {
-    clearTimeout(draftSaveTimer);
-    draftSaveTimer = null;
-  }
-  pendingDraft = null;
-}
-
-/** 立即落盘仍在防抖窗口内的草稿：失焦、收起评论、切换动态与卸载时调用。 */
-function flushDraft() {
-  if (draftSaveTimer) {
-    clearTimeout(draftSaveTimer);
-    draftSaveTimer = null;
-  }
-  const pending = pendingDraft;
-  pendingDraft = null;
-  if (!pending) return;
-  void saveCommentDraft(pending.account, pending.feedId, pending.replyId, pending.text);
-}
-
-async function restoreDraft() {
-  if (!props.feedId) return;
-  // 每次恢复都取一个新 token：目标切换或连续触发时，只让最后一次结果生效。
-  const token = ++draftRestoreToken;
-  const account = currentDraftAccount();
-  const feedId = props.feedId;
-  const replyId = replyTargetId.value || props.conversationReplyId || undefined;
-  const draft = await loadCommentDraft(account, feedId, replyId);
-  if (token !== draftRestoreToken) return;
-  // 编辑器已有内容或本次编辑已产生输入时不覆盖，避免异步返回的草稿盖掉用户刚打的字。
-  if (draftDirty || inputMsg.value.trim()) return;
-  if (String(props.feedId) !== String(feedId)) return;
-  if ((replyTargetId.value || props.conversationReplyId || undefined) !== replyId) return;
-  if (draft && inputMsg.value !== draft) {
-    // 恢复草稿自身的赋值不写回磁盘，其余任何输入仍照常防抖落盘。
-    draftJustRestored = draft;
-    inputMsg.value = draft;
-    syncMsgToEditor(draft);
-  }
-}
-
-watch([() => props.feedId, replyTargetId, () => authStore.user?.uid], () => {
-  // 先把旧目标尚未落盘的草稿写掉，再按新目标恢复。
-  flushDraft();
-  draftDirty = false;
-  void restoreDraft();
-});
-
-watch(inputMsg, (val) => {
-  if (draftJustRestored !== null) {
-    const restored = draftJustRestored;
-    draftJustRestored = null;
-    if (val === restored) return;
-  }
-  if (!props.feedId) return;
-  draftDirty = val.trim().length > 0;
-  pendingDraft = {
-    account: currentDraftAccount(),
-    feedId: props.feedId,
-    replyId: replyTargetId.value || props.conversationReplyId || undefined,
-    text: val,
-  };
-  if (draftSaveTimer) clearTimeout(draftSaveTimer);
-  draftSaveTimer = setTimeout(() => {
-    draftSaveTimer = null;
-    flushDraft();
-  }, DRAFT_SAVE_DELAY);
-});
-
-const RELATIVE_TIME_TICK_MS = 30_000;
-const nowSeconds = ref(Math.floor(Date.now() / 1000));
-let relativeTimeTimer: number | null = null;
-let sectionActive = false;
-
-function syncNowSeconds() {
-  const next = Math.floor(Date.now() / 1000);
-  if (next !== nowSeconds.value) nowSeconds.value = next;
-}
-
-function stopRelativeTimeTicker() {
-  if (relativeTimeTimer !== null) {
-    window.clearInterval(relativeTimeTimer);
-    relativeTimeTimer = null;
-  }
-}
-
-function startRelativeTimeTicker() {
-  syncNowSeconds();
-  stopRelativeTimeTicker();
-  if (!sectionActive || document.visibilityState === 'hidden') return;
-  relativeTimeTimer = window.setInterval(syncNowSeconds, RELATIVE_TIME_TICK_MS);
-}
-
-function handleRelativeTimeVisibilityChange() {
-  if (document.visibilityState === 'hidden') stopRelativeTimeTicker();
-  else startRelativeTimeTicker();
-}
-
-watch([() => props.comments, () => props.pinnedComments], syncNowSeconds);
-
-function isAbsoluteTimeVisible(item: any): boolean {
-  return absoluteTimeIds.value.has(itemKey(item));
-}
-
-function displayCommentTime(item: any): string {
-  return isAbsoluteTimeVisible(item)
-    ? formatCommentAbsoluteTime(item)
-    : formatCommentTime(item, nowSeconds.value);
-}
-
-function toggleCommentTime(item: any) {
-  const key = itemKey(item);
-  const nextSet = new Set(absoluteTimeIds.value);
-  if (nextSet.has(key)) nextSet.delete(key);
-  else nextSet.add(key);
-  absoluteTimeIds.value = nextSet;
-}
-
-function getCommentFloor(item: any): string {
-  const value = item?.floor ?? item?.rank ?? '';
-  return String(value).trim();
-}
-
-function getCommentAvatar(item: any): string {
-  const direct =
-    item?.userAvatar ||
-    item?.avatar ||
-    item?.user_avatar ||
-    item?.userSmallAvatar ||
-    item?.userBigAvatar ||
-    item?.userInfo?.userAvatar ||
-    item?.userInfo?.avatar ||
-    item?.userInfo?.user_avatar ||
-    item?.userInfo?.userSmallAvatar ||
-    item?.userInfo?.userBigAvatar;
-  if (direct && typeof direct === 'string' && direct.trim()) {
-    return direct.trim();
-  }
-  const uid = String(item?.uid || item?.fromUid || item?.userId || item?.userInfo?.uid || '').trim();
-  if (uid) {
-    const p = reactiveUserProfileMap[uid] || getCachedUserProfileSync(uid);
-    const candidate =
-      p?.userAvatar ||
-      p?.avatar ||
-      p?.user_avatar ||
-      p?.userSmallAvatar ||
-      p?.userBigAvatar ||
-      p?.userInfo?.userAvatar ||
-      p?.userInfo?.avatar;
-    if (candidate && typeof candidate === 'string' && candidate.trim()) {
-      return candidate.trim();
-    }
-  }
-  return '';
-}
-
-function getCommentPluginUrl(item: any): string {
-  const direct = item?.avatar_plugin_url || item?.userInfo?.avatar_plugin_url || item?.userAvatarPluginUrl;
-  if (direct) return String(direct).trim();
-  const uid = String(item?.uid || item?.fromUid || item?.userId || item?.userInfo?.uid || '').trim();
-  if (uid) {
-    const p = reactiveUserProfileMap[uid] || getCachedUserProfileSync(uid);
-    return p?.avatar_plugin_url || p?.userInfo?.avatar_plugin_url || p?.userAvatarPluginUrl || '';
-  }
-  return '';
-}
-
-function getCommentDeviceRom(item: any): string {
-  return String(item?.deviceRom ?? item?.device_rom ?? '').trim();
-}
-
-function getCommentDeviceTooltip(item: any): string {
-  return [
-    getCommentDeviceTitle(item),
-    getCommentDeviceRom(item),
-    String(item?.deviceBuild ?? item?.device_build ?? '').trim(),
-  ].filter(Boolean).join(' · ');
-}
-
+const sectionRef = ref<HTMLElement | null>(null);
+const repliesClosed = computed(() => Number(props.replyControl) === 1);
 const myUid = computed(() => (authStore.isLoggedIn ? String(authStore.user?.uid ?? '').trim() : ''));
-
-function getCommentUid(item: any): string {
-  return String(item?.uid || item?.fromUid || item?.fromuid || item?.userId || item?.userInfo?.uid || item?.user_info?.uid || item?.user?.uid || '').trim();
-}
 
 function isOwn(item: any): boolean {
   const uid = getCommentUid(item);
   return !!uid && !!myUid.value && uid === myUid.value;
 }
 
-async function handleDeleteComment(comment: any) {
-  const confirmed = await requestConfirmation({
-    title: '删除评论',
-    message: '确定要删除这条评论吗？',
-    confirmText: '删除',
-    danger: true
-  });
-  if (!confirmed) return;
-  try {
-    const res = await CoolapkTauriAPI.deleteReply(String(comment.id));
-    if (res && res.code === 200) {
-      showToast('评论已删除');
-      deletedCommentIds.value = new Set([...deletedCommentIds.value, String(comment.id)]);
-      emit('delete-comment', comment.id);
-    } else {
-      showToast(res?.message || '删除评论失败', 'error');
-    }
-  } catch (err: any) {
-    showToast(getErrorMessage(err, '删除评论失败'), 'error');
-  }
-}
-
-const deletingSubReplyIds = ref(new Set<string>());
-
-async function handleDeleteSubReply(sub: any) {
-  const replyId = String(sub?.id ?? '').trim();
-  if (!replyId || !isOwn(sub) || deletingSubReplyIds.value.has(replyId) || deletedCommentIds.value.has(replyId)) return;
-  const feedId = props.feedId;
-  deletingSubReplyIds.value.add(replyId);
-  try {
-    const confirmed = await requestConfirmation({
-      title: '删除回复',
-      message: '确定要删除这条回复吗？',
-      confirmText: '删除',
-      danger: true
-    });
-    if (!confirmed || !isOwn(sub) || props.feedId !== feedId) return;
-    const res = await CoolapkTauriAPI.deleteReply(replyId);
-    if (res?.code === 200) {
-      // 预览、置顶和分页回复共享同一个删除标记，后到的列表也不会重新显示该回复。
-      if (props.feedId === feedId) deletedCommentIds.value.add(replyId);
-      showToast('回复已删除');
-    } else {
-      showToast(res?.message || '删除回复失败', 'error');
-    }
-  } catch (error) {
-    showToast(getErrorMessage(error, '删除回复失败'), 'error');
-  } finally {
-    deletingSubReplyIds.value.delete(replyId);
-  }
-}
-
-type LikeState = { liked: boolean; count: number };
-
-const likeStates = ref<Record<string, LikeState>>({});
-const likePending = ref<Record<string, boolean>>({});
-
-function itemKey(item: any): string {
-  return String(item?.id ?? `${item?.uid ?? 'unknown'}:${item?.dateline ?? item?.infoHtml ?? ''}`);
-}
-
-const replyDetails = ref<Record<string, any>>({});
-const requestedReplyDetailIds = new Set<string>();
-const replyDetailQueue: string[] = [];
-let activeReplyDetailRequests = 0;
-const MAX_REPLY_DETAIL_CONCURRENCY = 4;
-
-function collectReplyIds(items: any[]): string[] {
-  const result: string[] = [];
-  const visit = (item: any) => {
-    const id = String(item?.id ?? '').trim();
-    if (id) result.push(id);
-    const children = Array.isArray(item?.replyRows)
-      ? item.replyRows
-      : Array.isArray(item?.rlist)
-        ? item.rlist
-        : [];
-    children.forEach(visit);
-  };
-  items.forEach(visit);
-  return [...new Set(result)];
-}
-
-// 缓存的评论详情仅用于补齐设备、属地、长正文等静态元数据，不能拿旧相对时间文案或旧互动计数覆盖最新列表。
-const REPLY_DETAIL_SKIP_KEYS = new Set([
-  'dateline_text',
-  'infoHtml',
-]);
-const REPLY_DETAIL_PRESERVE_LIVE_KEYS = new Set([
-  'likenum',
-  'likeNum',
-  'like_num',
-  'replynum',
-  'replyNum',
-  'replyRows',
-  'replyRowsCount',
-  'replyRowsMore',
-  'rlist',
-  'userAction',
-  'isTop',
-  'is_top',
-]);
-const REPLY_DETAIL_TIMESTAMP_KEYS = new Set([
-  'dateline',
-  'createTime',
-  'created_at',
-  'lastupdate',
-  'lastUpdate',
-]);
-
-function hasMeaningfulReplyField(value: unknown): boolean {
-  return value !== undefined
-    && value !== null
-    && value !== ''
-    && value !== 0
-    && (!Array.isArray(value) || value.length > 0);
-}
-
-function mergeReplyDetail(item: any): any {
-  const detail = replyDetails.value[String(item?.id ?? '')];
-  if (!detail) return item;
-
-  const merged = { ...item };
-  Object.entries(detail).forEach(([key, value]) => {
-    if (REPLY_DETAIL_SKIP_KEYS.has(key)) return;
-    if (!hasMeaningfulReplyField(value)) return;
-    if (REPLY_DETAIL_PRESERVE_LIVE_KEYS.has(key) && item?.[key] !== undefined && item?.[key] !== null) return;
-    if (REPLY_DETAIL_TIMESTAMP_KEYS.has(key) && hasMeaningfulReplyField(item?.[key])) return;
-    merged[key] = value;
-  });
-  return merged;
-}
-
-function pumpReplyDetailQueue() {
-  while (activeReplyDetailRequests < MAX_REPLY_DETAIL_CONCURRENCY && replyDetailQueue.length > 0) {
-    const replyId = replyDetailQueue.shift();
-    if (!replyId) continue;
-    activeReplyDetailRequests += 1;
-    void CoolapkTauriAPI.getReplyDetail(replyId, { preferLocal: true })
-      .then((response: any) => {
-        if (!response?.data) return;
-        replyDetails.value = {
-          ...replyDetails.value,
-          [replyId]: response.data,
-        };
-      })
-      .catch(() => {
-        // 补充元数据失败不影响评论正文、点赞和回复等主要功能。
-      })
-      .finally(() => {
-        activeReplyDetailRequests -= 1;
-        pumpReplyDetailQueue();
-      });
-  }
-}
-
-function scheduleReplyDetails(ids: string[]) {
-  ids.forEach((id) => {
-    if (requestedReplyDetailIds.has(id)) return;
-    requestedReplyDetailIds.add(id);
-    replyDetailQueue.push(id);
-  });
-  pumpReplyDetailQueue();
-}
-
-watch(
-  () => isWebBuild ? '' : collectReplyIds([...props.pinnedComments, ...props.comments]).join(','),
-  (ids) => { if (ids) scheduleReplyDetails(collectReplyIds([...props.pinnedComments, ...props.comments])); },
-  { immediate: true },
-);
-
-function initialLikeState(item: any): LikeState {
-  const like = item?.userAction?.like;
-  const count = Number(item?.likenum ?? item?.likeNum ?? item?.like_num ?? 0);
-  return {
-    liked: like === 1 || like === '1' || like === true,
-    count: Number.isFinite(count) ? Math.max(0, count) : 0,
-  };
-}
-
-function getLikeState(item: any): LikeState {
-  const key = itemKey(item);
-  return likeStates.value[key] || initialLikeState(item);
-}
-
-function isLiked(item: any): boolean {
-  return getLikeState(item).liked;
-}
-
-function getLikeCount(item: any): number {
-  return getLikeState(item).count;
-}
-
-function isLikePending(item: any): boolean {
-  return likePending.value[itemKey(item)] === true;
-}
-
-function formatLikeCount(count: number): string {
-  if (count >= 10000) return `${(count / 10000).toFixed(1).replace(/\.0$/, '')}万`;
-  if (count >= 1000) return `${(count / 1000).toFixed(1).replace(/\.0$/, '')}k`;
-  return String(count);
-}
-
-async function toggleLike(item: any) {
-  if (!authStore.isLoggedIn) {
-    authStore.openLoginModal();
-    return;
-  }
-
-  const id = item?.id;
-  if (id === undefined || id === null || String(id).trim() === '') return;
-
-  const key = itemKey(item);
-  if (isLikePending(item)) return;
-
-  const previous = getLikeState(item);
-  const next: LikeState = {
-    liked: !previous.liked,
-    count: Math.max(0, previous.count + (previous.liked ? -1 : 1)),
-  };
-  triggerHapticFeedback(next.liked ? 'medium' : 'light');
-  likeStates.value = { ...likeStates.value, [key]: next };
-  likePending.value = { ...likePending.value, [key]: true };
-
-  try {
-    if (next.liked) {
-      await CoolapkTauriAPI.likeReply(String(id));
-    } else {
-      await CoolapkTauriAPI.unlikeReply(String(id));
-    }
-  } catch (error) {
-    likeStates.value = { ...likeStates.value, [key]: previous };
-    console.error('Failed to toggle comment like', error);
-    // 与动态点赞一致：失败必须显式反馈，否则按钮只是悄悄回弹。
-    showToast(getErrorMessage(error, '点赞失败'), 'error');
-  } finally {
-    const pending = { ...likePending.value };
-    delete pending[key];
-    likePending.value = pending;
-  }
-}
-
-type SubReplyState = {
-  items: any[];
-  nextPage: number;
-  lastItem: string;
-  hasMore: boolean;
-  loaded: boolean;
-  loading: boolean;
-  error: string;
-};
-
-const expandedFloorIds = ref<Set<string>>(new Set());
-const subReplyStates = ref<Record<string, SubReplyState>>({});
-
-function subReplyFloorId(floor: any): string {
-  return String(floor?.id ?? '').trim();
-}
-
-function getEmbeddedSubReplies(floor: any): any[] {
-  if (Array.isArray(floor?.replyRows)) return floor.replyRows;
-  if (Array.isArray(floor?.rlist)) return floor.rlist;
-  return [];
-}
-
-function getPositiveNumber(value: unknown): number | null {
-  const parsed = Number(value);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
-}
-
-function getSubReplyTotal(floor: any): number | null {
-  const embedded = getEmbeddedSubReplies(floor);
-  // replynum 是楼中楼总数，replyRowsCount 是当前动态内嵌的条数；不能把
-  // replyRowsMore 当成具体数量，它只是 APK 用来表示“还有更多”的标记。
-  const replyNum = getPositiveNumber(floor?.replynum ?? floor?.replyNum);
-  if (replyNum !== null) return Math.max(embedded.length, replyNum);
-
-  const embeddedCount = getPositiveNumber(floor?.replyRowsCount);
-  return embeddedCount !== null ? Math.max(embedded.length, embeddedCount) : null;
-}
-
-function hasExplicitSubReplyMore(floor: any): boolean {
-  return getPositiveNumber(floor?.replyRowsMore) !== null;
-}
-
-function mergeSubReplyRows(embedded: any[], fetched: any[]): any[] {
-  // 尚未加载完整会话时合并本地新增回复；完整分页不经过此预览合并。
-  return mergeReplies(fetched, embedded).map(mergeReplyDetail);
-}
-
-function getSubReplyRows(floor: any): any[] {
-  const floorId = subReplyFloorId(floor);
-  const state = floorId ? subReplyStates.value[floorId] : undefined;
-  // 完整会话只显示已返回的分页，不能把预览中的末尾回复提前接在第一页后面。
-  const rows = state?.loaded
-    ? state.items.map(mergeReplyDetail)
-    : mergeSubReplyRows(getEmbeddedSubReplies(floor), state?.items || []);
-  const visibleRows = rows.filter(item => !deletedCommentIds.value.has(String(item.id)) && !hiddenReplyIds.value.has(String(item.id)));
-  return authorOnly.value && !props.preserveApiOrder ? collectAuthorReplies(visibleRows) : visibleRows;
-}
-
-function ensureSubReplyState(floor: any): SubReplyState | null {
-  const floorId = subReplyFloorId(floor);
-  if (!floorId) return null;
-  const existing = subReplyStates.value[floorId];
-  if (existing) return existing;
-
-  const embedded = getEmbeddedSubReplies(floor);
-  const total = getSubReplyTotal(floor);
-  const state: SubReplyState = {
-    items: [],
-    nextPage: 1,
-    lastItem: '',
-    hasMore: total === null
-      ? hasExplicitSubReplyMore(floor)
-      : embedded.length < total || hasExplicitSubReplyMore(floor),
-    loaded: false,
-    loading: false,
-    error: '',
-  };
-  subReplyStates.value = { ...subReplyStates.value, [floorId]: state };
-  return state;
-}
-
-function updateSubReplyState(floorId: string, patch: Partial<SubReplyState>) {
-  const current = subReplyStates.value[floorId];
-  if (!current) return;
-  subReplyStates.value = {
-    ...subReplyStates.value,
-    [floorId]: { ...current, ...patch },
-  };
-}
-
-function hasSubReplyMore(floor: any): boolean {
-  const floorId = subReplyFloorId(floor);
-  const rows = getSubReplyRows(floor);
-  const total = getSubReplyTotal(floor);
-  const state = floorId ? subReplyStates.value[floorId] : undefined;
-  if (state?.loaded) return state.hasMore;
-  if (total !== null && rows.length < total) return true;
-
-  return hasExplicitSubReplyMore(floor) || (state ? state.hasMore : false);
-}
-
-function canExpandSubReplies(floor: any): boolean {
-  return hasSubReplyMore(floor) || getSubReplyRows(floor).length > getEmbeddedSubReplies(floor).length;
-}
-
-function getVisibleSubReplies(floor: any): any[] {
-  if (commentSearchTerms.value.length) return searchMatches.value.get(floor) ?? [];
-  const rows = getSubReplyRows(floor);
-  const floorId = subReplyFloorId(floor);
-  const state = floorId ? subReplyStates.value[floorId] : undefined;
-  // APK 直接渲染 replyRows；这里不能再固定截断成前两条。只有点击“展开更多”
-  // 后拿到的远端分页数据，才由 expandedFloorIds 控制是否显示。
-  if (expandedFloorIds.value.has(floorId) || !state?.loaded) return rows;
-  return getEmbeddedSubReplies(floor);
-}
-
-function getSubReplyLoading(floor: any): boolean {
-  const floorId = subReplyFloorId(floor);
-  return floorId ? subReplyStates.value[floorId]?.loading === true : false;
-}
-
-function getSubReplyError(floor: any): string {
-  const floorId = subReplyFloorId(floor);
-  return floorId ? subReplyStates.value[floorId]?.error || '' : '';
-}
-
-function toggleExpandedFloor(floorId: string) {
-  const nextSet = new Set(expandedFloorIds.value);
-  if (nextSet.has(floorId)) nextSet.delete(floorId);
-  else nextSet.add(floorId);
-  expandedFloorIds.value = nextSet;
-}
-
-async function toggleExpandSub(floor: any) {
-  const floorId = subReplyFloorId(floor);
-  if (!floorId) return;
-  if (expandedFloorIds.value.has(floorId)) {
-    toggleExpandedFloor(floorId);
-    return;
-  }
-
-  toggleExpandedFloor(floorId);
-  const state = ensureSubReplyState(floor);
-  if (state && !state.loaded && hasSubReplyMore(floor)) await loadSubReplies(floor, true);
-}
-
-async function loadSubReplies(floor: any, reset: boolean) {
-  const floorId = subReplyFloorId(floor);
-  const feedId = String(props.feedId || '').trim();
-  if (!floorId || !feedId) return;
-
-  const state = ensureSubReplyState(floor);
-  if (!state || state.loading) return;
-  if (!reset && !state.hasMore) return;
-
-  const page = reset ? 1 : state.nextPage;
-  const requestedFeedId = feedId;
-  updateSubReplyState(floorId, { loading: true, error: '' });
-
-  try {
-    const response: any = await CoolapkTauriAPI.getSubReplies(feedId, floorId, page, {
-      lastItem: reset ? '' : state.lastItem,
-    });
-    if (String(props.feedId || '').trim() !== requestedFeedId) return;
-    const pageRows = Array.isArray(response?.data) ? response.data : [];
-    const previousRows = reset ? [] : state.items;
-    const fetchedRows = reset ? pageRows : mergeReplies(state.items, pageRows);
-    const total = getSubReplyTotal(floor);
-    const cursor = getReplyPageCursor(pageRows);
-    const hasMore = hasMoreReplyPages(pageRows, previousRows, fetchedRows, total);
-
-    updateSubReplyState(floorId, {
-      items: fetchedRows,
-      nextPage: page + 1,
-      lastItem: cursor.lastItem || state.lastItem,
-      hasMore,
-      loaded: true,
-      loading: false,
-      error: '',
-    });
-    if (!isWebBuild) scheduleReplyDetails(collectReplyIds(pageRows));
-  } catch (error) {
-    if (String(props.feedId || '').trim() !== requestedFeedId) return;
-    updateSubReplyState(floorId, {
-      loading: false,
-      error: error instanceof Error ? error.message : String(error),
-    });
-  }
-}
-
-function loadMoreSubReplies(floor: any) {
-  if (!expandedFloorIds.value.has(subReplyFloorId(floor))) return;
-  void loadSubReplies(floor, false);
-}
-
-function retrySubReplies(floor: any) {
-  const floorId = subReplyFloorId(floor);
-  const state = floorId ? subReplyStates.value[floorId] : undefined;
-  void loadSubReplies(floor, !state || state.nextPage <= 1);
-}
-
-watch(
-  () => String(props.feedId || ''),
-  () => {
-    expandedFloorIds.value = new Set();
-    subReplyStates.value = {};
-    deletedCommentIds.value = new Set();
-  },
-);
-
-// 会话页只显示所选评论与它后续的回复，沿用原有楼中楼分页。
-watch(() => props.comments[0], floor => {
-  if (!props.conversationReplyId || String(floor?.id) !== props.conversationReplyId) return;
-  expandedFloorIds.value.add(props.conversationReplyId);
-  if (!ensureSubReplyState(floor)?.loaded) void loadSubReplies(floor, true);
-}, { immediate: true });
-
-let emojiInsertionRange: Range | null = null;
-function toggleEmojiPicker() {
-  const selection = window.getSelection();
-  // 收起键盘前保存光标，连续选表情仍插入原编辑位置。
-  emojiInsertionRange = selection?.rangeCount && inputRef.value?.contains(selection.anchorNode) ? selection.getRangeAt(0).cloneRange() : null;
-  showEmojiPicker.value = !showEmojiPicker.value;
-  // 移动端用表情面板替代软键盘，插入表情时不主动唤起键盘。
-  if (showEmojiPicker.value && (isTouchMobilePlatform() || isCoarsePointer())) inputRef.value?.blur();
-  if (showEmojiPicker.value && props.asideLayout && !floatingComposer.value) {
-    void nextTick(() => inlineEmojiPanelRef.value?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }));
-  }
-}
-
-function handleEditorPointerDown() {
-  // 移动端浮层收起表情时会移动输入框，等输入框获得焦点再改变布局。
-  if (floatingComposer.value && (isTouchMobilePlatform() || isCoarsePointer())) return;
-  showEmojiPicker.value = false;
-}
-
-function handleEditorFocus() {
-  // 软键盘出现前收起表情；桌面端插入表情后的程序聚焦保留面板。
-  if (isTouchMobilePlatform() || isCoarsePointer()) showEmojiPicker.value = false;
-}
-
-function insertEmoji(name: string) {
-  addRecent(name);
-  const filename = EMOJI_MAP[name];
-  const el = inputRef.value;
-  const emojiCode = isSystemEmoji(name) ? name : `[${name}]`;
-  if (!el) {
-    inputMsg.value += emojiCode;
-    return;
-  }
-
-  const mobileInput = isTouchMobilePlatform() || isCoarsePointer();
-  if (!mobileInput) el.focus({ preventScroll: true });
-  const sel = window.getSelection();
-  const range = emojiInsertionRange && el.contains(emojiInsertionRange.startContainer) ? emojiInsertionRange : sel?.rangeCount && el.contains(sel.anchorNode) ? sel.getRangeAt(0) : null;
-  const img = isSystemEmoji(name) ? document.createTextNode(name) : createEmojiImg(name, filename);
-
-  if (range) {
-    range.deleteContents();
-    range.insertNode(img);
-
-    const newRange = document.createRange();
-    newRange.setStartAfter(img);
-    newRange.setEndAfter(img);
-    // 移动端只更新保存的光标，修改 Selection 会再次聚焦编辑器并弹出键盘。
-    if (!mobileInput && sel) { sel.removeAllRanges(); sel.addRange(newRange); }
-    emojiInsertionRange = newRange.cloneRange();
-  } else {
-    el.appendChild(img);
-  }
-
-  inputMsg.value = getEditorText(el);
-}
-
-function triggerImageSelect() {
-  showEmojiPicker.value = false;
-  if (images.value.length >= MAX_IMAGES) {
-    showToast(`最多只能添加 ${MAX_IMAGES} 张配图`, 'warning');
-    return;
-  }
-  imageInputRef.value?.click();
-}
-
-function selectFavoritePicture(picture: EmojiPicture) {
-  if (sending.value) return;
-  if (images.value.some(image => image.url === picture.url)) { showToast('已经添加了', 'info'); return; }
-  if (images.value.length >= MAX_IMAGES) { showToast(`最多只能添加 ${MAX_IMAGES} 张配图`, 'warning'); return; }
-  images.value.push({ url: picture.url, preview: picture.url });
-}
-
-function appendImageFiles(files: File[]) {
-  if (!files.length) return;
-  const remain = MAX_IMAGES - images.value.length;
-  if (remain <= 0) {
-    showToast(`最多只能添加 ${MAX_IMAGES} 张配图`, 'warning');
-    return;
-  }
-  if (files.length > remain) {
-    showToast(`最多只能添加 ${MAX_IMAGES} 张配图，已截取前 ${remain} 张`, 'warning');
-  }
-  files.slice(0, remain).forEach((file) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      images.value.push({ file, preview: String(reader.result) });
-    };
-    reader.readAsDataURL(file);
-  });
-}
-
-function handleImageSelected(e: Event) {
-  const target = e.target as HTMLInputElement;
-  const files = target.files ? Array.from(target.files) : [];
-  target.value = '';
-  if (files.length === 0) return;
-  appendImageFiles(files);
-}
-
-function handlePaste(e: ClipboardEvent) {
-  const clipboardData = e.clipboardData;
-  if (!clipboardData) return;
-
-  const imageFiles: File[] = [];
-  if (clipboardData.items) {
-    for (let i = 0; i < clipboardData.items.length; i++) {
-      const item = clipboardData.items[i];
-      if (item.type.startsWith('image/')) {
-        const file = item.getAsFile();
-        if (file) imageFiles.push(file);
-      }
-    }
-  }
-
-  if (imageFiles.length > 0) {
-    e.preventDefault();
-    appendImageFiles(imageFiles);
-    return;
-  }
-
-  const text = clipboardData.getData('text/plain');
-  if (text) {
-    e.preventDefault();
-    const el = inputRef.value;
-    if (!el) return;
-    const nodes = parseTextToEditorNodes(text);
-    const sel = window.getSelection();
-    if (sel && sel.rangeCount > 0 && el.contains(sel.anchorNode)) {
-      const range = sel.getRangeAt(0);
-      range.deleteContents();
-      const frag = document.createDocumentFragment();
-      let lastNode: Node | null = null;
-      nodes.forEach((n) => {
-        lastNode = n;
-        frag.appendChild(n);
-      });
-      range.insertNode(frag);
-      if (lastNode) {
-        const newRange = document.createRange();
-        newRange.setStartAfter(lastNode);
-        newRange.setEndAfter(lastNode);
-        sel.removeAllRanges();
-        sel.addRange(newRange);
-      }
-    } else {
-      nodes.forEach((n) => el.appendChild(n));
-    }
-    inputMsg.value = getEditorText(el);
-  }
-}
-
-function removeImage(index: number) {
-  if (sending.value) return;
-  images.value.splice(index, 1);
-}
-
-function handleCollapse() {
-  flushDraft();
-  emit('collapse');
-}
-
-function handleKeydown(e: KeyboardEvent) {
-  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
-    e.preventDefault();
-    handleSend();
-  } else if (e.key === 'Escape') {
-    e.preventDefault();
-    if (props.standaloneTarget) {
-      closeComposer();
-    } else if (replyTargetUser.value) {
-      clearReplyTarget();
-    } else if (!props.hideCollapseButton) {
-      handleCollapse();
-    }
-  }
-}
-
-function resolveUploadedUrl(data: any): string {
-  let url = '';
-  if (typeof data === 'string') {
-    url = data;
-  } else if (data && typeof data === 'object') {
-    url = data.url || data.pic || data.path || data.filename || '';
-  }
-  if (!url) throw new Error('上传图片失败：服务端未返回图片地址');
-  if (url.startsWith('//')) url = `https:${url}`;
-  else if (url.startsWith('/')) url = `https://image.coolapk.com${url}`;
-  return url;
-}
-
-function buildFinalMessage(text: string): string {
-  const base = text.trim();
-  if (
-    settingsStore.settings.publishDeviceSignature &&
-    settingsStore.settings.deviceSignature &&
-    base.length > 0
-  ) {
-    return `${base}\n来自 ${settingsStore.settings.deviceSignature.trim()}`;
-  }
-  return base;
-}
-
-function setReplyTarget(username?: string, replyId?: string | number) {
-  if (repliesClosed.value) { showToast('动态已关闭回复'); return; }
-  if (!username) return;
-  // 桌面回复使用浮层输入，避免浏览器把顶部编辑框滚入视口。
-  if (!props.officialDetail && !floatingReplyComposer.value) {
-    inlineComposerHeight.value = sectionRef.value?.querySelector<HTMLElement>('.inline-composer-layer')?.getBoundingClientRect().height || 0;
-    floatingReplyComposer.value = true;
-  }
-  composerOpen.value = true;
-  replyTargetUser.value = username;
-  replyTargetId.value = replyId ? String(replyId) : '';
-  nextTick(() => {
-    inputRef.value?.focus({ preventScroll: true });
-  });
-}
-
-const composerBackdropPressed = ref(false);
-
-function handleComposerBackdropClick() {
-  // 软键盘切换会移动浮层，只有从遮罩开始的点击才能关闭编辑框。
-  if (!composerBackdropPressed.value) return;
-  closeComposer();
-}
-
-function closeComposer() {
-  composerBackdropPressed.value = false;
-  if (props.standaloneTarget) {
-    if (!sending.value) emit('close-composer');
-    return;
-  }
-  composerOpen.value = false;
-  clearReplyTarget();
-}
-
-function clearReplyTarget() {
-  // 收起输入框/取消回复目标时，把仍在防抖窗口内的草稿立即落盘。
-  flushDraft();
-  if (floatingReplyComposer.value) { floatingReplyComposer.value = false; composerOpen.value = false; }
-  replyTargetUser.value = '';
-  replyTargetId.value = '';
-}
-
-/** 只合并回复所属楼层，不清空主评论和已加载的楼中楼分页。 */
-async function updateRepliedFloor(feedId: string, replyId: string, returnedReply: any) {
-  if (String(props.feedId) !== feedId) return;
-  const floor = nestedComments.value.find(item => String(item.id) === replyId || getSubReplyRows(item).some(sub => String(sub.id) === replyId));
-  if (!floor) return;
-  const floorId = subReplyFloorId(floor);
-  try {
-    const hasReplyData = returnedReply && !Array.isArray(returnedReply) && returnedReply.id;
-    const rows = hasReplyData ? [returnedReply] : getReplyData(await CoolapkTauriAPI.getSubReplies(feedId, floorId, 1, { lastItem: '' }));
-    if (String(props.feedId) !== feedId) return;
-    const state = ensureSubReplyState(floor);
-    if (!state) return;
-    // 成功返回的回复直接追加；接口未返回回复内容时，仅补取当前楼层第一页。
-    updateSubReplyState(floorId, { items: mergeReplies(state.items, rows).map(mergeReplyDetail) });
-    expandedFloorIds.value = new Set([...expandedFloorIds.value, floorId]);
-  } catch (error) {
-    logDiagnostic('warn', 'comment', 'reply_floor_refresh_failed', summarizeDiagnosticError(error));
-  }
-}
-
-function handleClickOutside(event: MouseEvent) {
-  if (showEmojiPicker.value && emojiContainerRef.value && !emojiContainerRef.value.contains(event.target as Node) && !inlineEmojiPanelRef.value?.contains(event.target as Node)) {
-    showEmojiPicker.value = false;
-  }
-}
-
-function handleContextReplyComment(event: Event) {
-  const detail = (event as CustomEvent<{ feedId?: string | number; username?: string; commentId?: string | number }>).detail;
-  if (String(detail?.feedId || '') !== String(props.feedId || '')) return;
-  setReplyTarget(detail?.username || '酷友', detail?.commentId);
-}
-
-function bindGlobalListeners() {
-  // 捕获阶段先判断面板外部点击，避免评论卡片的 @click.stop 阻断关闭。
-  window.addEventListener('click', handleClickOutside, true);
-  document.addEventListener('visibilitychange', handleRelativeTimeVisibilityChange);
-  if (!props.standaloneTarget) window.addEventListener('coolapk-context-reply-comment', handleContextReplyComment);
-}
-
-function unbindGlobalListeners() {
-  window.removeEventListener('click', handleClickOutside, true);
-  document.removeEventListener('visibilitychange', handleRelativeTimeVisibilityChange);
-  window.removeEventListener('coolapk-context-reply-comment', handleContextReplyComment);
-}
-
-onMounted(() => {
-  sectionActive = true;
-  bindGlobalListeners();
-  startRelativeTimeTicker();
-  if (inputRef.value) {
-    Object.defineProperty(inputRef.value, 'value', {
-      get() {
-        return inputMsg.value;
-      },
-      set(val: string) {
-        inputMsg.value = String(val ?? '');
-        syncMsgToEditor(String(val ?? ''));
-      },
-      configurable: true,
-    });
-  }
-  void restoreDraft();
-  if (props.standaloneTarget) inputRef.value?.focus({ preventScroll: true });
-  void nextTick(refreshLoadMoreObserver);
-});
-
-function handleActivated() {
-  sectionActive = true;
-  bindGlobalListeners();
-  startRelativeTimeTicker();
-  void nextTick(refreshLoadMoreObserver);
-}
-
-function handleDeactivated() {
-  sectionActive = false;
-  stopRelativeTimeTicker();
-  unbindGlobalListeners();
-  disconnectLoadMoreObserver();
-}
-
-onActivated(handleActivated);
-onDeactivated(handleDeactivated);
-onUnmounted(() => {
-  sectionActive = false;
-  stopRelativeTimeTicker();
-  unbindGlobalListeners();
-  disconnectLoadMoreObserver();
-});
-
-function handleCommentTextClick(e: MouseEvent, c: any) {
-  // 选中文本准备复制时不触发点击回复；抖动形成的选区会清掉后照常点击。
-  const pointerStart = consumeCommentPointerStart();
-  if (shouldSkipClickForSelection(e, pointerStart)) return;
-  // 点中了评论内的链接则交给统一链接处理，否则视为点击评论（设置为回复对象）
-  if ((e.target as HTMLElement).closest('a')) {
-    if (handleCommentMoreClick(e, c)) return;
-    handleAnchorClick(router, e);
-    return;
-  }
-  setReplyTarget(c.username || c.userInfo?.username, c.id);
-}
-
-function handleSubReplyTextClick(e: MouseEvent, sub: any) {
-  if (!handleCommentMoreClick(e, sub)) handleAnchorClick(router, e);
-}
-
-function handleCommentMoreClick(e: MouseEvent, comment: any): boolean {
-  const anchor = (e.target as HTMLElement).closest('a');
-  if (!anchor?.textContent?.trim().includes('查看更多')) return false;
-  e.preventDefault();
-  e.stopPropagation();
-  const replyId = String(comment?.id ?? '').trim();
-  const feedId = String(props.feedId ?? '').trim();
-  // 只记录所属动态和评论 ID，便于从用户诊断日志定位原文章，不记录正文。
-  logDiagnostic('info', 'comment', 'expand_requested', `feed_id=${feedId} reply_id=${replyId}`);
-  if (!replyId) return true;
-  // 评论的“查看更多”指向评论 ID，必须读取评论详情，不能作为动态 ID 打开。
-  void CoolapkTauriAPI.getReplyDetail(replyId).then((response: any) => {
-    const message = response?.data?.message;
-    if (typeof message !== 'string' || !message.trim() || hasFeedMoreSuffix(message)) throw new Error('评论详情没有返回完整正文');
-    replyDetails.value = { ...replyDetails.value, [replyId]: { ...replyDetails.value[replyId], ...response.data } };
-    logDiagnostic('info', 'comment', 'expand_succeeded', `feed_id=${feedId} reply_id=${replyId}`);
-  }).catch((error: unknown) => {
-    logDiagnostic('warn', 'comment', 'expand_failed', `feed_id=${feedId} reply_id=${replyId} reason=${summarizeDiagnosticError(error)}`);
-    showToast('加载完整评论失败，请稍后重试', 'error');
-  });
-  return true;
-}
-
-function openCommentUser(comment: any) {
-  const uid = normalizeUserUid(comment.uid || comment.fromUid || comment.userId || comment.userInfo?.uid);
-  if (uid) void router.push(`/user/${encodeURIComponent(uid)}`);
-}
-
-function handleSubReplyClick(e: MouseEvent, sub: any, floor: any) {
-  // 选中文本准备复制时不触发点击回复；抖动形成的选区会清掉后照常点击。
-  const pointerStart = consumeCommentPointerStart();
-  if (shouldSkipClickForSelection(e, pointerStart)) return;
-  const target = e.target as HTMLElement;
-  if (target.closest('a') || target.closest('button') || target.closest('.comment-image-grid')) return;
-  setReplyTarget(sub.username || sub.fromUserName, sub.id || floor.id);
-}
-
-/**
- * 判断是否为原动态作者 (楼主)
- */
+/** 判断是否为原动态作者 (楼主) */
 function isAuthor(commentItem: any) {
   const authorUid = String(props.feedUid || '');
   const authorName = String(props.feedUsername || '');
@@ -2054,538 +802,308 @@ function collectAuthorReplies(items: any[]): any[] {
   return result;
 }
 
-function filterAuthorOnlyComments(comments: any[]): any[] {
-  const result: any[] = [];
-  comments.forEach((floor) => {
-    const authorReplies = collectAuthorReplies(getSubReplyRows(floor));
-    if (isAuthor(floor)) {
-      result.push({ ...floor, replyRows: authorReplies, replyRowsCount: authorReplies.length });
-    } else if (authorReplies.length > 0) {
-      result.push({ ...floor, replyRows: authorReplies, replyRowsCount: authorReplies.length, authorOnlyContext: true });
-    }
+const commentSortMode = ref<CommentSortMode>(props.defaultSortMode ?? settingsStore.settings.commentDefaultSortMode);
+const authorOnly = ref(props.defaultAuthorOnly);
+const commentSortOptions = COMMENT_SORT_OPTIONS;
+
+watch([() => props.defaultSortMode, () => props.defaultAuthorOnly], ([sortMode, authorFilter]) => {
+  if (sortMode) commentSortMode.value = sortMode;
+  authorOnly.value = authorFilter;
+});
+
+watch(() => settingsStore.settings.commentDefaultSortMode, (sortMode) => {
+  commentSortMode.value = sortMode;
+  authorOnly.value = false;
+});
+
+function selectCommentSort(mode: CommentSortMode) {
+  if (!authorOnly.value && commentSortMode.value === mode) return;
+  authorOnly.value = false;
+  commentSortMode.value = mode;
+  emit('comment-sort-change', { mode, authorOnly: false });
+}
+
+function selectAuthorOnly() {
+  authorOnly.value = !authorOnly.value;
+  emit('comment-sort-change', {
+    mode: commentSortMode.value,
+    authorOnly: authorOnly.value,
   });
-  return result;
 }
 
-const sectionRef = ref<HTMLElement | null>(null);
-const targetComments = ref<any[]>([]);
-const targetReplyError = ref('');
-const deletedCommentIds = ref<Set<string>>(new Set());
-const locallyPinnedReplies = ref<any[] | null>(null);
-const releasedPinnedReplies = ref<any[]>([]);
-const pinnedReplies = computed(() => locallyPinnedReplies.value ?? props.pinnedComments);
-watch(() => props.pinnedComments, () => { locallyPinnedReplies.value = null; });
-const pinnedCommentIds = computed(() => new Set(pinnedReplies.value.map(item => String(item.id))));
-function isPinnedComment(comment: any): boolean {
-  return pinnedCommentIds.value.has(String(comment.id));
+const {
+  mergeReplyDetail,
+  scheduleReplyDetails,
+  handleCommentMoreClick,
+} = useCommentReplyDetails({
+  feedId: () => props.feedId,
+  comments: () => props.comments,
+  pinnedComments: () => props.pinnedComments,
+});
+
+const {
+  isLiked,
+  getLikeCount,
+  isLikePending,
+  toggleLike,
+} = useCommentLikes();
+
+const {
+  deletedCommentIds,
+  deletingSubReplyIds,
+  pinnedReplies,
+  releasedPinnedReplies,
+  isPinnedComment,
+  canManageReplies,
+  forwardReply,
+  privateReply,
+  replyManagePending,
+  hiddenReplyIds,
+  hiddenRepliesOpen,
+  hiddenReplies,
+  hiddenRepliesLoading,
+  hiddenRepliesDone,
+  hiddenRepliesError,
+  handleDeleteComment,
+  handleDeleteSubReply,
+  handleReplyAction,
+  openHiddenReplies,
+  loadHiddenReplies,
+  manageReply,
+  closeReplyOverlays,
+} = useCommentManagement({
+  feedId: () => props.feedId,
+  feedUid: () => props.feedUid,
+  pinnedComments: () => props.pinnedComments,
+  isOwn,
+  onDeleteComment: (id) => emit('delete-comment', id),
+  onPinnedCommentsChange: (rows) => emit('pinned-comments-change', rows),
+  onRetryComments: () => emit('retry-comments'),
+});
+
+const {
+  expandedFloorIds,
+  getSubReplyRows,
+  hasSubReplyMore,
+  canExpandSubReplies,
+  getVisibleSubReplies,
+  getSubReplyLoading,
+  getSubReplyError,
+  toggleExpandSub,
+  loadMoreSubReplies,
+  retrySubReplies,
+  updateRepliedFloor,
+} = useCommentSubReplies({
+  feedId: () => props.feedId,
+  firstComment: () => props.comments[0],
+  conversationReplyId: () => props.conversationReplyId,
+  preserveApiOrder: () => props.preserveApiOrder,
+  authorOnly,
+  deletedCommentIds,
+  hiddenReplyIds,
+  mergeReplyDetail,
+  scheduleReplyDetails,
+  collectAuthorReplies,
+  getSearchTerms: () => commentSearchTerms.value,
+  getSearchMatches: () => searchMatches.value,
+  getNestedComments: () => nestedComments.value,
+});
+
+const {
+  isAbsoluteTimeVisible,
+  displayCommentTime,
+  toggleCommentTime,
+  handleRelativeTimeVisibilityChange,
+  loadMoreSentinel,
+  targetComments,
+  targetReplyError,
+  loadTargetReply,
+  commentSearchOpen,
+  commentSearchInput,
+  commentSearchQuery,
+  commentSearchTerms,
+  commentSearchLoading,
+  commentSearchComplete,
+  commentSearchError,
+  closeCommentSearch,
+  toggleCommentSearch,
+  loadAllCommentsForSearch,
+  nestedComments,
+  searchMatches,
+  visibleComments,
+  hasInlineTargetReply,
+  commentCount,
+  mount: mountTree,
+  activate: activateTree,
+  deactivate: deactivateTree,
+  unmount: unmountTree,
+} = useCommentTreeAndSearch({
+  feedId: () => props.feedId,
+  targetReplyId: () => props.targetReplyId,
+  preserveApiOrder: () => props.preserveApiOrder,
+  comments: () => props.comments,
+  pinnedComments: () => props.pinnedComments,
+  totalCommentCount: () => props.totalCommentCount,
+  loading: () => props.loading,
+  error: () => props.error,
+  hasMoreComments: () => props.hasMoreComments,
+  loadingMoreComments: () => props.loadingMoreComments,
+  loadMoreError: () => props.loadMoreError,
+  sectionRef,
+  commentSortMode,
+  authorOnly,
+  pinnedReplies,
+  releasedPinnedReplies,
+  deletedCommentIds,
+  hiddenReplyIds,
+  expandedFloorIds,
+  isAuthor,
+  isPinnedComment,
+  mergeReplyDetail,
+  getSubReplyRows,
+  getVisibleSubReplies,
+  collectAuthorReplies,
+  onLoadMoreComments: () => emit('load-more-comments'),
+});
+
+const {
+  inputMsg,
+  sending,
+  inputRef,
+  composerOpen,
+  floatingReplyComposer,
+  inlineComposerHeight,
+  floatingComposer,
+  composerBackdropPressed,
+  replyTargetUser,
+  images,
+  imageUploadTotal,
+  uploadingImages,
+  uploadedCount,
+  imageInputRef,
+  showEmojiPicker,
+  emojiContainerRef,
+  inlineEmojiPanelRef,
+  openComposer,
+  setReplyTarget,
+  handleComposerBackdropClick,
+  closeComposer,
+  clearReplyTarget,
+  handleEditorInput,
+  flushDraft,
+  toggleEmojiPicker,
+  handleEditorPointerDown,
+  handleEditorFocus,
+  insertEmoji,
+  triggerImageSelect,
+  selectFavoritePicture,
+  handleImageSelected,
+  handlePaste,
+  removeImage,
+  handleCollapse,
+  handleKeydown,
+  handleSend,
+  handleClickOutside,
+  handleContextReplyComment,
+  mount: mountComposer,
+  unmount: unmountComposer,
+} = useCommentComposer({
+  feedId: () => props.feedId,
+  conversationReplyId: () => props.conversationReplyId,
+  officialDetail: () => props.officialDetail,
+  asideLayout: () => props.asideLayout,
+  hideCollapseButton: () => props.hideCollapseButton,
+  standaloneTarget: () => props.standaloneTarget,
+  repliesClosed,
+  sectionRef,
+  hasCommentCreatedListener,
+  updateRepliedFloor,
+  onSendComment: (text) => emit('send-comment', text),
+  onCommentCreated: (payload) => emit('comment-created', payload),
+  onRetryComments: () => emit('retry-comments'),
+  onCollapse: () => emit('collapse'),
+  onCloseComposer: () => emit('close-composer'),
+});
+
+defineExpose({ openComposer });
+
+function formatCommentText(text: string): string {
+  if (!text) return '';
+  const html = props.formatRichText ? props.formatRichText(text) : renderCoolapkRichText(text);
+  return highlightRenderedHtml(html, commentSearchTerms.value);
 }
 
-const canManageReplies = computed(() => Boolean(props.feedId && props.feedUid && authStore.isLoggedIn && String(props.feedUid) === String(authStore.user?.uid)));
-const forwardReply = ref<{ row: any; link: string } | null>(null);
-const privateReply = ref<{ row: any; link: string } | null>(null);
-const replyManagePending = ref(false);
-const hiddenReplyIds = ref(new Set<string>());
-const hiddenRepliesOpen = ref(false);
-const hiddenReplies = ref<any[]>([]);
-const hiddenRepliesLoading = ref(false);
-const hiddenRepliesDone = ref(false);
-const hiddenRepliesError = ref('');
-let hiddenRepliesPage = 1;
-let replyContextVersion = 0;
-let hiddenRepliesRequest = 0;
-
-function handleReplyAction(event: Event, row: any, canPin: boolean) {
-  if (!props.feedId || !row.id || replyManagePending.value) return;
-  const action = (event as CustomEvent<string>).detail;
-  if (action === 'forward' || action === 'private') {
-    if (!authStore.isLoggedIn) { authStore.openLoginModal(); return; }
-    const link = buildCoolapkReplyLink(props.feedId, row.id);
-    if (action === 'forward') forwardReply.value = { row, link };
-    else privateReply.value = { row, link };
-  } else if ((action === 'pin' && canPin) || (action === 'hide' && !isOwn(row))) {
-    void manageReply(action, row);
-  }
+function formatSearchName(value: string) {
+  const text = String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+  return highlightRenderedHtml(text, commentSearchTerms.value);
 }
 
-function openHiddenReplies() {
-  hiddenRepliesOpen.value = true;
-  hiddenReplies.value = [];
-  hiddenRepliesDone.value = false;
-  hiddenRepliesLoading.value = false;
-  hiddenRepliesPage = 1;
-  void loadHiddenReplies();
+function bindGlobalListeners() {
+  // 捕获阶段先判断面板外部点击，避免评论卡片的 @click.stop 阻断关闭。
+  window.addEventListener('click', handleClickOutside, true);
+  document.addEventListener('visibilitychange', handleRelativeTimeVisibilityChange);
+  if (!props.standaloneTarget) window.addEventListener('coolapk-context-reply-comment', handleContextReplyComment);
 }
 
-async function loadHiddenReplies() {
-  if (!canManageReplies.value || hiddenRepliesLoading.value || hiddenRepliesDone.value) return;
-  const request = ++hiddenRepliesRequest;
-  const feedId = String(props.feedId);
-  hiddenRepliesLoading.value = true;
-  hiddenRepliesError.value = '';
-  try {
-    const rows = getReplyData(await CoolapkTauriAPI.getHiddenReplies(feedId, hiddenRepliesPage));
-    if (request !== hiddenRepliesRequest) return;
-    const merged = mergeReplies(hiddenReplies.value, rows);
-    hiddenRepliesDone.value = merged.length === hiddenReplies.value.length;
-    hiddenReplies.value = merged;
-    hiddenRepliesPage++;
-  } catch (error) {
-    if (request === hiddenRepliesRequest) hiddenRepliesError.value = getErrorMessage(error, '请稍后重试');
-  } finally {
-    if (request === hiddenRepliesRequest) hiddenRepliesLoading.value = false;
-  }
+function unbindGlobalListeners() {
+  window.removeEventListener('click', handleClickOutside, true);
+  document.removeEventListener('visibilitychange', handleRelativeTimeVisibilityChange);
+  window.removeEventListener('coolapk-context-reply-comment', handleContextReplyComment);
 }
 
-function applyPinnedReplies(rows: any[]) {
-  // 置顶区可能独立于普通分页。取消或替换后保留旧置顶回复，避免楼层凭空消失。
-  releasedPinnedReplies.value = mergeReplies(releasedPinnedReplies.value, pinnedReplies.value.filter(reply => !rows.some(row => String(row.id) === String(reply.id))));
-  locallyPinnedReplies.value = rows;
-  emit('pinned-comments-change', rows);
-}
+onMounted(() => {
+  bindGlobalListeners();
+  mountTree();
+  mountComposer();
+});
 
-async function manageReply(action: 'pin' | 'hide' | 'restore', row: any) {
-  const replyId = String(row?.id ?? '');
-  if (!replyId || !canManageReplies.value || replyManagePending.value) return;
-  const context = replyContextVersion;
-  const feedId = String(props.feedId);
-  const top = !isPinnedComment(row);
-  replyManagePending.value = true;
-  try {
-    if (action === 'pin' && top) {
-      const confirmed = await requestConfirmation({ title: '置顶回复', message: '确定置顶这条回复吗？已有的置顶回复会被替换。', confirmText: '置顶' });
-      if (!confirmed) return;
-    }
-    if (action === 'hide') {
-      const confirmed = await requestConfirmation({ title: '隐藏回复', message: '隐藏后会减少这条回复的曝光，之后可以在「隐藏的回复」中恢复。', confirmText: '隐藏' });
-      if (!confirmed) return;
-    }
-    if (context !== replyContextVersion || !canManageReplies.value) return;
-    if (action === 'pin') await CoolapkTauriAPI.setFeedReplyTop(feedId, replyId, top);
-    else await CoolapkTauriAPI.setFeedReplyHidden(feedId, replyId, action === 'hide');
-    if (context !== replyContextVersion) return;
-    if (action === 'pin') applyPinnedReplies(top ? [row] : []);
-    if (action === 'hide') hiddenReplyIds.value.add(replyId);
-    if (action === 'restore') {
-      hiddenReplyIds.value.delete(replyId);
-      if (hiddenRepliesOpen.value) openHiddenReplies();
-      emit('retry-comments');
-    }
-    showToast(action === 'pin' ? (top ? '回复已置顶' : '已取消置顶') : action === 'hide' ? '回复已隐藏' : '已取消隐藏');
-  } catch (error) {
-    if (context === replyContextVersion) showToast(getErrorMessage(error, '回复操作失败'), 'error');
-  } finally {
-    if (context === replyContextVersion) replyManagePending.value = false;
-  }
-}
+onActivated(() => {
+  bindGlobalListeners();
+  activateTree();
+});
 
-function closeReplyOverlays() {
-  forwardReply.value = null;
-  privateReply.value = null;
-  hiddenRepliesOpen.value = false;
-}
-
-watch([() => props.feedId, () => authStore.user?.uid, () => authStore.isLoggedIn], () => {
-  replyContextVersion++;
-  hiddenRepliesRequest++;
-  replyManagePending.value = false;
-  locallyPinnedReplies.value = null;
-  releasedPinnedReplies.value = [];
-  hiddenReplyIds.value = new Set();
+onDeactivated(() => {
+  closeComposer();
+  unbindGlobalListeners();
   closeReplyOverlays();
-});
-onDeactivated(closeReplyOverlays);
-let targetRequest = 0;
-let scrolledTarget = '';
-let stopTargetAnchor: (() => void) | undefined;
-
-const commentSearchOpen = ref(false);
-const commentSearchInput = ref<HTMLInputElement>();
-const commentSearchQuery = ref('');
-const commentSearchTerms = computed(() => commentSearchQuery.value.toLowerCase().split(/\s+/).filter(Boolean));
-const commentSearchLoading = ref(false);
-const commentSearchComplete = ref(false);
-const commentSearchError = ref('');
-const searchFloors = ref<any[]>([]);
-let searchController: AbortController | undefined;
-
-/**
- * 自动树形构建算法 (Tree Aggregation)：
- * 将平铺的回复数组聚合成真实的【一级楼层 -> 二级楼中楼 (replyRows)】嵌套树！
- */
-const nestedComments = computed(() => {
-  // 官方 topReplyRows 独立于普通分页；置顶优先、按 ID 去重。
-  const pinned = pinnedReplies.value.filter(item => !authorOnly.value || isAuthor(item));
-  const local = mergeReplies(mergeReplies(props.comments || [], targetComments.value), releasedPinnedReplies.value);
-  const comments = mergeReplies(pinned, commentSearchTerms.value.length ? mergeReplies(local, searchFloors.value) : local)
-    .filter(item => !deletedCommentIds.value.has(String(item.id)) && !hiddenReplyIds.value.has(String(item.id)));
-  if (!comments.length) return [];
-
-  const topMap = new Map<string, any>();
-  const topList: any[] = [];
-  const orphanSubs: any[] = [];
-
-  // 第一遍扫描：识别一级楼层与已有 replyRows
-  const feedIdStr = String(props.feedId || '');
-
-  comments.forEach((rawItem) => {
-    const enrichedItem = mergeReplyDetail(rawItem);
-    const item = {
-      ...enrichedItem,
-      replyRows: Array.isArray(rawItem.replyRows)
-        ? rawItem.replyRows.map(mergeReplyDetail)
-        : Array.isArray(rawItem.rlist)
-          ? rawItem.rlist.map(mergeReplyDetail)
-          : [],
-    };
-
-    const ridStr = String(item.rid || '0');
-    const rridStr = String(item.rrid || '0');
-
-    // 只有当 rid/rrid 既不为 '0' 也不等于原动态 feedId 时，才是楼中楼二层回复
-    const isSub = Boolean(
-      (rridStr !== '0' && rridStr !== feedIdStr) ||
-      (ridStr !== '0' && ridStr !== feedIdStr)
-    );
-
-    if (!isSub) {
-      topMap.set(String(item.id), item);
-      topList.push(item);
-    } else {
-      orphanSubs.push(item);
-    }
-  });
-
-  // 第二遍扫描：将游离的二级回复按 parent ID (rid/rrid) 挂载到父级楼层中
-  orphanSubs.forEach((subItem) => {
-    const parentId = String(subItem.rrid || subItem.rid || '');
-    if (parentId && topMap.has(parentId)) {
-      const parent = topMap.get(parentId);
-      parent.replyRows = mergeReplies(parent.replyRows, [subItem]);
-    } else {
-      // 如果找不到父级，自身升格为楼层，但内嵌其回复关系
-      topList.push({
-        ...subItem,
-        replyRows: subItem.replyRows || []
-      });
-    }
-  });
-
-  // 保留原预览；完整分页由 getSubReplyRows 读取，避免展开污染收起后的显示。
-
-  return topList;
+  deactivateTree();
 });
 
-const sortedComments = computed(() => {
-  // 应用页通过官方 listType 请求排序，不能再按全局评论设置重排。
-  const visibleComments = authorOnly.value ? filterAuthorOnlyComments(nestedComments.value) : nestedComments.value;
-  // APK 的楼主筛选由 fromFeedAuthor=1 决定顺序，不叠加当前排序按钮的本地排序。
-  const rows = props.preserveApiOrder ? nestedComments.value
-    : authorOnly.value ? visibleComments : sortComments(visibleComments, commentSortMode.value);
-  // 切换最新/热门时，仍保留官方置顶区，普通楼层保持各自排序。
-  const pinned = nestedComments.value.filter(item => isPinnedComment(item));
-  const visibleById = new Map(rows.map(item => [String(item.id), item]));
-  return [...pinned.filter(item => visibleById.has(String(item.id))).map(item => visibleById.get(String(item.id))),
-    ...rows.filter(item => !isPinnedComment(item))];
+onUnmounted(() => {
+  unmountComposer();
+  unbindGlobalListeners();
+  unmountTree();
 });
 
-function closeCommentSearch() {
-  commentSearchOpen.value = false;
-  commentSearchQuery.value = '';
-  commentSearchComplete.value = false;
-  commentSearchLoading.value = false;
-  commentSearchError.value = '';
-  searchFloors.value = [];
-  searchController?.abort();
-}
-
-async function toggleCommentSearch() {
-  if (commentSearchOpen.value) return closeCommentSearch();
-  commentSearchOpen.value = true;
-  await nextTick();
-  commentSearchInput.value?.focus();
-}
-
-watch(() => props.feedId, closeCommentSearch);
-onDeactivated(closeCommentSearch);
-onUnmounted(() => searchController?.abort());
-
-async function loadAllCommentsForSearch() {
-  if (commentSearchLoading.value) return;
-  const signal = (searchController = new AbortController()).signal;
-  commentSearchLoading.value = true;
-  commentSearchError.value = '';
-  try {
-    await loadStatisticsReplies({ id: props.feedId, replynum: Number(props.totalCommentCount) || undefined, topReplyRows: pinnedReplies.value }, signal, (_, floors) => { searchFloors.value = floors; });
-    if (!signal.aborted) commentSearchComplete.value = true;
-  } catch (error) {
-    if (!signal.aborted) commentSearchError.value = error instanceof Error ? error.message : '评论加载失败';
-  } finally {
-    if (!signal.aborted) commentSearchLoading.value = false;
-  }
-}
-
-const searchMatches = computed(() => {
-  const terms = commentSearchTerms.value;
-  const matches = new Map<any, any[]>();
-  if (!terms.length) return matches;
-  const fetchedById = new Map(searchFloors.value.map(floor => [String(floor.id), floor]));
-  function match(item: any) {
-    const name = item.username || item.fromUserName || item.userInfo?.username || '';
-    const text = `${name} ${htmlToPlainText(getCommentText(item), true, ' ')}`.toLowerCase();
-    return terms.every(term => text.includes(term));
-  }
-  // 命中楼中楼时保留父评论，并用原列表渲染匹配的回复。
-  for (const floor of sortedComments.value) {
-    const fetched = fetchedById.get(String(floor.id));
-    const extra = fetched ? getEmbeddedSubReplies(fetched) : [];
-    const children = mergeReplies(getSubReplyRows(floor), extra)
-      .filter(reply => !deletedCommentIds.value.has(String(reply.id)) && (!authorOnly.value || isAuthor(reply)));
-    const matchingChildren = children.filter(match);
-    if (match(floor) || matchingChildren.length) matches.set(floor, matchingChildren);
-  }
-  return matches;
-});
-const visibleComments = computed(() => commentSearchTerms.value.length ? [...searchMatches.value.keys()] : sortedComments.value);
-
-// 同一回复可能同时出现在楼中楼预览和完整楼层中，只突出更紧凑的楼中楼目标。
-const hasInlineTargetReply = computed(() => Boolean(props.targetReplyId) && sortedComments.value.some(
-  floor => getVisibleSubReplies(floor).some(reply => String(reply.id) === props.targetReplyId),
-));
-
-async function loadTargetReply() {
-  stopTargetAnchor?.();
-  stopTargetAnchor = undefined;
-  const request = ++targetRequest;
-  const replyId = props.targetReplyId;
-  const feedId = String(props.feedId || '');
-  targetComments.value = [];
-  targetReplyError.value = '';
-  scrolledTarget = '';
-  if (!replyId || !feedId) return;
-  try {
-    const response = await CoolapkTauriAPI.getReplyDetail(replyId);
-    if (request !== targetRequest) return;
-    const reply = response?.data;
-    if (String(reply?.id || '') !== replyId) throw new Error('这条评论不存在或已被删除');
-    const replyFeedId = String(reply.feedId || reply.feed_id || '');
-    if (replyFeedId && replyFeedId !== feedId) throw new Error('这条评论不属于当前动态');
-    // rrid 表示根楼层，rid 表示被回复的评论；根楼层不在首屏时单独补齐。
-    const parentId = String(reply.rrid && String(reply.rrid) !== '0' ? reply.rrid : reply.rid || '');
-    let parent: any = null;
-    if (parentId && parentId !== '0' && parentId !== feedId && parentId !== replyId) {
-      const parentResponse = await CoolapkTauriAPI.getReplyDetail(parentId);
-      if (request !== targetRequest) return;
-      parent = parentResponse?.data;
-      if (String(parent?.id || '') !== parentId) throw new Error('评论所在楼层不存在或已被删除');
-      expandedFloorIds.value = new Set([...expandedFloorIds.value, parentId]);
-    }
-    authorOnly.value = false;
-    targetComments.value = parent ? [parent, reply] : [reply];
-  } catch (error) {
-    // Tauri 的后端错误可能直接以字符串返回，保留具体原因供用户判断和重试。
-    if (request === targetRequest) targetReplyError.value = error instanceof Error ? error.message : typeof error === 'string' && error.trim() ? error : '目标评论加载失败';
-  }
-}
-
-watch([() => props.feedId, () => props.targetReplyId], () => { void loadTargetReply(); }, { immediate: true });
-onUnmounted(() => { targetRequest++; stopTargetAnchor?.(); });
-onDeactivated(() => { stopTargetAnchor?.(); stopTargetAnchor = undefined; });
-
-async function scrollToTargetReply() {
-  const key = `${props.feedId}:${props.targetReplyId}`;
-  if (routeNavigationIsHistory.value || !props.targetReplyId || props.loading || scrolledTarget === key) return;
-  await nextTick();
-  const target = sectionRef.value?.querySelector<HTMLElement>('.notification-comment-target');
-  if (!target) return;
-  target.scrollIntoView?.({ block: 'center', behavior: 'auto' });
-  // 正文、图片和楼层高度随后变化时保持目标可见，用户开始操作后不再拉回。
-  stopTargetAnchor?.();
-  stopTargetAnchor = trackInitialScrollAnchor(target, () => target.scrollIntoView?.({ block: 'center', behavior: 'auto' }));
-  scrolledTarget = key;
-}
-watch([sortedComments, () => props.loading, () => props.error], () => { void scrollToTargetReply(); }, { flush: 'post' });
-onActivated(() => { scrolledTarget = ''; void scrollToTargetReply(); });
-
-const commentCount = computed(() => {
-  const total = props.totalCommentCount;
-  if (total !== undefined && total !== null && total !== '') {
-    const parsed = Number(total);
-    if (Number.isFinite(parsed) && parsed >= 0) return parsed;
-  }
-  return nestedComments.value.length;
-});
-
-watch(
-  [
-    () => props.hasMoreComments,
-    () => props.loadingMoreComments,
-    () => props.loadMoreError,
-    () => sortedComments.value.length,
-    loadMoreSentinel,
-  ],
-  () => {
-    void nextTick(refreshLoadMoreObserver);
-  },
-  { flush: 'post' },
-);
-
-async function handleSend() {
-  if (repliesClosed.value) return;
-  const rawMsg = inputMsg.value.trim();
-  if (!rawMsg && images.value.length === 0) return;
-  if (sending.value) return;
-
-  if (!authStore.isLoggedIn) {
-    authStore.openLoginModal();
+function handleCommentTextClick(e: MouseEvent, c: any) {
+  // 选中文本准备复制时不触发点击回复；抖动形成的选区会清掉后照常点击。
+  const pointerStart = consumeCommentPointerStart();
+  if (shouldSkipClickForSelection(e, pointerStart)) return;
+  // 点中了评论内的链接则交给统一链接处理，否则视为点击评论（设置为回复对象）
+  if ((e.target as HTMLElement).closest('a')) {
+    if (handleCommentMoreClick(e, c)) return;
+    handleAnchorClick(router, e);
     return;
   }
+  setReplyTarget(c.username || c.userInfo?.username, c.id);
+}
 
-  const currentFeedId = props.feedId;
-  const draftAccount = currentDraftAccount();
-  if (!currentFeedId) {
-    emit('send-comment', rawMsg);
-    inputMsg.value = '';
-    images.value = [];
-    clearReplyTarget();
-    return;
-  }
+function handleSubReplyTextClick(e: MouseEvent, sub: any) {
+  if (!handleCommentMoreClick(e, sub)) handleAnchorClick(router, e);
+}
 
-  const proceedSubmit = async () => {
-    if (sending.value) return;
-    sending.value = true;
-    imageUploadTotal.value = images.value.filter(image => !image.url && image.file).length;
-    uploadingImages.value = imageUploadTotal.value > 0;
-    uploadedCount.value = 0;
+function openCommentUser(comment: any) {
+  const uid = normalizeUserUid(comment.uid || comment.fromUid || comment.userId || comment.userInfo?.uid);
+  if (uid) void router.push(`/user/${encodeURIComponent(uid)}`);
+}
 
-    try {
-      // 在查询设备 ID 前占用提交状态，连续点击只允许进入一次发送流程。
-      if (!settingsStore.settings.deviceFingerprint.deviceId?.trim() && !(await hasActiveShuzilmDeviceId())) {
-        openShuzilmGuide({ reason: 'missing_id', onConfirmContinue: () => { void proceedSubmit(); } });
-        return;
-      }
-      let pic = '';
-      if (images.value.length > 0) {
-        const urls: string[] = [];
-        for (const img of images.value) {
-          if (img.url) { urls.push(img.url); continue; }
-          if (!img.file) throw new Error('评论图片尚未准备好');
-          const bytes = new Uint8Array(await img.file.arrayBuffer());
-          const contentType = img.file.type || 'image/jpeg';
-          const res = await CoolapkTauriAPI.uploadImage(bytes, img.file.name, contentType, 'feed');
-          img.url = resolveUploadedUrl(res?.data);
-          urls.push(img.url);
-          uploadedCount.value += 1;
-        }
-        pic = urls.join(',');
-      }
-
-      // 官方 ReplyActivity 为纯图片回复补上 [图片]，服务端不接受空正文。
-      const finalMessage = buildFinalMessage(rawMsg || (pic ? '[图片]' : ''));
-      const targetRid = replyTargetId.value || props.conversationReplyId || undefined;
-      const executeReply = async (postToken?: string) => {
-        if (props.standaloneTarget && (!authStore.isLoggedIn || currentDraftAccount() !== draftAccount)) {
-          throw new Error('登录账号已切换，请重新打开回复');
-        }
-        if (postToken) {
-          return await CoolapkTauriAPI.replyFeed(
-            String(currentFeedId),
-            finalMessage,
-            targetRid,
-            pic || undefined,
-            postToken
-          );
-        }
-        return await CoolapkTauriAPI.replyFeed(
-          String(currentFeedId),
-          finalMessage,
-          targetRid,
-          pic || undefined
-        );
-      };
-
-      let res: any;
-      try {
-        res = await executeReply();
-      } catch (err: any) {
-        const captchaParams = extractCaptchaParamsFromResponse(err);
-        if (captchaParams?.captchaId) {
-          showToast('正在调起安全滑块验证...', 'info');
-          const token = await verifyWithCaptcha(captchaParams.captchaId);
-          res = await executeReply(token);
-        } else if (isRiskControlError(err)) {
-          showToast('酷安服务端风控拦截（需官方设备认证），发表失败', 'error');
-          openShuzilmGuide({
-            reason: 'risk_controlled',
-            message: '请求被酷安服务端拦截。请到设备信息设置粘贴手机官方酷安复制的设备日志，保存后重试。',
-            onConfirmContinue: () => {
-              void proceedSubmit();
-            },
-          });
-          return;
-        } else {
-          throw err;
-        }
-      }
-
-      if (res && res.code !== 200) {
-        const captchaParams = extractCaptchaParamsFromResponse(res);
-        if (captchaParams?.captchaId) {
-          showToast('正在调起安全滑块验证...', 'info');
-          const token = await verifyWithCaptcha(captchaParams.captchaId);
-          res = await executeReply(token);
-        } else if (isRiskControlError(res)) {
-          showToast('酷安服务端风控拦截（需官方设备认证），发表失败', 'error');
-          openShuzilmGuide({
-            reason: 'risk_controlled',
-            message: '请求被酷安服务端拦截。请到设备信息设置粘贴手机官方酷安复制的设备日志，保存后重试。',
-            onConfirmContinue: () => {
-              void proceedSubmit();
-            },
-          });
-          return;
-        }
-      }
-
-      if (res && res.code === 200) {
-      // 发表成功后草稿已作废：先丢弃待写入的防抖任务，避免旧正文被写回。
-      cancelPendingDraft();
-      await clearCommentDraft(props.standaloneTarget ? draftAccount : currentDraftAccount(), currentFeedId, targetRid);
-      inputMsg.value = '';
-      if (inputRef.value) {
-        inputRef.value.innerHTML = '';
-      }
-      images.value = [];
-      if (!props.standaloneTarget) clearReplyTarget();
-      if (props.officialDetail) composerOpen.value = false;
-      showEmojiPicker.value = false;
-      showToast('评论发表成功');
-      emit('send-comment', rawMsg);
-      if (props.standaloneTarget) return;
-      // 楼中楼回复只补齐当前楼层，保留主评论分页和已展开的楼层；
-      // 主评论把接口返回的新评论交给宿主就地插入，不再 emit retry-comments 整页重拉。
-      const createdComment = res.data && typeof res.data === 'object'
-        ? (Array.isArray(res.data) ? res.data[0] : res.data)
-        : undefined;
-      if (targetRid) {
-        await updateRepliedFloor(String(currentFeedId), targetRid, res.data);
-        emit('comment-created', { comment: createdComment, replyId: String(targetRid) });
-      } else {
-        emit('comment-created', { comment: createdComment });
-        // 兼容只监听 retry-comments 的老宿主（详情页/话题/商品等），否则新评论要手动刷新才出现。
-        if (!hasCommentCreatedListener()) emit('retry-comments');
-      }
-    } else {
-      showToast(res?.message || '评论发表失败', 'error');
-    }
-  } catch (err: any) {
-    showToast(getErrorMessage(err, '发表评论异常'), 'error');
-  } finally {
-    uploadingImages.value = false;
-    sending.value = false;
-  }
-  };
-
-  await proceedSubmit();
+function handleSubReplyClick(e: MouseEvent, sub: any, floor: any) {
+  // 选中文本准备复制时不触发点击回复；抖动形成的选区会清掉后照常点击。
+  const pointerStart = consumeCommentPointerStart();
+  if (shouldSkipClickForSelection(e, pointerStart)) return;
+  const target = e.target as HTMLElement;
+  if (target.closest('a') || target.closest('button') || target.closest('.comment-image-grid')) return;
+  setReplyTarget(sub.username || sub.fromUserName, sub.id || floor.id);
 }
 </script>
 
