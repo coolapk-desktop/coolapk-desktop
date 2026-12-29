@@ -437,7 +437,7 @@ describe('v2 重构性能与资源泄漏基准', () => {
     const sortStart = performance.now();
     for (let i = 0; i < (IS_BENCH ? 50 : 10); i++) {
       const merged = mergeReplies(sampleComments.slice(0, Math.floor(sampleComments.length / 2)), sampleComments);
-      sortComments(merged, 'hot');
+      sortComments(merged, 'likes');
       sortComments(merged, 'latest');
     }
     const commentAlgoMs = +(performance.now() - sortStart).toFixed(2);

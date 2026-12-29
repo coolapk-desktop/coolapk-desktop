@@ -336,29 +336,13 @@
 </template>
 
 <script setup lang="ts">
-import { htmlToPlainText } from '../../utils/htmlText';
-import { computed, nextTick, ref, onMounted, onUnmounted, watch, type ComponentPublicInstance } from 'vue';
-import type { SidebarPreview } from './sidebarPreview';
+import { computed } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import type { SidebarPreview } from './sidebarPreview';
 import { useAppStore } from '../../stores/app';
 import { useAuthStore } from '../../stores/auth';
 import { useNotificationStore } from '../../stores/notifications';
 import { useSettingsStore } from '../../stores/settings';
-import { CoolapkTauriAPI } from '../../api/coolapk';
-import { androidNotificationContent } from '../../utils/androidNotificationContent';
-import { desktopNotify } from '../../utils/desktopNotify';
-import { isLikeNotificationItem, isLikeNotificationMuted } from '../../utils/likeNotificationMute';
-import {
-  hasNotificationCountIncreased,
-  type NotificationCategory,
-} from '../../utils/notificationCount';
-import { getMessageUnreadCount, getSelfMessageUnreadCount } from '../../utils/messageUnread';
-import { getNotificationActor } from '../../utils/notificationItem';
-import { markNotificationRead } from '../../utils/notificationRead';
-import { getNotificationExternalUrl, getNotificationFeedId, resolveNotificationTargetRoute } from '../../utils/notificationNavigation';
-import { syncWindowsNotificationIcons } from '../../utils/taskbarNotificationDot';
-import { showToast } from '../../utils/toast';
-import { didNavigate } from '../../utils/navigation';
 import { captureOverlayTriggerAnchor } from '../../utils/overlayTransform';
 import AppButton from '../common/AppButton.vue';
 import AppIconButton from '../common/AppIconButton.vue';
@@ -369,6 +353,9 @@ import WindowControls from './WindowControls.vue';
 import { usePlatformShortcuts } from '../../utils/shortcuts';
 import { useShortcutHints } from '../../composables/useShortcutHints';
 import { useDesktopWindow } from '../../composables/useDesktopWindow';
+import { useTopBarNotifications } from './topbar/useTopBarNotifications';
+import { useTopBarAccountMenu } from './topbar/useTopBarAccountMenu';
+import { useSidebarPreviewPositioning } from './topbar/useSidebarPreviewPositioning';
 
 const router = useRouter();
 const props = defineProps<{ sidebarMode?: boolean }>();
@@ -405,722 +392,87 @@ function openPublishFromTrigger(event?: MouseEvent) {
   appStore.openPublish();
 }
 
-const NOTIFICATION_POLL_MIN_INTERVAL_MS = 60 * 1000;
-const NOTIFICATION_POLL_MAX_BACKOFF_MS = 10 * 60 * 1000;
-let notifTimer: ReturnType<typeof setTimeout> | null = null;
-let notificationRequestRunning = false;
-let notificationPollFailureCount = 0;
-let notificationPollingActive = false;
-
-interface NotificationPreview {
-  key: string;
-  apiType: string;
-  category: NotificationCategory;
-  label: string;
-  item: any;
-}
-
-interface MessagePreview {
-  key: string;
-  item: any;
-  unreadCount: number;
-}
-
-const notificationPreviewSources: Array<{
-  apiType: string;
-  category: NotificationCategory;
-  label: string;
-}> = [
-  { apiType: 'list', category: 'notification', label: '通知' },
-  { apiType: 'feedLikeList', category: 'like', label: '收到的赞' },
-  { apiType: 'contactsFollowList', category: 'follow', label: '新关注' },
-];
-
-const isNotificationPopoverVisible = ref(false);
-const notificationPreviewLoading = ref(false);
-const notificationPreviews = ref<NotificationPreview[]>([]);
-let notificationPopoverHideTimer: ReturnType<typeof setTimeout> | null = null;
-let notificationPreviewLoadedAt = 0;
-const isMessagePopoverVisible = ref(false);
-const messagePreviewLoading = ref(false);
-const messagePreviews = ref<MessagePreview[]>([]);
-let messagePopoverHideTimer: ReturnType<typeof setTimeout> | null = null;
-let messagePreviewLoadedAt = 0;
-
-function isDesktopNotificationEnabledFor(categories: NotificationCategory[]): boolean {
-  if (!settingsStore.settings.desktopNotifications) return false;
-  const likeMuted = isLikeNotificationMuted(settingsStore.settings.likeNotificationMuteUntil);
-  if (categories.length === 0) {
-    return settingsStore.settings.notifyReplies
-      || settingsStore.settings.notifyAt
-      || settingsStore.settings.notifyPm;
-  }
-  return categories.some((category) => {
-    if (category === 'notification') return settingsStore.settings.notifyReplies || settingsStore.settings.notifyAt;
-    if (category === 'comment') return settingsStore.settings.notifyReplies;
-    if (category === 'atMe' || category === 'atComment') return settingsStore.settings.notifyAt;
-    if (category === 'message') return settingsStore.settings.notifyPm;
-    if (category === 'like') return !likeMuted;
-    return category === 'follow';
-  });
-}
-
-async function fetchNotificationCount(): Promise<boolean | null> {
-  if (!authStore.isLoggedIn) {
-    notificationStore.reset();
-    return true;
-  }
-  if (notificationRequestRunning) return null;
-  notificationRequestRunning = true;
-  const requestStateVersion = notificationStore.notificationStateVersion;
-  const requestUid = authStore.user?.uid;
-  try {
-    const res: any = await CoolapkTauriAPI.getNotificationCount();
-    // 清除通知期间返回的旧 checkCount 不能再写回红点，否则本地刚消失的角标会被竞态恢复。
-    if (requestStateVersion !== notificationStore.notificationStateVersion || requestUid !== authStore.user?.uid) return true;
-    const previousMessageCount = notificationStore.messageCount;
-    const applied = notificationStore.applyServerResponse(res);
-    let { previous, count, increasedCategories } = applied;
-
-    if (requestStateVersion !== notificationStore.notificationStateVersion) return true;
-    count = notificationStore.unreadCount;
-
-    // checkCount 只返回数量，服务端偶尔会把自己发出的最后一条私信也算进去。
-    // 用会话列表中的发送者字段校正 message 分类后，再决定是否弹桌面提醒。
-    if (notificationStore.messageCount > 0) {
-      try {
-        const messageResponse = await CoolapkTauriAPI.listMessages(1);
-        if (requestUid !== authStore.user?.uid || requestStateVersion !== notificationStore.notificationStateVersion) return true;
-        const messageSessions = Array.isArray(messageResponse?.data) ? messageResponse.data : [];
-        notificationStore.suppressMessageCount(
-          getSelfMessageUnreadCount(messageSessions, authStore.user?.uid),
-        );
-        if (notificationStore.messageCount <= previousMessageCount) {
-          increasedCategories = increasedCategories.filter((category) => category !== 'message');
-        }
-        count = notificationStore.unreadCount;
-      } catch (error) {
-        // 会话列表失败时保留服务端原始计数，避免误把真实私信吞掉。
-        console.warn('校正私信未读方向失败:', error);
-      }
-    }
-
-    const countIncreased = hasNotificationCountIncreased(previous, count);
-    // 首次请求只建立基线；之后即使基线为零，第一条新通知也会触发提醒。
-    if (
-      countIncreased &&
-      isDesktopNotificationEnabledFor(increasedCategories)
-    ) {
-      const content = /android/i.test(navigator.userAgent)
-        ? await androidNotificationContent(increasedCategories.filter(category => isDesktopNotificationEnabledFor([category])), String(requestUid || ''), count, previous !== null && count - previous === 1 && increasedCategories.length === 1)
-        : {
-          title: '酷安新通知',
-          body: `你有 ${count} 条未读通知，点击查看详情。`,
-        };
-      if (requestUid !== authStore.user?.uid || requestStateVersion !== notificationStore.notificationStateVersion) return true;
-      void desktopNotify(content, settingsStore.settings.notificationSound);
-    }
-    if (countIncreased) {
-      notificationPreviewLoadedAt = 0;
-      if (increasedCategories.includes('message')) {
-        messagePreviewLoadedAt = 0;
-        if (isMessagePopoverVisible.value) void fetchMessagePreviews(true);
-      }
-      const detail = { previous, count, increasedCategories };
-      window.dispatchEvent(new CustomEvent('coolapk-notification-count-increased', { detail }));
-      if (increasedCategories.includes('message')) {
-        window.dispatchEvent(new CustomEvent('coolapk-message-count-increased', { detail }));
-      }
-    }
-    return true;
-  } catch (e) {
-    console.warn('获取通知未读数失败:', e);
-    return false;
-  } finally {
-    notificationRequestRunning = false;
-  }
-}
-
-function getNotificationItemTime(item: any): number {
-  const value = Number(item?.likeTime ?? item?.dateline ?? item?.createTime ?? 0);
-  return Number.isFinite(value) ? value : 0;
-}
-
-function stripNotificationHtml(value: unknown): string {
-  return htmlToPlainText(String(value || '')).trim();
-}
-
-function getNotificationPreviewAvatar(preview: NotificationPreview): string {
-  return getNotificationActor(preview.item, preview.category).avatar;
-}
-
-function getNotificationPreviewUsername(preview: NotificationPreview): string {
-  return getNotificationActor(preview.item, preview.category).username;
-}
-
-function getNotificationPreviewText(preview: NotificationPreview): string {
-  const item = preview.item;
-  if (preview.category === 'like') {
-    const target = stripNotificationHtml(item?.feedTypeName || item?.infoHtml || '动态');
-    return `赞了你的${target}`;
-  }
-  return stripNotificationHtml(
-    item?.note
-    || item?.message
-    || item?.message_title
-    || item?.feedInfo?.message_title
-    || item?.feedInfo?.message
-    || '点击查看通知详情'
-  );
-}
-
-async function fetchNotificationPreviews(force = false) {
-  if (!authStore.isLoggedIn || notificationPreviewLoading.value) return;
-  if (!force && Date.now() - notificationPreviewLoadedAt < 30_000) return;
-  notificationPreviewLoading.value = true;
-  const requestUid = authStore.user?.uid;
-  const requestStateVersion = notificationStore.notificationStateVersion;
-  try {
-    const likeMuted = isLikeNotificationMuted(settingsStore.settings.likeNotificationMuteUntil);
-    const activeSources = likeMuted
-      ? notificationPreviewSources.filter((source) => source.category !== 'like')
-      : notificationPreviewSources;
-    const sourcesWithUnread = activeSources.filter(
-      (source) => notificationStore.categoryCounts[source.category] > 0
-    );
-    const sources = sourcesWithUnread.length > 0
-      ? sourcesWithUnread
-      : notificationStore.notificationCount > 0
-        ? activeSources
-        : [];
-    const responses = await Promise.all(sources.map(async (source) => {
-      try {
-        const response = await CoolapkTauriAPI.getNotifications(source.apiType, 1);
-        if (!authStore.isLoggedIn || requestUid !== authStore.user?.uid || requestStateVersion !== notificationStore.notificationStateVersion) return [];
-        const rawData = Array.isArray(response?.data) ? response.data : [];
-        const data = likeMuted && source.category === 'notification'
-          ? rawData.filter((item: any) => !isLikeNotificationItem(item))
-          : rawData;
-        notificationStore.applyNotifyCount(response);
-        const limit = Math.max(1, Math.min(notificationStore.categoryCounts[source.category] || 1, 3));
-        return data.slice(0, limit).map((item: any, index: number): NotificationPreview => ({
-          key: `${source.apiType}:${item?.id || item?.likeTime || item?.dateline || index}`,
-          ...source,
-          item,
-        }));
-      } catch {
-        return [];
-      }
-    }));
-    if (!authStore.isLoggedIn || requestUid !== authStore.user?.uid || requestStateVersion !== notificationStore.notificationStateVersion) return;
-    const previewLimit = Math.max(1, Math.min(notificationStore.notificationCount, 5));
-    notificationPreviews.value = responses
-      .flat()
-      .sort((a, b) => getNotificationItemTime(b.item) - getNotificationItemTime(a.item))
-      .slice(0, previewLimit);
-
-    notificationPreviewLoadedAt = Date.now();
-  } finally {
-    notificationPreviewLoading.value = false;
-  }
-}
-
-function getMessagePreviewPartnerUid(preview: MessagePreview): string {
-  const item = preview.item;
-  return String(item?.messageUid || item?.fromuid || item?.uid || '').trim();
-}
-
-function getMessagePreviewUsername(preview: MessagePreview): string {
-  const item = preview.item;
-  return item?.messageUsername
-    || item?.fromusername
-    || item?.username
-    || item?.messageUserInfo?.username
-    || '未知酷友';
-}
-
-function getMessagePreviewAvatar(preview: MessagePreview): string {
-  const item = preview.item;
-  return item?.messageUserAvatar
-    || item?.fromUserAvatar
-    || item?.messageUserInfo?.userAvatar
-    || item?.fromUserInfo?.userAvatar
-    || item?.userAvatar
-    || '';
-}
-
-function getMessagePreviewText(preview: MessagePreview): string {
-  const item = preview.item;
-  return stripNotificationHtml(item?.message || item?.lastMessage || item?.summary || item?.last_message || '暂无消息');
-}
-
-function getMessagePreviewUnreadLabel(preview: MessagePreview): string {
-  return preview.unreadCount > 99 ? '99+' : String(preview.unreadCount);
-}
-
-function getMessagePreviewTime(preview: MessagePreview): string {
-  const timestamp = getNotificationItemTime(preview.item);
-  if (!timestamp) return '';
-  const date = new Date(timestamp > 9_999_999_999 ? timestamp : timestamp * 1000);
-  const now = new Date();
-  if (date.toDateString() === now.toDateString()) {
-    return date.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
-  }
-  return date.toLocaleDateString('zh-CN', { month: '2-digit', day: '2-digit' });
-}
-
-function getMessagePreviewUnreadCount(item: any): number {
-  return getMessageUnreadCount(item, authStore.user?.uid);
-}
-
-async function fetchMessagePreviews(force = false) {
-  if (!authStore.isLoggedIn || messagePreviewLoading.value) return;
-  if (!force && Date.now() - messagePreviewLoadedAt < 10_000) return;
-  messagePreviewLoading.value = true;
-  try {
-    const response = await CoolapkTauriAPI.listMessages(1);
-    const data = Array.isArray(response?.data) ? response.data : [];
-    notificationStore.suppressMessageCount(
-      getSelfMessageUnreadCount(data, authStore.user?.uid),
-    );
-    const previews: MessagePreview[] = data
-      .map((item: any, index: number): MessagePreview => ({
-        key: String(item?.messageUid || item?.fromuid || item?.uid || item?.ukey || item?.id || index),
-        item,
-        unreadCount: getMessagePreviewUnreadCount(item),
-      }));
-    messagePreviews.value = previews
-      .filter((preview: MessagePreview) => preview.unreadCount > 0)
-      .sort((a: MessagePreview, b: MessagePreview) => getNotificationItemTime(b.item) - getNotificationItemTime(a.item))
-      .slice(0, 6);
-    messagePreviewLoadedAt = Date.now();
-  } catch (error) {
-    console.warn('获取私信预览失败:', error);
-    messagePreviews.value = [];
-  } finally {
-    messagePreviewLoading.value = false;
-  }
-}
-
-function handleNotificationMouseEnter() {
-  if (notificationPopoverHideTimer) clearTimeout(notificationPopoverHideTimer);
-  isNotificationPopoverVisible.value = true;
-  void fetchNotificationPreviews();
-}
-
-function handleNotificationMouseLeave() {
-  if (notificationPopoverHideTimer) clearTimeout(notificationPopoverHideTimer);
-  notificationPopoverHideTimer = setTimeout(() => {
-    if (props.sidebarMode && sidebarPanels.notifications?.contains(document.activeElement)) return;
-    isNotificationPopoverVisible.value = false;
-  }, 220);
-}
-
-function handleMessageMouseEnter() {
-  if (messagePopoverHideTimer) clearTimeout(messagePopoverHideTimer);
-  isMessagePopoverVisible.value = true;
-  void fetchMessagePreviews();
-}
-
-function handleMessageMouseLeave() {
-  if (messagePopoverHideTimer) clearTimeout(messagePopoverHideTimer);
-  messagePopoverHideTimer = setTimeout(() => {
-    if (props.sidebarMode && sidebarPanels.messages?.contains(document.activeElement)) return;
-    isMessagePopoverVisible.value = false;
-  }, 220);
-}
-
-function openMessagePopover() {
-  if (messagePopoverHideTimer) clearTimeout(messagePopoverHideTimer);
-  isMessagePopoverVisible.value = true;
-  void fetchMessagePreviews();
-}
-
-function openMessagesPage() {
-  isMessagePopoverVisible.value = false;
-  void router.push('/messages');
-}
-
-function openMessagePreview(preview: MessagePreview) {
-  const uid = getMessagePreviewPartnerUid(preview);
-  isMessagePopoverVisible.value = false;
-  if (!uid) {
-    void router.push('/messages');
-    return;
-  }
-  void router.push({ path: '/messages', query: { uid, open: String(Date.now()) } });
-}
-
-function openNotificationCenter() {
-  isNotificationPopoverVisible.value = false;
-  void router.push('/notifications');
-}
-
-async function openNotificationPreview(preview: NotificationPreview) {
-  const viewerUid = authStore.user?.uid;
-  const fromUid = String(preview.item.fromuid ?? preview.item.from_uid ?? '');
-  const externalUrl = getNotificationExternalUrl(preview.item);
-  const feedId = getNotificationFeedId(preview.item);
-  try {
-    let target: Parameters<typeof router.push>[0] | null = null;
-    if (/^\d+$/.test(fromUid) && Number(fromUid) < 9999 && preview.item.note_type) {
-      target = { path: '/notifications', query: { noteType: String(preview.item.note_type) } };
-    } else if (externalUrl) {
-      if (!await CoolapkTauriAPI.openUrl(externalUrl)) throw new Error('链接打开失败');
-    } else if (feedId) {
-      // 路由存在也可能对应已删除的动态，先确认接口还能返回详情。
-      const response = await CoolapkTauriAPI.getFeedDetail(feedId);
-      if (!response?.data) throw new Error('动态详情不可用');
-      if (authStore.user?.uid !== viewerUid) return;
-      appStore.setFeedDetailContext(feedId, preview.item);
-      target = `/feed/${feedId}`;
-    } else {
-      target = await resolveNotificationTargetRoute(
-        preview.item,
-        (name) => CoolapkTauriAPI.getProductDetailByName(name),
-      );
-      if (!target) {
-        if (authStore.user?.uid === viewerUid) {
-          await router.push({ path: '/notifications', query: { tab: preview.apiType } });
-          isNotificationPopoverVisible.value = false;
-        }
-        return;
-      }
-    }
-    if (authStore.user?.uid !== viewerUid) return;
-    if (target) {
-      const failure = await router.push(target);
-      if (!didNavigate(failure)) throw failure;
-    }
-  } catch (error) {
-    console.warn('打开通知失败:', error);
-    if (authStore.user?.uid === viewerUid) showToast('打开通知失败', 'error');
-    return;
-  }
-  if (authStore.user?.uid !== viewerUid) return;
-  markNotificationRead(preview.item, preview.category, viewerUid, true);
-  notificationPreviews.value = notificationPreviews.value.filter((item) => item.key !== preview.key);
-  isNotificationPopoverVisible.value = false;
-}
-
-function getNotificationPollIntervalMs(): number {
-  if (!settingsStore.settings.desktopNotifications) return NOTIFICATION_POLL_MIN_INTERVAL_MS;
-  const minutes = Math.max(1, Math.min(settingsStore.settings.notificationPollInterval || 1, 60));
-  return minutes * NOTIFICATION_POLL_MIN_INTERVAL_MS;
-}
-
-function getNextNotificationPollDelayMs(): number {
-  const baseInterval = getNotificationPollIntervalMs();
-  const maxDelay = Math.max(baseInterval, NOTIFICATION_POLL_MAX_BACKOFF_MS);
-  const backoffFactor = 2 ** Math.min(notificationPollFailureCount, 3);
-  return Math.min(baseInterval * backoffFactor, maxDelay);
-}
-
-function clearNotificationPollTimer() {
-  if (!notifTimer) return;
-  clearTimeout(notifTimer);
-  notifTimer = null;
-}
-
-function scheduleNotificationPoll(delayMs = getNextNotificationPollDelayMs()) {
-  clearNotificationPollTimer();
-  if (!notificationPollingActive || document.visibilityState !== 'visible') return;
-  notifTimer = setTimeout(() => {
-    notifTimer = null;
-    void runScheduledNotificationPoll();
-  }, Math.max(0, delayMs));
-}
-
-async function runScheduledNotificationPoll() {
-  const result = await fetchNotificationCount();
-  if (result === false) notificationPollFailureCount += 1;
-  if (result === true) notificationPollFailureCount = 0;
-  scheduleNotificationPoll();
-}
-
-async function pollNotificationCountNow() {
-  if (!notificationPollingActive || document.visibilityState !== 'visible') return;
-  clearNotificationPollTimer();
-  const result = await fetchNotificationCount();
-  if (result === false) notificationPollFailureCount += 1;
-  if (result === true) notificationPollFailureCount = 0;
-  scheduleNotificationPoll();
-}
-
-function startPolling() {
-  notificationPollFailureCount = 0;
-  scheduleNotificationPoll();
-}
-
-function handleWindowFocus() {
-  void pollNotificationCountNow();
-}
-
-function handleVisibilityChange() {
-  if (document.visibilityState === 'visible') {
-    void pollNotificationCountNow();
-    return;
-  }
-  clearNotificationPollTimer();
-}
-
-onMounted(() => {
-  notificationPollingActive = true;
-  startPolling();
-  void pollNotificationCountNow();
-  window.addEventListener('focus', handleWindowFocus);
-  document.addEventListener('visibilitychange', handleVisibilityChange);
-});
-
-onUnmounted(() => {
-  notificationPollingActive = false;
-  clearNotificationPollTimer();
-  if (notificationPopoverHideTimer) clearTimeout(notificationPopoverHideTimer);
-  if (messagePopoverHideTimer) clearTimeout(messagePopoverHideTimer);
-  window.removeEventListener('focus', handleWindowFocus);
-  document.removeEventListener('visibilitychange', handleVisibilityChange);
-});
-
-watch(
-  () => authStore.isLoggedIn,
-  () => {
-    notificationPreviews.value = [];
-    notificationPreviewLoadedAt = 0;
-    messagePreviews.value = [];
-    messagePreviewLoadedAt = 0;
-    isMessagePopoverVisible.value = false;
-    if (!authStore.isLoggedIn) notificationStore.reset();
-    void pollNotificationCountNow();
-  }
-);
-
-watch(
-  () => [
-    settingsStore.settings.notificationPollInterval,
-    settingsStore.settings.desktopNotifications,
-  ],
-  () => startPolling()
-);
-
-watch(
-  () => settingsStore.settings.likeNotificationMuteUntil,
-  (muteUntil) => {
-    notificationPreviewLoadedAt = 0;
-    if (isLikeNotificationMuted(muteUntil)) {
-      notificationPreviews.value = notificationPreviews.value.filter(
-        (preview) => preview.category !== 'like' && !isLikeNotificationItem(preview.item),
-      );
-    }
-  }
-);
-
-watch(
-  () => notificationStore.unreadCount,
-  (unreadCount) => {
-    void syncWindowsNotificationIcons(unreadCount);
-  },
-  { immediate: true }
-);
-
-const isPopoverVisible = ref(false);
-const profileTrigger = ref<HTMLButtonElement | null>(null);
-let popoverHideTimer: ReturnType<typeof setTimeout> | undefined;
-
-async function fetchUserDetailStats() {
-  if (!authStore.isLoggedIn || !authStore.user?.uid) return;
-  try {
-    const res: any = await CoolapkTauriAPI.getPublicUserSpace(String(authStore.user.uid));
-    const data = res?.data || res || {};
-    authStore.updateProfileStats({
-      ...data,
-      ...(data.userInfo || {})
-    });
-  } catch (e) {
-    console.warn('获取用户详细统计数据失败:', e);
-  }
-}
-
-function formatNum(n?: number): string {
-  if (!n) return '0';
-  if (n >= 10000) return (n / 10000).toFixed(1).replace(/\.0$/, '') + '万';
-  return String(n);
-}
-
-function getExpCurrent(u: any): number {
-  if (!u) return 0;
-  return Number(u.exp ?? u.experience ?? u.userExperience ?? 0);
-}
-
-function getExpMax(u: any): number {
-  if (!u) return 100;
-  const level = Number(u.level || 1);
-  const max = Number(u.maxExp ?? u.nextLevelExperience ?? u.next_level_experience ?? 0);
-  if (max > 0) return max;
-  const levelMap = [0, 50, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000];
-  return levelMap[level] || (level * 100);
-}
-
-function getExpPercent(u: any): number {
-  const current = getExpCurrent(u);
-  const max = getExpMax(u);
-  if (max <= 0) return 0;
-  const pct = Math.round((current / max) * 100);
-  return Math.min(100, Math.max(0, pct));
-}
-
-function handleMouseEnter() {
-  if (popoverHideTimer) clearTimeout(popoverHideTimer);
-  isPopoverVisible.value = true;
-  void fetchUserDetailStats();
-}
-
-function handleMouseLeave() {
-  if (popoverHideTimer) clearTimeout(popoverHideTimer);
-  popoverHideTimer = setTimeout(() => {
-    if (props.sidebarMode && sidebarPanels.account?.contains(document.activeElement)) return;
-    if (profileTrigger.value?.parentElement?.contains(document.activeElement)) return;
-    isPopoverVisible.value = false;
-  }, 220);
-}
-
-// 侧栏本身可滚动，浮层挂到 body 后使用触发项的实际位置，避免被侧栏裁切。
-const sidebarPreviewStyle = ref<{ left: string; top: string }>({ left: '0px', top: '0px' });
 const sidebarPanels: Partial<Record<SidebarPreview, HTMLElement>> = {};
-let sidebarPreview: { key: SidebarPreview; anchor: HTMLElement } | undefined;
-let sidebarPanelObserver: ResizeObserver | undefined;
+const isSidebarMode = () => Boolean(props.sidebarMode);
+const getSidebarPanel = (key: SidebarPreview) => sidebarPanels[key];
 
-function setSidebarPanel(key: SidebarPreview, element: Element | ComponentPublicInstance | null) {
-  if (element instanceof HTMLElement) sidebarPanels[key] = element;
-  else delete sidebarPanels[key];
-}
-
-function resetSidebarPreview() {
-  sidebarPanelObserver?.disconnect();
-  sidebarPreview = undefined;
-  isNotificationPopoverVisible.value = false;
-  isMessagePopoverVisible.value = false;
-  isPopoverVisible.value = false;
-}
-
-async function openSidebarPreview(key: SidebarPreview, anchor: HTMLElement, focus: boolean) {
-  if (!props.sidebarMode) return;
-  if (sidebarPreview?.key !== key) resetSidebarPreview();
-  const preview = { key, anchor };
-  sidebarPreview = preview;
-  const sidebar = anchor.closest('.main-sidebar');
-  const panelLeft = () => (sidebar ?? anchor).getBoundingClientRect().right + 8;
-  sidebarPreviewStyle.value = { left: `${panelLeft()}px`, top: `${anchor.getBoundingClientRect().top}px` };
-  if (key === 'notifications') handleNotificationMouseEnter();
-  if (key === 'messages') handleMessageMouseEnter();
-  if (key === 'account') handleMouseEnter();
-  await nextTick();
-  const panel = sidebarPanels[key];
-  if (sidebarPreview !== preview || !panel) return;
-  const position = () => {
-    if (sidebarPreview !== preview) return;
-    const current = anchor.getBoundingClientRect();
-    sidebarPreviewStyle.value = {
-      left: `${Math.max(8, Math.min(panelLeft(), window.innerWidth - panel.offsetWidth - 8))}px`,
-      top: `${Math.max(8, Math.min(current.top, window.innerHeight - panel.offsetHeight - 8))}px`,
-    };
-  };
-  position();
-  sidebarPanelObserver?.disconnect();
-  if (typeof ResizeObserver !== 'undefined') {
-    sidebarPanelObserver = new ResizeObserver(position);
-    sidebarPanelObserver.observe(panel);
-  }
-  if (focus) panel.focus();
-}
-
-function dismissSidebarPreview(event: KeyboardEvent) {
-  if (!props.sidebarMode || !sidebarPreview) return;
-  event.preventDefault();
-  event.stopPropagation();
-  const { anchor } = sidebarPreview;
-  resetSidebarPreview();
-  anchor.focus();
-}
-
-function handleSidebarPanelFocusOut(event: FocusEvent) {
-  if (!props.sidebarMode || !sidebarPreview) return;
-  const panel = event.currentTarget as HTMLElement;
-  if (!(event.relatedTarget instanceof Node) || !panel.contains(event.relatedTarget)) resetSidebarPreview();
-}
-
-function closeSidebarPreview(key: SidebarPreview, event?: KeyboardEvent) {
-  if (sidebarPreview?.key !== key) return;
-  if (event) {
-    dismissSidebarPreview(event);
-    return;
-  }
-  if (key === 'notifications') handleNotificationMouseLeave();
-  if (key === 'messages') handleMessageMouseLeave();
-  if (key === 'account') handleMouseLeave();
-}
-
-watch(() => [props.sidebarMode, route.fullPath], () => { if (sidebarPreview) resetSidebarPreview(); });
-watch([isNotificationPopoverVisible, isMessagePopoverVisible, isPopoverVisible], states => {
-  if (sidebarPreview && !states.some(Boolean)) resetSidebarPreview();
+const {
+  isNotificationPopoverVisible,
+  notificationPreviewLoading,
+  notificationPreviews,
+  isMessagePopoverVisible,
+  messagePreviewLoading,
+  messagePreviews,
+  handleNotificationMouseEnter,
+  handleNotificationMouseLeave,
+  handleMessageMouseEnter,
+  handleMessageMouseLeave,
+  openMessagesPage,
+  openMessagePreview,
+  openNotificationCenter,
+  openNotificationPreview,
+  getNotificationPreviewAvatar,
+  getNotificationPreviewUsername,
+  getNotificationPreviewText,
+  getMessagePreviewAvatar,
+  getMessagePreviewUsername,
+  getMessagePreviewTime,
+  getMessagePreviewText,
+  getMessagePreviewUnreadLabel,
+} = useTopBarNotifications({
+  router,
+  sidebarMode: isSidebarMode,
+  getSidebarPanel,
 });
-onUnmounted(() => {
-  sidebarPanelObserver?.disconnect();
-  if (popoverHideTimer) clearTimeout(popoverHideTimer);
+
+const {
+  isPopoverVisible,
+  profileTrigger,
+  formatNum,
+  getExpCurrent,
+  getExpMax,
+  getExpPercent,
+  handleMouseEnter,
+  handleMouseLeave,
+  handleProfileTrigger,
+  handleProfileFocusOut,
+  closeProfileFromKeyboard,
+  handleMenuClick,
+  handleGuestLogin,
+  handleLogout,
+} = useTopBarAccountMenu({
+  router,
+  sidebarMode: isSidebarMode,
+  getSidebarPanel,
 });
+
+const {
+  sidebarPreviewStyle,
+  setSidebarPanel,
+  openSidebarPreview,
+  closeSidebarPreview,
+  dismissSidebarPreview,
+  handleSidebarPanelFocusOut,
+} = useSidebarPreviewPositioning({
+  sidebarMode: isSidebarMode,
+  routeFullPath: () => route.fullPath,
+  sidebarPanels,
+  visibility: {
+    notifications: isNotificationPopoverVisible,
+    messages: isMessagePopoverVisible,
+    account: isPopoverVisible,
+  },
+  handlers: {
+    openNotifications: handleNotificationMouseEnter,
+    closeNotifications: handleNotificationMouseLeave,
+    openMessages: handleMessageMouseEnter,
+    closeMessages: handleMessageMouseLeave,
+    openAccount: handleMouseEnter,
+    closeAccount: handleMouseLeave,
+  },
+});
+
 defineExpose({ openSidebarPreview, closeSidebarPreview });
-
-function handleProfileTrigger(event: MouseEvent) {
-  // 键盘和辅助技术激活按钮时可以展开账号浮层，再用 Tab 访问其中的操作。
-  if (event.detail === 0 || authStore.isWebDemo) {
-    if (isPopoverVisible.value) isPopoverVisible.value = false;
-    else handleMouseEnter();
-    return;
-  }
-  isPopoverVisible.value = false;
-  handleUserClick();
-}
-
-function handleProfileFocusOut(event: FocusEvent) {
-  const wrapper = event.currentTarget as HTMLElement;
-  if (!(event.relatedTarget instanceof Node) || !wrapper.contains(event.relatedTarget)) {
-    isPopoverVisible.value = false;
-  }
-}
-
-function closeProfileFromKeyboard(event: KeyboardEvent) {
-  if (!isPopoverVisible.value) return;
-  event.preventDefault();
-  event.stopPropagation();
-  isPopoverVisible.value = false;
-  profileTrigger.value?.focus();
-}
-
-function handleMenuClick(path: string) {
-  isPopoverVisible.value = false;
-  router.push(path);
-}
-
-function handleGuestLogin() {
-  isPopoverVisible.value = false;
-  authStore.openLoginModal();
-}
-
-function handleLogout() {
-  isPopoverVisible.value = false;
-  authStore.logout();
-}
-
-function navigateTo(path: string) {
-  router.push(path);
-}
-
-function handleUserClick() {
-  if (authStore.isLoggedIn) {
-    router.push('/user/me');
-  } else {
-    authStore.openLoginModal();
-  }
-}
 </script>
 
 <style scoped>
