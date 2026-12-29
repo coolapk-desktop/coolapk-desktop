@@ -556,14 +556,10 @@
 
 <script setup lang="ts">
 import { vPullRefresh } from '../directives/pullRefresh';
-import { ref, computed, onDeactivated, onMounted, watch } from 'vue';
+import { ref, onDeactivated, onMounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { isWebBuild, renewSession } from '../api/runtime';
-import { CoolapkTauriAPI } from '../api/coolapk';
-import { triggerHapticFeedback } from '../utils/haptics';
-import { useAppStore } from '../stores/app';
-import { useAuthStore } from '../stores/auth';
-import { useDownloadStore, type EnqueueResult } from '../stores/downloads';
+import { isWebBuild } from '../api/runtime';
+import { useDownloadStore } from '../stores/downloads';
 import AppButton from '../components/common/AppButton.vue';
 import AppImage from '../components/common/AppImage.vue';
 import AppDialog from '../components/common/AppDialog.vue';
@@ -571,970 +567,179 @@ import NodeFollowersDialog from '../components/user/NodeFollowersDialog.vue';
 import AddAppToAlbumDialog from '../components/app/AddAppToAlbumDialog.vue';
 import AppRatingUsersDialog from '../components/app/AppRatingUsersDialog.vue';
 import GiftClaimButton from '../components/app/GiftClaimButton.vue';
-import { getGiftStock } from '../utils/gameGifts';
 import PrivateShareDialog from '../components/feed/PrivateShareDialog.vue';
-import { parsePrivateFeedCard } from '../utils/privateFeedCard';
 import FeedCard from '../components/feed/FeedCard.vue';
 import FeedCommentSection from '../components/feed/FeedCommentSection.vue';
 import LoadingState from '../components/common/LoadingState.vue';
 import EmptyState from '../components/common/EmptyState.vue';
 import ErrorState from '../components/common/ErrorState.vue';
-import { renderCoolapkRichText } from '../utils/richText';
 import { handleAnchorClick } from '../utils/anchorClick';
-import { getErrorMessage } from '../utils/errors';
-import { showToast } from '../utils/toast';
-import { captureImageViewerAnchor } from '../utils/imageViewerTransform';
-import type { RelatedApp, RelatedAlbum } from '../types/appDetail';
 import { usePageTabTitle } from '../composables/usePageTabTitle';
+import {
+  albumAppCountOf,
+  albumAuthorOf,
+  albumCoverOf,
+  albumDescOf,
+  albumIdOf,
+  albumTitleOf,
+  formatAlbumCount,
+  giftDesc,
+  giftLogo,
+  giftStockInfo,
+  giftTitle,
+  permissionDesc,
+  permissionName,
+  recommendIcon,
+  recommendMeta,
+  recommendName,
+  versionCodeOf,
+  versionDate,
+  versionLog,
+  versionName,
+  versionSize,
+} from './appDetail/appDetailFormatters';
+import { useAppDetailMetadata } from './appDetail/useAppDetailMetadata';
+import { useAppDetailTabs } from './appDetail/useAppDetailTabs';
 
 const route = useRoute();
 const router = useRouter();
-const appStore = useAppStore();
-const authStore = useAuthStore();
 const downloadStore = useDownloadStore();
 // 每个完整路径对应独立缓存实例，固定本实例的路由参数，避免页面隐藏后响应其他路由。
 const packageName = ref((route.params.packageName as string) || '');
-
-
 const loading = ref(false);
 const appInfo = ref<any>(null);
-const followersOpen = ref(false);
-const ratingUsersOpen = ref(false);
-const albumPickerOpen = ref(false);
-const privateShareOpen = ref(false);
 
-function openPrivateShare() {
-  if (!authStore.isLoggedIn) { authStore.openLoginModal(); return; }
-  privateShareOpen.value = true;
-}
-
-function openAlbumPicker() {
-  if (!authStore.isLoggedIn) { authStore.openLoginModal(); return; }
-  albumPickerOpen.value = true;
-}
-
-function refreshRelatedAlbumsAfterSave() {
-  if (activeDetailTab.value === 'relatedAlbums') void loadRelatedAlbums(true);
-}
-const followersApkId = computed(() => String(appInfo.value?.apkId || appInfo.value?.apkid || appInfo.value?.aid || appInfo.value?.id || '').match(/^[1-9]\d*$/)?.[0] || '');
-watch(packageName, () => { followersOpen.value = false; ratingUsersOpen.value = false; albumPickerOpen.value = false; privateShareOpen.value = false; });
-const isFollowed = ref(false);
-const followLoading = ref(false);
-const followAccount = computed(() => authStore.isLoggedIn ? String(authStore.user?.uid ?? '') : null);
-let detailRequest = 0;
-const isFavorited = ref(false);
-const favoriteLoading = ref(false);
-
-const downloadLoading = ref(false);
-const qrLoading = ref(false);
-const qrImageUrl = ref('');
-
-const activeDetailTab = ref('detail');
-const detailTabs = [
-  { key: 'detail', label: '应用详情' },
-  { key: 'versions', label: '版本历史' },
-  { key: 'discoverers', label: '发现者' },
-  { key: 'discussions', label: '讨论' },
-  { key: 'comments', label: '评论' },
-  { key: 'gifts', label: '礼包' },
-  { key: 'permissions', label: '权限' },
-  { key: 'relatedApps', label: '相关应用' },
-  { key: 'relatedAlbums', label: '相关专辑' },
-];
-
-const discussionFeeds = ref<any[]>([]);
-type AppFeedSort = 'lastupdate_desc' | 'dateline_desc' | 'popular';
-const appFeedSortOptions: { value: AppFeedSort; label: string }[] = [
-  { value: 'lastupdate_desc', label: '最近回复' },
-  { value: 'dateline_desc', label: '最新发布' },
-  { value: 'popular', label: '热门' },
-];
-const discussionsSort = ref<AppFeedSort>('lastupdate_desc');
-const commentsSort = ref<AppFeedSort>('dateline_desc');
-const apkComments = ref<any[]>([]);
-const commentsPage = ref(1);
-const commentsLoading = ref(false);
-const commentsNoMore = ref(false);
-const commentsError = ref('');
-const commentSubmitting = ref(false);
-
-function handleFeedDeleted(id: string | number) {
-  discussionFeeds.value = discussionFeeds.value.filter((f: any) => String(f.id) !== String(id));
-}
-const discussionsPage = ref(1);
-const discussionsLoading = ref(false);
-const discussionsNoMore = ref(false);
-const discussionsError = ref('');
-
-const versionsList = ref<any[]>([]);
-const versionCompareOpen = ref(false);
-const comparisonSelection = ref([0, 1]);
-const versionCompareDiffs = computed(() => {
-  const left = versionsList.value[comparisonSelection.value[0]];
-  const right = versionsList.value[comparisonSelection.value[1]];
-  if (!left || !right) return { code: false, date: false, size: false };
-  return {
-    code: versionCodeOf(left) !== versionCodeOf(right),
-    date: versionDate(left) !== versionDate(right),
-    size: versionSize(left) !== versionSize(right),
-  };
+const meta = useAppDetailMetadata({
+  router,
+  packageName,
+  loading,
+  appInfo,
+  onShouldLoadRecommendations: () => tabs.loadRecommendationsIfEmpty(),
+  onFollowAccountChanged: () => tabs.resetGiftsForAccountSwitch(),
 });
 
-function openVersionCompare() {
-  // 沿用版本历史里的条目，按索引区分同名但版本号不同的更新包。
-  comparisonSelection.value = [0, 1];
-  versionCompareOpen.value = true;
-}
-watch(versionsList, () => { versionCompareOpen.value = false; });
-const versionsLoading = ref(false);
-const versionsError = ref('');
+const {
+  followersOpen,
+  ratingUsersOpen,
+  albumPickerOpen,
+  privateShareOpen,
+  followersApkId,
+  isFollowed,
+  followLoading,
+  followAccount,
+  isFavorited,
+  favoriteLoading,
+  downloadLoading,
+  qrLoading,
+  qrImageUrl,
+  isCopied,
+  logoUrl,
+  appTitle,
+  privateAppCard,
+  appVersion,
+  developerName,
+  apkSize,
+  updateTime,
+  ratingScore,
+  ratingCount,
+  myRating,
+  downloadCount,
+  starList,
+  appCategory,
+  screenshots,
+  formattedDescription,
+  formattedChangeLog,
+  permissionEntries,
+  openPrivateShare,
+  openAlbumPicker,
+  applyAppRating,
+  copyPackageName,
+  fetchAppDetail,
+  openViewer,
+  handleDownload,
+  handleVersionDownload,
+  handleShowQr,
+  closeQrModal,
+  toggleFavorite,
+  toggleFollow,
+  goApp,
+  goUser,
+  goAlbum,
+  resetDialogsOnDeactivated,
+} = meta;
 
-const discoverersList = ref<any[]>([]);
-const discoverersPage = ref(1);
-const discoverersLoading = ref(false);
-const discoverersNoMore = ref(false);
-const discoverersError = ref('');
-
-const giftsList = ref<any[]>([]);
-const giftsPage = ref(1);
-let giftsFirstItem = '';
-let giftsLastItem = '';
-const giftsLoading = ref(false);
-let giftsRequest = 0;
-const giftsNoMore = ref(false);
-const giftsError = ref('');
-
-const relatedAppsList = ref<RelatedApp[]>([]);
-const relatedAppsPage = ref(1);
-const relatedAppsLoading = ref(false);
-const relatedAppsNoMore = ref(false);
-const relatedAppsError = ref('');
-
-const relatedAlbumsList = ref<RelatedAlbum[]>([]);
-const relatedAlbumsPage = ref(1);
-const relatedAlbumsLoading = ref(false);
-const relatedAlbumsNoMore = ref(false);
-const relatedAlbumsError = ref('');
-
-const recommendList = ref<any[]>([]);
-const recommendLoading = ref(false);
-const recommendError = ref('');
-
-const logoUrl = computed(() => appInfo.value?.apkRomIcon || appInfo.value?.logo || appInfo.value?.icon || '');
-const appTitle = computed(() => appInfo.value?.title || appInfo.value?.shorttitle || packageName.value);
-const privateAppCard = computed(() => parsePrivateFeedCard({ type: 'apk', url: '/apk/' + packageName.value, pic: logoUrl.value, title: appTitle.value, sub_title: '酷安应用' }));
 usePageTabTitle(appTitle);
-const appVersion = computed(() => appInfo.value?.apkversionname || appInfo.value?.versionName || appInfo.value?.version || '');
-const developerName = computed(() => String(appInfo.value?.developername || appInfo.value?.developerName || '').trim());
-const apkSize = computed(() => appInfo.value?.apksize || appInfo.value?.apkSizeFormatted || appInfo.value?.size || '未知大小');
-const updateTime = computed(() => {
-  const raw = appInfo.value?.lastupdate || appInfo.value?.lastUpdateFormatted || appInfo.value?.update_time;
-  if (typeof raw === 'number') {
-    const d = new Date(raw * 1000);
-    if (!isNaN(d.getTime())) {
-      const pad = (n: number) => String(n).padStart(2, '0');
-      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-    }
-  }
-  return raw || '近期更新';
+
+const tabs = useAppDetailTabs({
+  packageName,
+  loading,
+  appInfo,
+  followersApkId,
 });
 
-const ratingScore = computed(() => {
-  const score = String(appInfo.value?.score ?? appInfo.value?.rating ?? '').trim();
-  return score && Number.isFinite(Number(score)) ? score : '—';
-});
-const ratingCount = computed(() => {
-  const count = appInfo.value?.votenum ?? appInfo.value?.score_count ?? appInfo.value?.rating_count;
-  return count !== undefined && count !== null && count !== '' && Number.isFinite(Number(count)) ? Number(count) : null;
-});
-const myRating = computed(() => {
-  const value = Number(appInfo.value?.userAction?.rating);
-  return Number.isInteger(value) && value >= 1 && value <= 5 ? value : 0;
-});
-
-function applyAppRating(value: number, data?: { score?: string; votenum?: string }) {
-  if (!appInfo.value) return;
-  const info = appInfo.value;
-  info.userAction = { ...info.userAction, rating: value };
-  if (data?.score != null) info.score = data.score;
-  if (data?.votenum != null) info.votenum = data.votenum;
-}
-const downloadCount = computed(() => appInfo.value?.downCount || appInfo.value?.downCountFormatted || appInfo.value?.down_count || '10万+');
-
-// 归一化为 5 星制评分 (0.0 ~ 5.0)
-const starScore = computed(() => {
-  const raw = parseFloat(String(ratingScore.value)) || 0;
-  if (raw > 5) return Number((raw / 2).toFixed(1));
-  return Number(raw.toFixed(1));
-});
-
-// 计算 5 颗星每颗星的类型：full / half / empty
-const starList = computed(() => {
-  const score = starScore.value;
-  const stars: ('full' | 'half' | 'empty')[] = [];
-  for (let i = 1; i <= 5; i++) {
-    if (score >= i) {
-      stars.push('full');
-    } else if (score >= i - 0.7) {
-      stars.push('half');
-    } else {
-      stars.push('empty');
-    }
-  }
-  return stars;
-});
-
-const appCategory = computed(() => {
-  return (
-    appInfo.value?.category_title
-    || appInfo.value?.category
-    || appInfo.value?.tag
-    || appInfo.value?.apk_type_title
-    || '精选应用'
-  );
-});
-
-const isCopied = ref(false);
-async function copyPackageName() {
-  if (!packageName.value) return;
-  try {
-    await navigator.clipboard.writeText(packageName.value);
-    isCopied.value = true;
-    showToast('包名已复制到剪贴板');
-    setTimeout(() => {
-      isCopied.value = false;
-    }, 2000);
-  } catch {
-    showToast(`包名: ${packageName.value}`);
-  }
-}
-
-const screenshots = computed<string[]>(() => {
-  const raw = appInfo.value?.screenList || appInfo.value?.screenshots || appInfo.value?.screenArr || appInfo.value?.screenshot || appInfo.value?.screen || [];
-  if (Array.isArray(raw)) return raw;
-  if (typeof raw === 'string') return raw.split(',').filter(Boolean);
-  return [];
-});
-
-const formattedDescription = computed(() => {
-  const text = appInfo.value?.description || appInfo.value?.intro || '暂无应用简介描述。';
-  // 应用简介/更新日志是开发者可控内容，必须走安全化渲染（去标签防注入）
-  return renderCoolapkRichText(text);
-});
-
-const formattedChangeLog = computed(() => {
-  const text = appInfo.value?.changeLog || appInfo.value?.changelog || '';
-  return renderCoolapkRichText(text);
-});
-
-async function fetchAppDetail() {
-  if (!packageName.value) return;
-  const account = followAccount.value;
-  const request = ++detailRequest;
-  loading.value = true;
-  try {
-    const res = await CoolapkTauriAPI.getAppDetail(packageName.value);
-    if (request !== detailRequest || account !== followAccount.value) return;
-    const data = res?.data || res;
-    if (data) {
-      appInfo.value = data;
-      isFollowed.value = account !== null && Number(data.userAction?.follow ?? 0) > 0;
-      // 实测旧 follow 字段不会随收藏单同步，重新进入页面必须查询真实归属。
-      isFavorited.value = false;
-      if (authStore.isLoggedIn && data.id) {
-        const status = await CoolapkTauriAPI.getApkCollectionStatus(String(data.id));
-        if (request !== detailRequest || account !== followAccount.value) return;
-        isFavorited.value = Array.isArray(status?.data) && status.data.some((collection: any) => [true, 1, '1'].includes(collection.isBeCollected ?? collection.is_be_collected));
-      }
-      if (recommendList.value.length === 0 && !recommendLoading.value) {
-        loadRecommendations();
-      }
-    }
-  } catch (err) {
-    console.warn('App detail fetch error', err);
-  } finally {
-    if (request === detailRequest) loading.value = false;
-  }
-}
-
-async function loadDiscussions(reset: boolean = false) {
-  if (!packageName.value || discussionsLoading.value) return;
-  if (!reset && discussionsNoMore.value) return;
-
-  if (reset) {
-    discussionsPage.value = 1;
-    discussionsNoMore.value = false;
-    discussionFeeds.value = [];
-    discussionsError.value = '';
-  }
-
-  discussionsLoading.value = true;
-
-  try {
-    const res = await CoolapkTauriAPI.getApkFeeds(packageName.value, discussionsSort.value, discussionsPage.value);
-    const data = res?.data || [];
-    const items = Array.isArray(data) ? data : [];
-
-    if (items.length === 0) {
-      discussionsNoMore.value = true;
-    } else {
-      if (reset) {
-        discussionFeeds.value = items;
-      } else {
-        discussionFeeds.value.push(...items);
-      }
-      discussionsPage.value++;
-    }
-  } catch (err: any) {
-    discussionsError.value = err?.message || '加载讨论失败';
-  } finally {
-    discussionsLoading.value = false;
-  }
-}
-
-async function loadApkComments(reset: boolean = false) {
-  if (!packageName.value || commentsLoading.value) return;
-  if (!reset && commentsNoMore.value) return;
-
-  if (reset) {
-    commentsPage.value = 1;
-    commentsNoMore.value = false;
-    apkComments.value = [];
-    commentsError.value = '';
-  }
-
-  commentsLoading.value = true;
-  try {
-    const res = await CoolapkTauriAPI.getApkComments(packageName.value, commentsSort.value, commentsPage.value);
-    const data = res?.data || [];
-    const items = Array.isArray(data) ? data : [];
-    if (items.length === 0) {
-      commentsNoMore.value = true;
-    } else {
-      apkComments.value.push(...items);
-      commentsPage.value += 1;
-    }
-  } catch (err: any) {
-    commentsError.value = getErrorMessage(err, '应用评论加载失败');
-  } finally {
-    commentsLoading.value = false;
-  }
-}
-
-function selectDiscussionsSort(sort: AppFeedSort) {
-  if (discussionsLoading.value || discussionsSort.value === sort) return;
-  discussionsSort.value = sort;
-  void loadDiscussions(true);
-}
-
-function selectCommentsSort(sort: AppFeedSort) {
-  if (commentsLoading.value || commentsSort.value === sort) return;
-  commentsSort.value = sort;
-  void loadApkComments(true);
-}
-
-async function sendAppComment(message: string) {
-  if (!authStore.isLoggedIn) {
-    authStore.openLoginModal();
-    return;
-  }
-  if (!packageName.value || commentSubmitting.value) return;
-
-  commentSubmitting.value = true;
-  try {
-    // 应用评论写接口要求应用数字 ID；详情接口同时返回 packageName 与 id，不能把包名直接当 id 提交。
-    const appId = String(appInfo.value?.id || appInfo.value?.aid || appInfo.value?.entityId || packageName.value);
-    await CoolapkTauriAPI.commentApk(appId, message.trim());
-    await loadApkComments(true);
-    showToast('应用评论发表成功');
-  } catch (err: any) {
-    showToast(getErrorMessage(err, '应用评论发表失败'), 'error');
-  } finally {
-    commentSubmitting.value = false;
-  }
-}
-
-async function loadVersions() {
-  if (!packageName.value || versionsLoading.value) return;
-  versionsLoading.value = true;
-  versionsError.value = '';
-  try {
-    const res = await CoolapkTauriAPI.getDownloadVersionList(packageName.value);
-    const data = res?.data || [];
-    versionsList.value = Array.isArray(data) ? data : [];
-  } catch (err: any) {
-    versionsError.value = err?.message || '加载版本历史失败';
-  } finally {
-    versionsLoading.value = false;
-  }
-}
-
-async function loadDiscoverers(reset: boolean = false) {
-  if (!packageName.value || discoverersLoading.value) return;
-  if (!reset && discoverersNoMore.value) return;
-
-  if (reset) {
-    discoverersPage.value = 1;
-    discoverersNoMore.value = false;
-    discoverersList.value = [];
-    discoverersError.value = '';
-  }
-
-  discoverersLoading.value = true;
-
-  try {
-    const res = await CoolapkTauriAPI.getApkDiscoverers(packageName.value, discoverersPage.value);
-    const data = res?.data || [];
-    const items = Array.isArray(data) ? data : [];
-
-    if (items.length === 0) {
-      discoverersNoMore.value = true;
-    } else {
-      if (reset) {
-        discoverersList.value = items;
-      } else {
-        discoverersList.value.push(...items);
-      }
-      discoverersPage.value++;
-    }
-  } catch (err: any) {
-    discoverersError.value = err?.message || '加载发现者失败';
-  } finally {
-    discoverersLoading.value = false;
-  }
-}
-
-function giftStockInfo(gift: any) {
-  return gift && typeof gift === 'object' ? getGiftStock(gift) : null;
-}
-
-function handleAppGiftClaimed(gift: any) {
-  gift.isGet = 1;
-  const stock = giftStockInfo(gift);
-  if (stock && stock.remaining > 0) {
-    gift.useCount = String(stock.used + 1);
-  }
-}
-
-async function loadGifts(reset: boolean = false) {
-  const targetApkId = followersApkId.value || (!loading.value ? packageName.value : '');
-  if (!targetApkId || giftsLoading.value) return;
-  if (!reset && giftsNoMore.value) return;
-
-  if (reset) {
-    giftsPage.value = 1;
-    giftsFirstItem = '';
-    giftsLastItem = '';
-    giftsNoMore.value = false;
-    giftsList.value = [];
-    giftsError.value = '';
-  }
-
-  giftsLoading.value = true;
-  const request = ++giftsRequest;
-
-  try {
-    // 官方 /v6/apk/giftList 使用应用数字 apkId 并带首尾游标翻页。
-    const res = await CoolapkTauriAPI.getApkGiftList(targetApkId, giftsPage.value, giftsFirstItem, giftsLastItem);
-    if (request !== giftsRequest) return;
-    if (res?.code !== 200 || !Array.isArray(res.data)) throw new Error(res?.message || '加载礼包失败');
-    const items = res.data;
-
-    if (items.length === 0) {
-      giftsNoMore.value = true;
-    } else {
-      const existingIds = new Set(reset ? [] : giftsList.value.map(item => String(item?.id ?? item?.entityId ?? '')));
-      const fresh = items.filter((item: any) => {
-        const key = String(item?.id ?? item?.entityId ?? '');
-        if (!key) return true;
-        if (existingIds.has(key)) return false;
-        existingIds.add(key);
-        return true;
-      });
-      const nextLast = String(items.at(-1)?.id ?? items.at(-1)?.entityId ?? '');
-      if (!giftsFirstItem && items[0]) giftsFirstItem = String(items[0]?.id ?? items[0]?.entityId ?? '');
-      const progressed = fresh.length > 0 && (!nextLast || nextLast !== giftsLastItem);
-      if (nextLast) giftsLastItem = nextLast;
-      if (reset) {
-        giftsList.value = fresh;
-      } else {
-        giftsList.value.push(...fresh);
-      }
-      if (!progressed) {
-        giftsNoMore.value = true;
-      } else {
-        giftsPage.value++;
-      }
-    }
-  } catch (err: any) {
-    if (request === giftsRequest) giftsError.value = err?.message || '加载礼包失败';
-  } finally {
-    if (request === giftsRequest) giftsLoading.value = false;
-  }
-}
-
-watch(followersApkId, (nextId, prevId) => {
-  if (nextId && nextId !== prevId && activeDetailTab.value === 'gifts') {
-    void loadGifts(true);
-  }
-});
-
-async function loadRelatedApps(reset: boolean = false) {
-  if (!packageName.value || relatedAppsLoading.value) return;
-  if (!reset && relatedAppsNoMore.value) return;
-
-  if (reset) {
-    relatedAppsPage.value = 1;
-    relatedAppsNoMore.value = false;
-    relatedAppsList.value = [];
-    relatedAppsError.value = '';
-  }
-
-  relatedAppsLoading.value = true;
-
-  try {
-    const res = await CoolapkTauriAPI.getApkRelatedApps(packageName.value, relatedAppsPage.value);
-    const data = res?.data || [];
-    const items = Array.isArray(data) ? data : [];
-
-    if (items.length === 0) {
-      relatedAppsNoMore.value = true;
-    } else {
-      if (reset) {
-        relatedAppsList.value = items;
-      } else {
-        relatedAppsList.value.push(...items);
-      }
-      relatedAppsPage.value++;
-    }
-  } catch (err: any) {
-    relatedAppsError.value = err?.message || '加载相关应用失败';
-  } finally {
-    relatedAppsLoading.value = false;
-  }
-}
-
-async function loadRelatedAlbums(reset: boolean = false) {
-  if (!packageName.value || relatedAlbumsLoading.value) return;
-  if (!reset && relatedAlbumsNoMore.value) return;
-
-  if (reset) {
-    relatedAlbumsPage.value = 1;
-    relatedAlbumsNoMore.value = false;
-    relatedAlbumsList.value = [];
-    relatedAlbumsError.value = '';
-  }
-
-  relatedAlbumsLoading.value = true;
-
-  try {
-    const res = await CoolapkTauriAPI.searchAlbums(packageName.value, relatedAlbumsPage.value);
-    const data = res?.data || [];
-    const items = Array.isArray(data) ? data : [];
-
-    if (items.length === 0) {
-      relatedAlbumsNoMore.value = true;
-    } else {
-      if (reset) {
-        relatedAlbumsList.value = items;
-      } else {
-        relatedAlbumsList.value.push(...items);
-      }
-      relatedAlbumsPage.value++;
-    }
-  } catch (err: any) {
-    relatedAlbumsError.value = err?.message || '加载相关专辑失败';
-  } finally {
-    relatedAlbumsLoading.value = false;
-  }
-}
-
-async function loadRecommendations() {
-  if (recommendLoading.value) return;
-  recommendLoading.value = true;
-  recommendError.value = '';
-  try {
-    const res = await CoolapkTauriAPI.getApkRecommendList('1', '推荐', 1);
-    const data = res?.data || [];
-    const items = Array.isArray(data) ? data : [];
-    recommendList.value = items.filter((item: any) => item.packageName || item.title || item.appName);
-  } catch (err: any) {
-    recommendError.value = err?.message || '加载推荐失败';
-  } finally {
-    recommendLoading.value = false;
-  }
-}
-
-function selectDetailTab(key: string) {
-  activeDetailTab.value = key;
-  if (key === 'discussions' && discussionFeeds.value.length === 0) {
-    loadDiscussions(true);
-  } else if (key === 'versions' && versionsList.value.length === 0) {
-    loadVersions();
-  } else if (key === 'discoverers' && discoverersList.value.length === 0) {
-    loadDiscoverers(true);
-  } else if (key === 'gifts' && giftsList.value.length === 0) {
-    loadGifts(true);
-  } else if (key === 'comments' && apkComments.value.length === 0) {
-    loadApkComments(true);
-  } else if (key === 'relatedApps' && relatedAppsList.value.length === 0) {
-    loadRelatedApps(true);
-  } else if (key === 'relatedAlbums' && relatedAlbumsList.value.length === 0) {
-    loadRelatedAlbums(true);
-  }
-}
-
-function handlePageScroll(e: Event) {
-  const el = e.target as HTMLElement;
-  if (!el) return;
-  if (el.scrollHeight - el.scrollTop - el.clientHeight < 200) {
-    if (activeDetailTab.value === 'discussions') {
-      if (!discussionsLoading.value && !discussionsNoMore.value) {
-        loadDiscussions(false);
-      }
-    } else if (activeDetailTab.value === 'discoverers') {
-      if (!discoverersLoading.value && !discoverersNoMore.value) {
-        loadDiscoverers(false);
-      }
-    } else if (activeDetailTab.value === 'gifts') {
-      if (!giftsLoading.value && !giftsNoMore.value) {
-        loadGifts(false);
-      }
-    } else if (activeDetailTab.value === 'comments') {
-      if (!commentsLoading.value && !commentsNoMore.value) {
-        loadApkComments(false);
-      }
-    } else if (activeDetailTab.value === 'relatedApps') {
-      if (!relatedAppsLoading.value && !relatedAppsNoMore.value) {
-        loadRelatedApps(false);
-      }
-    } else if (activeDetailTab.value === 'relatedAlbums') {
-      if (!relatedAlbumsLoading.value && !relatedAlbumsNoMore.value) {
-        loadRelatedAlbums(false);
-      }
-    }
-  }
-}
-
-function openViewer(idx: number, event?: MouseEvent) {
-  if (screenshots.value.length > 0) {
-    const sourceEl = event?.currentTarget instanceof HTMLElement ? event.currentTarget : null;
-    captureImageViewerAnchor(sourceEl, screenshots.value[idx] || '');
-    appStore.openImageViewer(screenshots.value, idx);
-  }
-}
-
-function extractUrl(data: any, keys: string[]): string {
-  if (!data) return '';
-  if (typeof data === 'string') return data;
-  if (typeof data !== 'object') return '';
-  for (const key of keys) {
-    const v = data[key];
-    if (typeof v === 'string' && v) return v;
-  }
-  return '';
-}
-
-async function handleDownload() {
-  if (!packageName.value || downloadLoading.value) return;
-  downloadLoading.value = true;
-  try {
-    const download = {
-      title: appTitle.value,
-      packageName: packageName.value,
-      versionName: String(appVersion.value || ''),
-      versionCode: appInfo.value?.versioncode || appInfo.value?.versionCode || appInfo.value?.version_code || appInfo.value?.apkversioncode || appInfo.value?.apkVersionCode || appInfo.value?.apk_version_code || '',
-      apkId: appInfo.value?.aid || appInfo.value?.id || appInfo.value?.apkid || appInfo.value?.apkId || appInfo.value?.entityId || '',
-      logoUrl: logoUrl.value,
-      extraAnalysisData: appInfo.value?.extraAnalysisData || appInfo.value?.extra_analysis_data || '',
-      total: Number(appInfo.value?.apksize || appInfo.value?.size || 0) || 0,
-    };
-    if (isWebBuild) {
-      // 浏览器直连下载不会走请求层的 401 重试，打开下载链接前重新确认游客会话。
-      await renewSession();
-      const fileName = `${download.packageName}-${download.versionName || 'latest'}.apk`;
-      const query = new URLSearchParams({
-        packageName: download.packageName, apkId: String(download.apkId),
-        versionCode: String(download.versionCode), fileName,
-      });
-      const link = document.createElement('a');
-      link.href = `/api/download/apk?${query}`;
-      link.target = '_blank';
-      link.rel = 'noopener';
-      document.body.append(link);
-      link.click();
-      link.remove();
-      return;
-    }
-    const result = downloadStore.enqueue(download);
-    showEnqueueToast(result);
-  } catch (err: any) {
-    alert(`加入下载队列失败：${err?.message || '请检查网络或登录状态'}`);
-  } finally {
-    downloadLoading.value = false;
-  }
-}
-
-async function handleShowQr() {
-  if (!packageName.value || qrLoading.value) return;
-  qrLoading.value = true;
-  try {
-    const res = await CoolapkTauriAPI.getApkQr(packageName.value);
-    const data = res?.data ?? res;
-    const imgUrl = extractUrl(data, ['url', 'qrUrl', 'qr_url', 'imageUrl', 'image_url', 'img', 'image']);
-    if (!imgUrl) {
-      alert('获取二维码失败：接口未返回图片链接');
-      return;
-    }
-    qrImageUrl.value = imgUrl;
-  } catch (err: any) {
-    alert(`获取二维码失败：${err?.message || '请检查网络或登录状态'}`);
-  } finally {
-    qrLoading.value = false;
-  }
-}
-
-function closeQrModal() {
-  qrImageUrl.value = '';
-}
-
-async function toggleFavorite() {
-  if (!authStore.isLoggedIn) {
-    authStore.openLoginModal();
-    return;
-  }
-  if (favoriteLoading.value || !packageName.value) return;
-
-  const prev = isFavorited.value;
-  triggerHapticFeedback(!prev ? 'medium' : 'light');
-  favoriteLoading.value = true;
-
-  try {
-    if (prev) {
-      await CoolapkTauriAPI.unfavoriteApk(packageName.value);
-    } else {
-      await CoolapkTauriAPI.favoriteApk(packageName.value);
-    }
-    // 接口明确成功后再更新，失败时不展示虚假的已收藏状态。
-    isFavorited.value = !prev;
-  } catch (err: any) {
-    isFavorited.value = prev;
-    console.error('Toggle favorite failed', err);
-    alert(`收藏操作失败：${err?.message || (typeof err === 'string' ? err : '请检查网络或登录状态')}`);
-  } finally {
-    favoriteLoading.value = false;
-  }
-}
-
-async function toggleFollow() {
-  if (loading.value || followLoading.value) return;
-  const account = followAccount.value;
-  if (account === null) {
-    authStore.openLoginModal();
-    return;
-  }
-  const apkId = String(appInfo.value?.id ?? '').trim();
-  if (!apkId) {
-    showToast('未获取到应用 ID，请刷新后重试', 'error');
-    return;
-  }
-  const follow = !isFollowed.value;
-  triggerHapticFeedback(follow ? 'medium' : 'light');
-  followLoading.value = true;
-  try {
-    await CoolapkTauriAPI.setApkFollow(apkId, follow);
-    if (account === followAccount.value) {
-      isFollowed.value = follow;
-      showToast(follow ? '已关注应用' : '已取消关注', 'success');
-    }
-  } catch (err) {
-    if (account === followAccount.value) {
-      showToast(getErrorMessage(err, follow ? '关注应用失败' : '取消关注失败'), 'error');
-    }
-  } finally {
-    followLoading.value = false;
-  }
-}
-
-watch(followAccount, () => {
-  isFollowed.value = false;
-  giftsRequest++;
-  giftsLoading.value = false;
-  giftsList.value = [];
-  if (activeDetailTab.value === 'gifts') void loadGifts(true);
-  void fetchAppDetail();
-});
-
-function versionName(ver: any): string {
-  return ver?.versionName || ver?.version_name || ver?.apkversionname || ver?.version || '未知版本';
-}
-
-/** 版本历史条目的 versionCode：字段名随接口版本变化，逐一兜底。 */
-function versionCodeOf(ver: any): string {
-  return String(ver?.versioncode || ver?.apkversioncode || ver?.versionCode || ver?.version_code || ver?.apkVersionCode || ver?.apk_version_code || '');
-}
-
-/** 版本历史条目的 apkId：同一应用多来源安装包靠它区分任务。 */
-function versionApkIdOf(ver: any): string {
-  return String(ver?.aid || ver?.id || ver?.apkid || ver?.apkId || ver?.entityId || '');
-}
-
-/** 按任务真实状态给出准确文案，避免复用旧任务时谎报「已加入队列」。 */
-function showEnqueueToast(result: EnqueueResult) {
-  const { task, reused, resumed } = result;
-  let message: string;
-  if (resumed) {
-    message = `已重新排队下载：${task.title}`;
-  } else if (reused && task.status === 'completed') {
-    message = '该版本已下载完成';
-  } else if (reused && (task.status === 'downloading' || task.status === 'queued')) {
-    message = `该版本已在下载队列中：${task.title}`;
-  } else {
-    message = `已加入下载队列：${task.title}`;
-  }
-  showToast(message, 'success', 2800, {
-    label: '打开下载中心',
-    onClick: () => { void router.push('/downloads'); },
-  });
-}
-
-/** 下载版本历史中的某一条：必须用该版本的 apkId/versionCode 入队。 */
-function handleVersionDownload(ver: any) {
-  if (!packageName.value) return;
-  const versionNameText = String(versionName(ver));
-  try {
-    const result = downloadStore.enqueue({
-      title: appTitle.value,
-      packageName: packageName.value,
-      versionName: versionNameText,
-      versionCode: versionCodeOf(ver),
-      apkId: versionApkIdOf(ver),
-      logoUrl: logoUrl.value,
-      total: Number(ver?.apksize || ver?.size || 0) || 0,
-    });
-    showEnqueueToast(result);
-  } catch (err: any) {
-    showToast(`加入下载队列失败：${err?.message || '请检查网络或登录状态'}`, 'error');
-  }
-}
-
-function versionSize(ver: any): string {
-  return ver?.versionSize || ver?.apkSizeFormatted || ver?.apksize || ver?.size || '';
-}
-
-function versionDate(ver: any): string {
-  const raw = ver?.versionDate || ver?.version_date || ver?.updateTime || ver?.lastupdate;
-  if (typeof raw === 'number') {
-    const d = new Date(raw * 1000);
-    if (!isNaN(d.getTime())) {
-      const pad = (n: number) => String(n).padStart(2, '0');
-      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-    }
-  }
-  return raw || '';
-}
-
-function versionLog(ver: any): string {
-  return ver?.changeLog || ver?.changelog || ver?.title || ver?.message || '';
-}
-
-function recommendIcon(app: any): string {
-  return app?.logo || app?.apkRomIcon || app?.icon || app?.pic || 'https://c2.coolapk.com/coolmarket/apk/default_avatar.png';
-}
-
-function recommendName(app: any): string {
-  return app?.appName || app?.title || app?.shorttitle || '推荐应用';
-}
-
-function recommendMeta(app: any): string {
-  return app?.apkSizeFormatted || app?.apkSize || app?.size || app?.downCountFormatted || app?.downCount || '';
-}
-
-function goApp(app: any) {
-  const pkg = app?.packageName || app?.id || app?.appId;
-  if (pkg) {
-    router.push(`/app/${pkg}`);
-  }
-}
-
-function goUser(user: any) {
-  const uid = user?.uid || user?.uidStr;
-  if (uid) {
-    router.push(`/user/${uid}`);
-  }
-}
-
-function giftLogo(gift: any): string {
-  return gift?.logo || gift?.pic || gift?.icon || gift?.giftPic || '';
-}
-
-function giftTitle(gift: any): string {
-  return gift?.title || gift?.giftName || gift?.name || '酷安礼包';
-}
-
-function giftDesc(gift: any): string {
-  return gift?.description || gift?.desc || gift?.content || '';
-}
-
-// === 权限（来自应用详情接口返回的 permissions 字段，官方客户端由系统 PackageManager 本地解析，桌面端直接展示原始列表） ===
-const permissionEntries = computed<any[]>(() => {
-  const raw = appInfo.value?.permissions || appInfo.value?.permissionList || [];
-  if (Array.isArray(raw)) return raw;
-  if (typeof raw === 'string') return raw.split(',').map((s: string) => s.trim()).filter(Boolean);
-  return [];
-});
-
-function permissionName(perm: any): string {
-  if (typeof perm === 'string') return perm;
-  if (perm && typeof perm === 'object') {
-    return perm.label || perm.name || perm.permissionName || perm.sourceString || perm.title || '';
-  }
-  return '';
-}
-
-function permissionDesc(perm: any): string {
-  if (perm && typeof perm === 'object') {
-    return perm.description || perm.desc || perm.subTitle || '';
-  }
-  return '';
-}
-
-// === 相关专辑辅助 ===
-function albumIdOf(item: any): string {
-  return String(item?.id ?? item?.albumId ?? item?.album_id ?? item?.entityId ?? '');
-}
-
-function albumCoverOf(item: any): string {
-  return item?.pic || item?.cover || item?.logo || item?.icon || '';
-}
-
-function albumTitleOf(item: any): string {
-  return item?.title || item?.name || item?.albumName || '未命名专辑';
-}
-
-function albumAuthorOf(item: any): string {
-  return item?.username || item?.userInfo?.username || '';
-}
-
-function albumAppCountOf(item: any): number {
-  const n = Number(item?.apkCount ?? item?.apk_count ?? item?.apknum ?? 0);
-  return isNaN(n) ? 0 : n;
-}
-
-function albumDescOf(item: any): string {
-  return item?.description || item?.intro || '';
-}
-
-function formatAlbumCount(num: number): string {
-  if (num >= 10000) return (num / 10000).toFixed(1) + '万';
-  if (num >= 1000) return (num / 1000).toFixed(1) + 'k';
-  return num.toString();
-}
-
-function goAlbum(item: any) {
-  const id = albumIdOf(item);
-  if (id) router.push(`/album/${id}`);
-}
+const {
+  activeDetailTab,
+  detailTabs,
+  appFeedSortOptions,
+  discussionFeeds,
+  discussionsSort,
+  discussionsPage,
+  discussionsLoading,
+  discussionsNoMore,
+  discussionsError,
+  commentsSort,
+  apkComments,
+  commentsLoading,
+  commentsNoMore,
+  commentsError,
+  versionsList,
+  versionCompareOpen,
+  comparisonSelection,
+  versionCompareDiffs,
+  versionsLoading,
+  versionsError,
+  discoverersList,
+  discoverersPage,
+  discoverersLoading,
+  discoverersNoMore,
+  discoverersError,
+  giftsList,
+  giftsPage,
+  giftsLoading,
+  giftsNoMore,
+  giftsError,
+  relatedAppsList,
+  relatedAppsPage,
+  relatedAppsLoading,
+  relatedAppsNoMore,
+  relatedAppsError,
+  relatedAlbumsList,
+  relatedAlbumsPage,
+  relatedAlbumsLoading,
+  relatedAlbumsNoMore,
+  relatedAlbumsError,
+  recommendList,
+  recommendLoading,
+  recommendError,
+  handleFeedDeleted,
+  openVersionCompare,
+  refreshRelatedAlbumsAfterSave,
+  loadDiscussions,
+  loadApkComments,
+  selectDiscussionsSort,
+  selectCommentsSort,
+  sendAppComment,
+  loadVersions,
+  loadDiscoverers,
+  handleAppGiftClaimed,
+  loadGifts,
+  loadRelatedApps,
+  loadRelatedAlbums,
+  loadRecommendations,
+  selectDetailTab,
+  handlePageScroll,
+  refreshActiveDetailTab,
+} = tabs;
 
 onMounted(() => {
   if (route.query.tab === 'comments') selectDetailTab('comments');
@@ -1543,16 +748,15 @@ onMounted(() => {
 });
 
 onDeactivated(() => {
-  followersOpen.value = false;
-  ratingUsersOpen.value = false;
-  albumPickerOpen.value = false;
-  privateShareOpen.value = false;
+  resetDialogsOnDeactivated();
   versionCompareOpen.value = false;
-  qrImageUrl.value = '';
 });
 
 // 下拉更新当前详情与当前栏目，保留筛选和排序。
-async function refreshMobilePage() { await fetchAppDetail(); if (activeDetailTab.value === 'discussions') await loadDiscussions(true); else if (activeDetailTab.value === 'comments') await loadApkComments(true); else if (activeDetailTab.value === 'versions') await loadVersions(); else if (activeDetailTab.value === 'discoverers') await loadDiscoverers(true); else if (activeDetailTab.value === 'gifts') await loadGifts(true); else if (activeDetailTab.value === 'relatedApps') await loadRelatedApps(true); else if (activeDetailTab.value === 'relatedAlbums') await loadRelatedAlbums(true); }
+async function refreshMobilePage() {
+  await fetchAppDetail();
+  await refreshActiveDetailTab();
+}
 </script>
 
 <style scoped>

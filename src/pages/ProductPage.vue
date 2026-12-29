@@ -422,10 +422,8 @@
 <script setup lang="ts">
 import NodeFollowersDialog from '../components/user/NodeFollowersDialog.vue';
 import { vPullRefresh } from '../directives/pullRefresh';
-import { computed, nextTick, onDeactivated, onMounted, ref, watch } from 'vue';
+import { onDeactivated, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { CoolapkTauriAPI } from '../api/coolapk';
-import { triggerHapticFeedback } from '../utils/haptics';
 import FeedCard from '../components/feed/FeedCard.vue';
 import RatingCard from '../components/feed/RatingCard.vue';
 import AppImage from '../components/common/AppImage.vue';
@@ -435,129 +433,37 @@ import EmptyState from '../components/common/EmptyState.vue';
 import ProductConfigTable from '../components/product/ProductConfigTable.vue';
 import RatingChart from '../components/product/RatingChart.vue';
 import DiscoveryEntityCard from '../components/discovery/DiscoveryEntityCard.vue';
-import EntityFilterBar, { type SortOptionItem } from '../components/common/EntityFilterBar.vue';
-import { useAppStore } from '../stores/app';
+import EntityFilterBar from '../components/common/EntityFilterBar.vue';
 import { useAuthStore } from '../stores/auth';
-import { showToast } from '../utils/toast';
-import { getErrorMessage } from '../utils/errors';
-import { getHdImageUrl } from '../utils/image';
-import { captureImageViewerAnchor } from '../utils/imageViewerTransform';
-import type { ProductConfig, ProductMedia, RatingChartPeriods } from '../types/product';
 import { usePageTabTitle } from '../composables/usePageTabTitle';
 import {
   FEED_SEARCH_SORT_OPTIONS,
   PRODUCT_FEED_TYPE_OPTIONS,
-  resolveFeedSearchSort,
 } from '../utils/coolapkFeedSearch';
-import { productTabs } from '../utils/productTabs';
-import { getEntityKey, parseDiscoveryPage, resolveDiscoveryRoute } from '../utils/discovery';
-import { normalizeCoolapkRoute } from '../utils/coolapkRoute';
-import { productRatingRows, productRatingSortOptions, type ProductRatingSortOption } from '../utils/productRatingSort';
-import type { DiscoveryEntity } from '../types/discovery';
+import { getEntityKey } from '../utils/discovery';
+import {
+  formatCount,
+  getRequestedTab,
+  useProductHeaderActions,
+} from './product/useProductHeaderActions';
+import { useProductFeedsAndExternal } from './product/useProductFeedsAndExternal';
+import {
+  imageUrlOf,
+  isVideo,
+  mediaThumb,
+  mediaTypeText,
+  useProductSpecsAndMedia,
+} from './product/useProductSpecsAndMedia';
+import { useProductRatings } from './product/useProductRatings';
 
 const route = useRoute();
 const router = useRouter();
-const appStore = useAppStore();
 const authStore = useAuthStore();
 // 固定当前缓存页面的参数，避免隐藏后跟随全局路由变化重新加载。
 const productId = ref(route.params.productId as string);
-
 const productDetail = ref<any>(null);
-const headerLoading = ref(false);
-const headerError = ref(false);
-
-const productFeeds = ref<any[]>([]);
-
-function handleFeedDeleted(id: string | number) {
-  productFeeds.value = productFeeds.value.filter((f: any) => String(f.id) !== String(id));
-}
-const feedsLoading = ref(false);
-const feedsError = ref(false);
-const page = ref(1);
-const noMore = ref(false);
-
-const allTabs = computed(() => productTabs(productId.value, productDetail.value?.tabList));
-const selectedTab = computed(() => allTabs.value.find((tab) => tab.key === activeTab.value));
-const productTabsRef = ref<HTMLElement | null>(null);
-const productTabsDragging = ref(false);
-let productTabsPointerStartX = 0;
-let productTabsScrollStartX = 0;
-let productTabsPointerId: number | null = null;
-let productTabsDidDrag = false;
-const externalItems = ref<DiscoveryEntity[]>([]);
-const externalLoading = ref(false);
-const externalError = ref('');
-const externalNoMore = ref(false);
-const externalPage = ref(1);
-const externalFirstItem = ref('');
-const externalLastItem = ref('');
-
-async function fetchExternalTab(loadMore: boolean) {
-  const tab = selectedTab.value;
-  if (tab?.kind !== 'external' || externalLoading.value || (loadMore && externalNoMore.value)) return;
-  externalLoading.value = true;
-  externalError.value = '';
-  if (!loadMore) {
-    externalItems.value = [];
-    externalPage.value = 1;
-    externalNoMore.value = false;
-    externalFirstItem.value = '';
-    externalLastItem.value = '';
-  }
-  try {
-    const response = await CoolapkTauriAPI.getDiscoveryPageData({
-      url: tab.url, title: tab.label, page: externalPage.value,
-      firstItem: externalFirstItem.value, lastItem: externalLastItem.value,
-    });
-    if (selectedTab.value?.key !== tab.key) return;
-    const parsed = parseDiscoveryPage(response, externalPage.value);
-    externalItems.value = loadMore ? [...externalItems.value, ...parsed.items] : parsed.items;
-    externalFirstItem.value = parsed.firstItem;
-    externalLastItem.value = parsed.lastItem;
-    externalNoMore.value = !parsed.hasMore || parsed.items.length === 0;
-    externalPage.value++;
-  } catch (error) {
-    if (selectedTab.value?.key === tab.key) externalError.value = getErrorMessage(error, '栏目加载失败');
-  } finally {
-    externalLoading.value = false;
-    if (selectedTab.value?.kind === 'external' && selectedTab.value.key !== tab.key) void fetchExternalTab(false);
-  }
-}
-
-function openExternalEntity(entity: DiscoveryEntity) {
-  const target = resolveDiscoveryRoute(entity);
-  if (!target) return;
-  if (target.kind === 'web') {
-    void CoolapkTauriAPI.openUrl(target.target, 'internal');
-    return;
-  }
-  const native = normalizeCoolapkRoute(target.target);
-  if (native) void router.push(native);
-  else void router.push({ path: '/page', query: { url: target.target, title: target.title || String(entity.title || ''), renderer: 'discovery' } });
-}
-
-function getRequestedTab(value: unknown): string {
-  const requested = String(value || '');
-  return /^[a-zA-Z0-9:_-]+$/.test(requested) ? requested : 'feed';
-}
-
 const activeTab = ref(getRequestedTab(route.query.tab));
-const selectedSubId = computed(() => activeTab.value.match(/^subtab:(\d+)$/)?.[1] || '');
-const isFeedTab = computed(() => selectedTab.value?.kind === 'feed' || (!productDetail.value && activeTab.value === 'feed'));
-
-const currentSort = ref('default');
-const sortOptions: SortOptionItem[] = [
-  { key: 'default', label: '默认', listType: '' },
-  { key: 'latest', label: '最新', listType: 'dateline_desc' },
-  { key: 'hot', label: '热度', listType: 'rank_score' },
-];
-const searchFeedType = ref('all');
-
-function handleSortChange(key: string) {
-  currentSort.value = key;
-  resetFeeds();
-  void fetchFeeds(false);
-}
+const buyChecked = ref(false);
 
 function selectTab(key: string) {
   const tab = allTabs.value.find((item) => item.key === key);
@@ -578,674 +484,6 @@ function selectTab(key: string) {
   }
 }
 
-function handleProductTabWheel(event: WheelEvent) {
-  const tabs = event.currentTarget as HTMLElement;
-  if (tabs.scrollWidth <= tabs.clientWidth) return;
-  const delta = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
-  if (delta === 0) return;
-  event.preventDefault();
-  tabs.scrollLeft += delta;
-}
-
-function startProductTabDrag(event: PointerEvent) {
-  const tabs = event.currentTarget as HTMLElement;
-  if (event.button !== 0 || tabs.scrollWidth <= tabs.clientWidth) return;
-  productTabsPointerId = event.pointerId;
-  productTabsPointerStartX = event.clientX;
-  productTabsScrollStartX = tabs.scrollLeft;
-  productTabsDidDrag = false;
-}
-
-function moveProductTabDrag(event: PointerEvent) {
-  if (productTabsPointerId !== event.pointerId || !productTabsRef.value) return;
-  const delta = event.clientX - productTabsPointerStartX;
-  if (!productTabsDidDrag && Math.abs(delta) < 4) return;
-  if (!productTabsDidDrag) {
-    productTabsDidDrag = true;
-    productTabsDragging.value = true;
-    productTabsRef.value.setPointerCapture(event.pointerId);
-  }
-  event.preventDefault();
-  productTabsRef.value.scrollLeft = productTabsScrollStartX - delta;
-}
-
-function endProductTabDrag(event: PointerEvent) {
-  if (productTabsPointerId !== event.pointerId) return;
-  productTabsPointerId = null;
-  productTabsDragging.value = false;
-}
-
-function cancelClickAfterTabDrag(event: MouseEvent) {
-  if (!productTabsDidDrag) return;
-  event.preventDefault();
-  event.stopPropagation();
-  productTabsDidDrag = false;
-}
-
-const productLogo = computed(() => {
-  if (!productDetail.value) return '';
-  return productDetail.value.logo
-    || productDetail.value.product_logo
-    || productDetail.value.pic
-    || productDetail.value.icon
-    || '';
-});
-
-const productTitle = computed(() => {
-  if (!productDetail.value) return productId.value;
-  return productDetail.value.title
-    || productDetail.value.index_title
-    || productDetail.value.alias_title
-    || productDetail.value.name
-    || productId.value;
-});
-const productScore = computed(() => Number(productDetail.value?.owner_star_average_score || productDetail.value?.rating_average_score || 0));
-const productSpecs = computed(() => Array.isArray(productDetail.value?.product_specs)
-  ? productDetail.value.product_specs.map(String).filter(Boolean) : []);
-const productRatingSpecs = computed(() => {
-  const items = productDetail.value?.rating_item_info;
-  if (!Array.isArray(items)) return [];
-  return items.map((item: any) => ({ name: String(item.name || ''), score: Number(item.owner_average_score || item.average_score || 0) }))
-    .filter((item) => item.name && item.score > 0);
-});
-usePageTabTitle(productTitle);
-
-const productDescription = computed(() => {
-  if (!productDetail.value) return '';
-  return productDetail.value.description
-    || productDetail.value.device_info
-    || productDetail.value.subTitle
-    || '';
-});
-
-async function fetchProductHeader(preserveContent = false) {
-  if (!productId.value) return;
-  headerLoading.value = true;
-  headerError.value = false;
-  // 下拉时保留正文，避免子栏目卸载及重复加载。
-  if (!preserveContent) productDetail.value = null;
-  try {
-    const res = await CoolapkTauriAPI.getProductDetail(productId.value);
-    if (res?.data && typeof res.data === 'object') {
-      productDetail.value = res.data;
-      buyChecked.value = isBought.value;
-      if (preserveContent && allTabs.value.some((tab) => tab.key === activeTab.value)) return;
-      const requested = String(route.query.tab || '');
-      const preferred = allTabs.value.find((tab) => tab.key === requested)?.key
-        || allTabs.value.find((tab) => tab.key === activeTab.value)?.key
-        || allTabs.value.find((tab) => tab.key === (res.data.selectedTab === 'main' ? 'config' : res.data.selectedTab))?.key
-        || allTabs.value[0]?.key;
-      if (preferred && preferred !== activeTab.value) selectTab(preferred);
-      else if (selectedTab.value?.kind === 'feed' && productFeeds.value.length === 0 && !feedsLoading.value) loadActiveTab();
-      else if (selectedTab.value?.kind === 'external' && externalItems.value.length === 0 && !externalLoading.value) loadActiveTab();
-    } else {
-      headerError.value = true;
-    }
-  } catch (err) {
-    headerError.value = true;
-    console.warn('获取产品详情失败', err);
-  } finally {
-    headerLoading.value = false;
-  }
-}
-
-const searchKeyword = ref('');
-
-function handleProductSearch(payload: { keyword: string }) {
-  const keyword = payload.keyword.trim();
-  if (!FEED_SEARCH_SORT_OPTIONS.some((option) => option.key === currentSort.value)) {
-    currentSort.value = 'default';
-  }
-  searchKeyword.value = keyword;
-  if (!keyword) searchFeedType.value = 'all';
-  resetFeeds();
-  void fetchFeeds(false);
-}
-
-function handleProductClear() {
-  searchKeyword.value = '';
-  currentSort.value = 'default';
-  searchFeedType.value = 'all';
-  resetFeeds();
-  void fetchFeeds(false);
-}
-
-function handleProductFeedTypeChange(feedType: string) {
-  searchFeedType.value = feedType;
-  if (!searchKeyword.value.trim()) return;
-  resetFeeds();
-  void fetchFeeds(false);
-}
-
-function readFeedCursor(feed: any): string {
-  const value = feed?.id ?? feed?.feedId ?? feed?.feed_id ?? feed?.entityId ?? '';
-  return value === null || value === undefined ? '' : String(value);
-}
-
-async function fetchFeeds(isLoadMore = false) {
-  if (!productId.value || feedsLoading.value || noMore.value) return;
-
-  feedsLoading.value = true;
-  if (!isLoadMore) feedsError.value = false;
-  try {
-    const sortOption = sortOptions.find((option) => option.key === currentSort.value) || sortOptions[0];
-    const listType = sortOption?.listType || '';
-    const kw = searchKeyword.value.trim();
-    const firstItem = isLoadMore && productFeeds.value.length > 0 ? readFeedCursor(productFeeds.value[0]) : '';
-    const lastItem = isLoadMore && productFeeds.value.length > 0 ? readFeedCursor(productFeeds.value[productFeeds.value.length - 1]) : '';
-    let res: any;
-    if (selectedSubId.value) {
-      res = await CoolapkTauriAPI.getProductSubtabFeeds(productId.value, selectedSubId.value, page.value);
-    } else if (kw) {
-      const searchSort = resolveFeedSearchSort(currentSort.value);
-      res = await CoolapkTauriAPI.searchByType({
-        searchType: 'feed',
-        query: kw,
-        page: page.value,
-        firstItem,
-        lastItem,
-        pageType: 'product_phone',
-        pageParam: productId.value,
-        feedType: searchFeedType.value,
-        sort: searchSort.sort,
-        isStrict: searchSort.isStrict,
-      });
-    } else {
-      res = await CoolapkTauriAPI.getProductFeeds(productId.value, activeTab.value, page.value, listType);
-    }
-    const data = res?.data;
-    const newFeeds = Array.isArray(data)
-      ? data
-      : Array.isArray(data?.entities)
-        ? data.entities
-        : Array.isArray(data?.rows)
-          ? data.rows
-          : [];
-
-    if (newFeeds.length === 0) {
-      noMore.value = true;
-    } else {
-      if (isLoadMore) {
-        // 与其他列表一致：加载更多按实体键去重，服务端游标重复时不出现重复卡片。
-        const existingKeys = new Set(productFeeds.value.map((feed: any, index: number) => getEntityKey(feed, index)));
-        productFeeds.value.push(...newFeeds.filter((feed: any, index: number) => !existingKeys.has(getEntityKey(feed, productFeeds.value.length + index))));
-      } else {
-        productFeeds.value = newFeeds;
-      }
-      page.value++;
-    }
-  } catch (err) {
-    feedsError.value = true;
-    console.warn('获取产品动态失败', err);
-  } finally {
-    feedsLoading.value = false;
-  }
-}
-
-// ===== 想要 / 已购 =====
-const isWished = computed(() => {
-  return productDetail.value?.userAction?.wish === 1 || productDetail.value?.userAction?.wish === true;
-});
-const isFollowing = computed(() => {
-  return productDetail.value?.userAction?.follow === 1 || productDetail.value?.userAction?.follow === true;
-});
-const isBought = computed(() => {
-  return productDetail.value?.userAction?.buy === 1 || productDetail.value?.userAction?.buy === true;
-});
-const myRating = computed(() => {
-  const raw = productDetail.value?.userAction?.rating;
-  const num = Number(raw ?? 0);
-  return Number.isFinite(num) && num > 0 ? Math.max(1, Math.min(5, Math.round(num))) : 0;
-});
-const myRatingFeedId = computed(() => {
-  const feed = productDetail.value?.ratingFeed || productDetail.value?.rating_feed;
-  const direct = feed?.id || feed?.feedId;
-  if (direct) return String(direct);
-  const url = String(productDetail.value?.userAction?.ratingFeedUrl || '');
-  return url.match(/\/feed\/(\d+)/)?.[1] || '';
-});
-
-const wishPending = ref(false);
-const followPending = ref(false);
-const followersOpen = ref(false);
-const followersTarget = computed(() => String(productDetail.value?.id || productId.value || '').match(/^[1-9]\d*$/)?.[0] || '');
-watch(productId, () => { followersOpen.value = false; });
-
-function requireLogin(): boolean {
-  if (authStore.isLoggedIn) return true;
-  authStore.openLoginModal();
-  return false;
-}
-
-async function toggleWish() {
-  if (!requireLogin() || wishPending.value) return;
-  const target = !isWished.value;
-  triggerHapticFeedback(target ? 'medium' : 'light');
-  wishPending.value = true;
-  try {
-    await CoolapkTauriAPI.changeProductWishStatus(productId.value, target ? 1 : 0);
-    if (productDetail.value) {
-      productDetail.value.userAction = {
-        ...(productDetail.value.userAction || {}),
-        wish: target ? 1 : 0,
-      };
-      window.dispatchEvent(new CustomEvent('coolapk-product-event', { detail: { productId: productId.value, wished: target, wish: target ? 1 : 0, userAction: productDetail.value.userAction } }));
-    }
-    showToast(target ? '已加入想要清单' : '已从想要清单移除', 'success');
-  } catch (err) {
-    showToast(getErrorMessage(err, '操作失败'), 'error');
-  } finally {
-    wishPending.value = false;
-  }
-}
-
-async function toggleFollow() {
-  if (!requireLogin() || followPending.value) return;
-  const target = !isFollowing.value;
-  triggerHapticFeedback(target ? 'medium' : 'light');
-  followPending.value = true;
-  try {
-    await CoolapkTauriAPI.changeProductFollowStatus(productId.value, target ? 1 : 0);
-    if (productDetail.value) {
-      productDetail.value.userAction = { ...(productDetail.value.userAction || {}), follow: target ? 1 : 0 };
-      window.dispatchEvent(new CustomEvent('coolapk-product-event', { detail: { productId: productId.value, follow: target ? 1 : 0, userAction: productDetail.value.userAction } }));
-    }
-    showToast(target ? '已关注产品' : '已取消关注', 'success');
-  } catch (err) {
-    showToast(getErrorMessage(err, '操作失败'), 'error');
-  } finally {
-    followPending.value = false;
-  }
-}
-
-// ===== 参数 / 配置 =====
-const configList = ref<ProductConfig[]>([]);
-const selectedConfigId = ref('');
-const selectedConfig = ref<ProductConfig | null>(null);
-const configLoading = ref(false);
-const comparePending = ref(false);
-const serverComparePending = ref(false);
-const compareSelected = ref<string[]>([]);
-
-async function fetchConfigs() {
-  if (configLoading.value) return;
-  configLoading.value = true;
-  try {
-    const rows = Array.isArray(productDetail.value?.configRows) ? productDetail.value.configRows : [];
-    configList.value = rows.filter((row: any) => row && (row.id !== undefined && row.id !== null));
-    if (configList.value.length > 0) {
-      const firstId = String(configList.value[0].id);
-      selectedConfigId.value = firstId;
-      await loadConfigDetail(firstId);
-    } else {
-      selectedConfig.value = null;
-    }
-  } catch (err) {
-    console.warn('加载产品配置失败', err);
-  } finally {
-    configLoading.value = false;
-  }
-}
-
-async function selectConfig(configId: string) {
-  selectedConfigId.value = configId;
-  await loadConfigDetail(configId);
-}
-
-async function loadConfigDetail(configId: string) {
-  try {
-    const res = await CoolapkTauriAPI.getProductConfig(configId);
-    // 竞态保护：快速连续切换配置时，先发且较慢的响应不得覆盖后选中的配置。
-    if (configId !== selectedConfigId.value) return;
-    if (res?.data && typeof res.data === 'object') {
-      selectedConfig.value = res.data;
-    }
-  } catch (err) {
-    console.warn('加载配置详情失败', err);
-  }
-}
-
-function toggleCompareSelected(configId: string) {
-  const index = compareSelected.value.indexOf(configId);
-  if (index >= 0) {
-    compareSelected.value.splice(index, 1);
-  } else {
-    compareSelected.value.push(configId);
-  }
-}
-
-async function toggleServerCompare(configId: string) {
-  if (!requireLogin() || serverComparePending.value) return;
-  serverComparePending.value = true;
-  try {
-    if (String(configList.value.find((item) => String(item.id) === configId)?.is_add_compare) === '1') {
-      await CoolapkTauriAPI.removeConfigCompare(configId);
-      showToast('已从服务端对比列表移除', 'success');
-    } else {
-      await CoolapkTauriAPI.addConfigCompare(configId);
-      showToast('已加入服务端对比列表', 'success');
-    }
-    const index = configList.value.findIndex((item) => String(item.id) === configId);
-    if (index >= 0) {
-      const current = String(configList.value[index].is_add_compare);
-      configList.value = [...configList.value];
-      configList.value[index] = { ...configList.value[index], is_add_compare: current === '1' ? 0 : 1 };
-    }
-  } catch (err) {
-    showToast(getErrorMessage(err, '操作失败'), 'error');
-  } finally {
-    serverComparePending.value = false;
-  }
-}
-
-function goCompare() {
-  const ids = compareSelected.value.filter(Boolean);
-  if (ids.length < 2) return;
-  router.push({
-    path: '/product-compare',
-    query: {
-      ids: ids.join(','),
-      productIds: ids.map(() => productId.value).join(','),
-    },
-  });
-}
-
-// ===== 媒体 =====
-const mediaFilters = [
-  { key: 'image', label: '图片' },
-  { key: 'video', label: '视频' },
-  { key: 'recommend', label: '推荐' },
-];
-const activeMediaFilter = ref('image');
-const mediaList = ref<ProductMedia[]>([]);
-const mediaLoading = ref(false);
-const mediaError = ref(false);
-const mediaNoMore = ref(false);
-const mediaPage = ref(1);
-
-function mediaTypeText(item: ProductMedia): string {
-  return isVideo(item) ? '产品视频' : '产品图片';
-}
-
-function isVideo(item: ProductMedia): boolean {
-  return String(item.type).toLowerCase() === 'video';
-}
-
-function parseMediaInfo(value: unknown): Record<string, any> | null {
-  if (!value) return null;
-  if (typeof value === 'object' && !Array.isArray(value)) return value as Record<string, any>;
-  if (typeof value !== 'string' || !value.trim()) return null;
-  try {
-    const parsed = JSON.parse(value);
-    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Record<string, any> : null;
-  } catch {
-    return null;
-  }
-}
-
-function mediaThumb(item: ProductMedia): string {
-  if (isVideo(item)) {
-    const info = parseMediaInfo(item.media_info);
-    const cover = info?.cover_url || info?.coverUrl || info?.pic || item.pic || '';
-    return getHdImageUrl(cover || item.url || '');
-  }
-  return getHdImageUrl(item.url || item.pic || '');
-}
-
-function imageUrlOf(item: ProductMedia): string {
-  return item.url || item.pic || '';
-}
-
-async function selectMediaFilter(key: string) {
-  activeMediaFilter.value = key;
-  mediaPage.value = 1;
-  mediaNoMore.value = false;
-  mediaError.value = false;
-  mediaList.value = [];
-  await fetchMedia();
-}
-
-async function fetchMedia(isLoadMore = false) {
-  if (!productId.value || mediaLoading.value || mediaNoMore.value) return;
-  mediaLoading.value = true;
-  if (!isLoadMore) mediaError.value = false;
-  try {
-    const mediaType = activeMediaFilter.value === 'recommend' ? 'image' : activeMediaFilter.value;
-    const isRecommend = activeMediaFilter.value === 'recommend' ? 1 : 0;
-    const res = await CoolapkTauriAPI.getProductMediaList(productId.value, mediaType, isRecommend, mediaPage.value);
-    const newItems = (res && res.data && Array.isArray(res.data)) ? res.data : [];
-    if (newItems.length === 0) {
-      mediaNoMore.value = true;
-    } else {
-      mediaList.value = isLoadMore ? [...mediaList.value, ...newItems] : newItems;
-      mediaPage.value++;
-    }
-  } catch (err) {
-    mediaError.value = true;
-    console.warn('获取产品媒体失败', err);
-  } finally {
-    mediaLoading.value = false;
-  }
-}
-
-function openMedia(index: number, event?: MouseEvent) {
-  const imageItems = mediaList.value.filter((item) => !isVideo(item));
-  const targetIndex = imageItems.indexOf(mediaList.value[index]);
-  if (targetIndex >= 0) {
-    const urls = imageItems.map((item) => imageUrlOf(item)).filter(Boolean);
-    const sourceEl = event?.currentTarget instanceof HTMLElement ? event.currentTarget : null;
-    captureImageViewerAnchor(sourceEl, urls[targetIndex] || '');
-    appStore.openImageViewer(urls, targetIndex);
-  } else {
-    const url = imageUrlOf(mediaList.value[index]);
-    if (url) void CoolapkTauriAPI.openUrl(url, 'system');
-  }
-}
-
-// ===== 评分 =====
-const buyChecked = ref(false);
-const ratingPending = ref(false);
-const selectedRating = ref(0);
-const ratingMessage = ref('');
-const ratingChartPeriods = ref<RatingChartPeriods | null>(null);
-const ratingChartRef = ref<HTMLElement | null>(null);
-const chartLoading = ref(false);
-const chartError = ref(false);
-const ratings = ref<any[]>([]);
-const ratingsLoading = ref(false);
-const ratingsError = ref(false);
-const ratingsNoMore = ref(false);
-const ratingsPage = ref(1);
-const ratingSortOptions = ref<ProductRatingSortOption[]>([]);
-const activeRatingSortUrl = ref('');
-const ratingFirstItem = ref('');
-const ratingLastItem = ref('');
-const showRatingComposer = ref(false);
-const ratingListFilters = [
-  { key: 'all', label: '全部' },
-  { key: 'owner', label: '机主' },
-];
-const summaryAudience = ref('all');
-const ratingSummary = computed(() => {
-  const data = productDetail.value || {};
-  const owner = summaryAudience.value === 'owner';
-  const prefix = owner ? 'owner_' : '';
-  const counts = [5, 4, 3, 2, 1].map((star) => ({ star, count: Number(data[`${prefix}star_${star}_count`] || 0) }));
-  const total = Number(data[`${prefix}star_total_count`] || data[owner ? 'owner_rating_total_num' : 'rating_total_num'] || 0);
-  const rawScore = Number(data[`${prefix}star_average_score`] || data.rating_average_score || 0);
-  const score = rawScore <= 5 ? rawScore * 2 : rawScore;
-  const recentPrefix = owner ? 'recent_30_days_owner_' : 'recent_30_days_';
-  const rawRecentScore = Number(data[`${recentPrefix}star_average_score`] || 0);
-  const rawRate = data[`${recentPrefix}goods_percent`];
-  return {
-    total, score,
-    stars: counts.map((item) => ({ ...item, percent: total > 0 ? item.count / total * 100 : 0 })),
-    recentCount: Number(data[`${recentPrefix}star_total_count`] || 0),
-    recentScore: rawRecentScore <= 5 ? rawRecentScore * 2 : rawRecentScore,
-    positiveRate: rawRate === undefined || rawRate === null ? null : Math.round(Number(rawRate) <= 1 ? Number(rawRate) * 100 : Number(rawRate)),
-  };
-});
-const ratingDimensions = computed(() => {
-  const items = productDetail.value?.rating_item_info;
-  if (!Array.isArray(items)) return [];
-  return items.map((item: any) => ({
-    name: String(item.name || ''),
-    score: Number(summaryAudience.value === 'owner' ? item.owner_average_score : item.average_score),
-  })).filter((item) => item.name && Number.isFinite(item.score) && item.score > 0);
-});
-
-async function setMyRating(star: number) {
-  if (ratingPending.value) return;
-  triggerHapticFeedback('selection');
-  selectedRating.value = star;
-}
-
-async function submitRating() {
-  if (!requireLogin() || ratingPending.value || selectedRating.value === 0) return;
-  ratingPending.value = true;
-  try {
-    const result = await CoolapkTauriAPI.createProductRating(productId.value, selectedRating.value, ratingMessage.value, buyChecked.value);
-    if (productDetail.value) {
-      if (result?.data?.id) productDetail.value.ratingFeed = result.data;
-      productDetail.value.userAction = {
-        ...(productDetail.value.userAction || {}),
-        rating: selectedRating.value,
-        buy: buyChecked.value ? 1 : productDetail.value.userAction?.buy,
-      };
-    }
-    ratingMessage.value = '';
-    showRatingComposer.value = false;
-    showToast('点评已发布', 'success');
-    resetRatings();
-    void fetchRatings();
-    void fetchRatingChart();
-  } catch (err) {
-    showToast(getErrorMessage(err, '发布点评失败'), 'error');
-  } finally {
-    ratingPending.value = false;
-  }
-}
-
-async function fetchRatingChart() {
-  if (!productId.value || chartLoading.value) return;
-  chartLoading.value = true;
-  chartError.value = false;
-  try {
-    const res = await CoolapkTauriAPI.getProductRatingChart(productId.value);
-    if (res?.data && typeof res.data === 'object') {
-      ratingChartPeriods.value = res.data;
-    } else {
-      chartError.value = true;
-    }
-  } catch (err) {
-    chartError.value = true;
-    console.warn('获取评分趋势失败', err);
-  } finally {
-    chartLoading.value = false;
-  }
-}
-
-async function fetchRatings(isLoadMore = false) {
-  const url = activeRatingSortUrl.value || allTabs.value.find((tab) => tab.key === 'rating')?.url;
-  if (!productId.value || !url || ratingsLoading.value || ratingsNoMore.value) return;
-  ratingsLoading.value = true;
-  if (!isLoadMore) ratingsError.value = false;
-  try {
-    const res = await CoolapkTauriAPI.getDiscoveryPageData({
-      url, title: '点评', page: ratingsPage.value,
-      firstItem: isLoadMore ? ratingFirstItem.value : '',
-      lastItem: isLoadMore ? ratingLastItem.value : '',
-    });
-    const options = productRatingSortOptions(productId.value, res);
-    if (options.length) {
-      ratingSortOptions.value = options;
-      if (!activeRatingSortUrl.value) activeRatingSortUrl.value = options[0].url;
-    }
-    const newItems = productRatingRows(res);
-    ratings.value = isLoadMore ? [...ratings.value, ...newItems] : newItems;
-    // 点评排序接口未提供 hasMore；不足 20 条也可能还有下一页（差评列表已验证如此）。
-    ratingsNoMore.value = newItems.length === 0;
-    if (newItems.length) {
-      ratingFirstItem.value = readFeedCursor(ratings.value[0]);
-      ratingLastItem.value = readFeedCursor(ratings.value[ratings.value.length - 1]);
-      ratingsPage.value++;
-    }
-  } catch (err) {
-    ratingsError.value = true;
-    console.warn('获取用户评分失败', err);
-  } finally {
-    ratingsLoading.value = false;
-  }
-}
-
-function resetRatings() {
-  ratingsPage.value = 1;
-  ratingsNoMore.value = false;
-  ratingsError.value = false;
-  ratings.value = [];
-  ratingFirstItem.value = '';
-  ratingLastItem.value = '';
-}
-
-async function selectRatingSort(url: string) {
-  if (!ratingSortOptions.value.some((option) => option.url === url) || activeRatingSortUrl.value === url) return;
-  activeRatingSortUrl.value = url;
-  resetRatings();
-  await nextTick();
-  ratingChartRef.value?.scrollIntoView({ block: 'start', behavior: 'auto' });
-  void fetchRatings();
-}
-
-function openRatingComposer() {
-  selectTab('rating');
-  if (!authStore.isLoggedIn) {
-    authStore.openLoginModal();
-    return;
-  }
-  showRatingComposer.value = true;
-}
-
-function handleScroll(e: Event) {
-  const target = e.target as HTMLElement;
-  const { scrollTop, clientHeight, scrollHeight } = target;
-  if (scrollTop + clientHeight >= scrollHeight - 100) {
-    if (isFeedTab.value && !feedsLoading.value && !noMore.value) {
-      fetchFeeds(true);
-    } else if (selectedTab.value?.kind === 'external' && !externalLoading.value && !externalNoMore.value) {
-      void fetchExternalTab(true);
-    } else if (activeTab.value === 'media' && !mediaLoading.value && !mediaNoMore.value) {
-      fetchMedia(true);
-    } else if (activeTab.value === 'rating' && !ratingsLoading.value && !ratingsNoMore.value) {
-      fetchRatings(true);
-    }
-  }
-}
-
-function focusSearch() {
-  router.push({ path: '/search', query: { q: productTitle.value } });
-}
-
-function retryFeeds() {
-  noMore.value = false;
-  feedsError.value = false;
-  void fetchFeeds(page.value > 1);
-}
-
-function formatCount(value: number | string) {
-  const count = Number(value);
-  if (!Number.isFinite(count)) return '0';
-  if (count >= 10000) return `${(count / 10000).toFixed(1)}万`;
-  if (count >= 1000) return `${(count / 1000).toFixed(1)}k`;
-  return String(count);
-}
-
-function resetFeeds() {
-  page.value = 1;
-  noMore.value = false;
-  feedsError.value = false;
-  productFeeds.value = [];
-}
-
 function loadActiveTab() {
   if (selectedTab.value?.kind === 'external') {
     void fetchExternalTab(false);
@@ -1258,6 +496,176 @@ function loadActiveTab() {
   } else if (activeTab.value === 'rating') {
     void fetchRatingChart();
     void fetchRatings();
+  }
+}
+
+const header = useProductHeaderActions({
+  route,
+  router,
+  productId,
+  productDetail,
+  activeTab,
+  buyChecked,
+  isFeedEmptyAndIdle: () => productFeeds.value.length === 0 && !feedsLoading.value,
+  isExternalEmptyAndIdle: () => externalItems.value.length === 0 && !externalLoading.value,
+  selectTab,
+  loadActiveTab,
+});
+
+const {
+  headerLoading,
+  headerError,
+  wishPending,
+  followPending,
+  followersOpen,
+  productTabsRef,
+  productTabsDragging,
+  allTabs,
+  selectedTab,
+  selectedSubId,
+  isFeedTab,
+  productLogo,
+  productTitle,
+  productScore,
+  productSpecs,
+  productRatingSpecs,
+  productDescription,
+  isWished,
+  isFollowing,
+  myRating,
+  myRatingFeedId,
+  followersTarget,
+  requireLogin,
+  fetchProductHeader,
+  toggleWish,
+  toggleFollow,
+  handleProductTabWheel,
+  startProductTabDrag,
+  moveProductTabDrag,
+  endProductTabDrag,
+  cancelClickAfterTabDrag,
+} = header;
+
+usePageTabTitle(productTitle);
+
+const feedsMgr = useProductFeedsAndExternal({
+  router,
+  productId,
+  activeTab,
+  selectedTab,
+  selectedSubId,
+});
+
+const {
+  productFeeds,
+  feedsLoading,
+  feedsError,
+  page,
+  noMore,
+  currentSort,
+  sortOptions,
+  searchFeedType,
+  searchKeyword,
+  externalItems,
+  externalLoading,
+  externalError,
+  externalNoMore,
+  handleFeedDeleted,
+  resetFeeds,
+  fetchExternalTab,
+  openExternalEntity,
+  fetchFeeds,
+  handleSortChange,
+  handleProductSearch,
+  handleProductClear,
+  handleProductFeedTypeChange,
+  retryFeeds,
+} = feedsMgr;
+
+const specsAndMedia = useProductSpecsAndMedia({
+  router,
+  productId,
+  productDetail,
+  requireLogin,
+});
+
+const {
+  configList,
+  selectedConfigId,
+  selectedConfig,
+  configLoading,
+  comparePending,
+  serverComparePending,
+  compareSelected,
+  fetchConfigs,
+  selectConfig,
+  toggleCompareSelected,
+  toggleServerCompare,
+  goCompare,
+  mediaFilters,
+  activeMediaFilter,
+  mediaList,
+  mediaLoading,
+  mediaError,
+  mediaNoMore,
+  mediaPage,
+  selectMediaFilter,
+  fetchMedia,
+  openMedia,
+} = specsAndMedia;
+
+const ratingsMgr = useProductRatings({
+  productId,
+  productDetail,
+  allTabs,
+  buyChecked,
+  requireLogin,
+  selectTab,
+});
+
+const {
+  ratingPending,
+  selectedRating,
+  ratingMessage,
+  ratingChartPeriods,
+  ratingChartRef,
+  chartLoading,
+  chartError,
+  ratings,
+  ratingsLoading,
+  ratingsError,
+  ratingsNoMore,
+  ratingsPage,
+  ratingSortOptions,
+  activeRatingSortUrl,
+  ratingFirstItem,
+  ratingLastItem,
+  showRatingComposer,
+  ratingListFilters,
+  summaryAudience,
+  ratingSummary,
+  ratingDimensions,
+  setMyRating,
+  submitRating,
+  fetchRatingChart,
+  fetchRatings,
+  selectRatingSort,
+  openRatingComposer,
+} = ratingsMgr;
+
+function handleScroll(e: Event) {
+  const target = e.target as HTMLElement;
+  const { scrollTop, clientHeight, scrollHeight } = target;
+  if (scrollTop + clientHeight >= scrollHeight - 100) {
+    if (isFeedTab.value && !feedsLoading.value && !noMore.value) {
+      void fetchFeeds(true);
+    } else if (selectedTab.value?.kind === 'external' && !externalLoading.value && !externalNoMore.value) {
+      void fetchExternalTab(true);
+    } else if (activeTab.value === 'media' && !mediaLoading.value && !mediaNoMore.value) {
+      void fetchMedia(true);
+    } else if (activeTab.value === 'rating' && !ratingsLoading.value && !ratingsNoMore.value) {
+      void fetchRatings(true);
+    }
   }
 }
 
@@ -1282,7 +690,14 @@ watch(
 );
 
 // 下拉更新当前详情与当前栏目，保留筛选和排序。
-async function refreshMobilePage() { await fetchProductHeader(true); if (selectedTab.value?.kind === 'external') await fetchExternalTab(false); else if (isFeedTab.value) { resetFeeds(); await fetchFeeds(false); } else if (activeTab.value === 'config') await fetchConfigs(); else if (activeTab.value === 'media') { mediaPage.value = 1; mediaNoMore.value = false; await fetchMedia(false); } else if (activeTab.value === 'rating') { ratingsPage.value = 1; ratingsNoMore.value = false; ratingFirstItem.value = ''; ratingLastItem.value = ''; await fetchRatingChart(); await fetchRatings(false); } }
+async function refreshMobilePage() {
+  await fetchProductHeader(true);
+  if (selectedTab.value?.kind === 'external') await fetchExternalTab(false);
+  else if (isFeedTab.value) { resetFeeds(); await fetchFeeds(false); }
+  else if (activeTab.value === 'config') await fetchConfigs();
+  else if (activeTab.value === 'media') { mediaPage.value = 1; mediaNoMore.value = false; await fetchMedia(false); }
+  else if (activeTab.value === 'rating') { ratingsPage.value = 1; ratingsNoMore.value = false; ratingFirstItem.value = ''; ratingLastItem.value = ''; await fetchRatingChart(); await fetchRatings(false); }
+}
 </script>
 
 <style scoped>
