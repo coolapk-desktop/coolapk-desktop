@@ -567,9 +567,8 @@
 
 <script setup lang="ts">
 import { vPullRefresh } from '../directives/pullRefresh';
-import { ref, reactive, watch, computed, nextTick, onMounted } from 'vue';
+import { ref, watch, computed, nextTick, onMounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { CoolapkTauriAPI } from '../api/coolapk';
 import AppAvatar from '../components/common/AppAvatar.vue';
 import AppImage from '../components/common/AppImage.vue';
 import UserEntityCard from '../components/user/UserEntityCard.vue';
@@ -577,23 +576,37 @@ import UserHomeCardRows from '../components/user/UserHomeCardRows.vue';
 import AppDialog from '../components/common/AppDialog.vue';
 import LoadingState from '../components/common/LoadingState.vue';
 import EmptyState from '../components/common/EmptyState.vue';
-import { useAuthStore } from '../stores/auth';
-import { useUserRelationsStore } from '../stores/userRelations';
-import { showToast } from '../utils/toast';
-import { getErrorMessage } from '../utils/errors';
-import { requestConfirmation } from '../utils/confirm';
-import { asUserSpaceProfile, getUserSpaceLevel, mergeEntityPageItems, normalizeEntityPage } from '../types/userSpace';
 import AppCommentHistoryRow from '../components/app/AppCommentHistoryRow.vue';
-import { normalizeApkCommentHistory, type ApkCommentHistoryItem } from '../utils/apkCommentHistory';
+import { useAuthStore } from '../stores/auth';
+import { asUserSpaceProfile } from '../types/userSpace';
 import { getCachedUserProfileSync } from '../utils/userProfilePreloader';
 import { usePageTabTitle } from '../composables/usePageTabTitle';
 import { isTouchMobilePlatform } from '../utils/platform';
-import { filterUserOwnedFeeds } from '../utils/userFeedOwnership';
+import {
+  formatLoginTime,
+  formatRegisterDate,
+  getAstroTag,
+  getAvatarBigUrl,
+  getAvatarUrlByUid,
+  getBirthdayLabel,
+  getCityTag,
+  getFansCount,
+  getFollowCount,
+  getGenderAgeTag,
+  getGenderIcon,
+  getGenderLabel,
+  getIpLocationTag,
+  getLikeCount,
+  getRegDaysTag,
+  getVerifyBadgeTag,
+  isFlag,
+} from './user/userProfileFormatters';
+import { useUserProfileData } from './user/useUserProfileData';
+import { useUserProfileActions } from './user/useUserProfileActions';
 
 const route = useRoute();
 const router = useRouter();
 const authStore = useAuthStore();
-const userRelations = useUserRelationsStore();
 const touchMobile = isTouchMobilePlatform();
 
 const effectiveUid = computed(() => {
@@ -601,865 +614,104 @@ const effectiveUid = computed(() => {
   return String((!rUid || rUid === 'me') ? (authStore.user?.uid || '') : rUid);
 });
 
-function searchUserFeeds() {
-  const uid = String(profile.value?.uid || effectiveUid.value || '').trim();
-  if (!uid) return;
-  void router.push({ path: '/search', query: { tab: 'feed', pageType: 'user', pageParam: uid } });
-}
-
 const isSelfUser = computed(() => {
   if (!authStore.user?.uid) return false;
   return String(effectiveUid.value) === String(authStore.user.uid);
 });
 
-const loadingProfile = ref(false);
-const profileError = ref('');
-const qrImageUrl = ref('');
-const qrLoading = ref(false);
-const profileActionOpen = ref(false);
-const profileDetailsOpen = ref(false);
-const avatarPreviewOpen = ref(false);
-const remarkDialogOpen = ref(false);
-const remarkName = ref('');
-const remarkSaving = ref(false);
-const relationshipActionLoading = ref(false);
-
 const profile = ref<any>(null);
-// 关注关系以 store 为单一真源：缓存命中优先，未命中时回落到个人主页接口字段。
-const isFollowedUser = computed(() => {
-  const relation = userRelations.getRelation(effectiveUid.value);
-  return relation ? relation.isFollow : isFlag(profile.value?.isFollow);
-});
-const isSpecialFollowedUser = computed(() => {
-  const relation = userRelations.getRelation(effectiveUid.value);
-  if (relation && relation.isSpecialFollow !== undefined) return relation.isSpecialFollow;
-  return isFlag(profile.value?.isSpecialFollow);
-});
-const followLoading = computed(() => Boolean(effectiveUid.value) && userRelations.isPending(effectiveUid.value));
-const displayUserName = computed(() => String(profile.value?.remarkName || profile.value?.username || '酷友'));
-usePageTabTitle(computed(() => profile.value?.remarkName || profile.value?.username || (isSelfUser.value ? '个人主页' : null)));
-const USER_REMARK_CACHE_KEY = 'coolapk_user_remark_cache';
-const homeTabCardRows = computed<any[]>(() => (
-  Array.isArray(profile.value?.homeTabCardRows) ? profile.value.homeTabCardRows : []
-));
-const activeTab = ref('home');
-const tabScrollContainer = ref<HTMLElement | null>(null);
-
-// APK 的 Tab 标题和顺序来自客户端资源；真正的主页卡片和列表内容仍由接口返回。
-// “赞过”是“我的赞”入口，不属于他人公开主页，因此只在自己的主页显示。
-const tabs = computed(() => {
-  const p = profile.value || {};
-  const homeRows = Array.isArray(p.homeTabCardRows) ? p.homeTabCardRows : [];
-  const session = (authStore.user || {}) as any;
-  const isModerator = Boolean(
-    Number(session.adminType || session.admin_type || p.adminType || p.admin_type || 0) > 0 ||
-    session.isAdmin || session.isModerator || p.isAdmin || p.isModerator
-  );
-  const isSelf = isSelfUser.value;
-  const optionalTabs = [
-    ...(Number(p.albumNum ?? p.album_num ?? 0) > 0
-      ? [{ key: 'album', label: '图集' }]
-      : []),
-    ...(Number(p.apkDevNum ?? p.apk_dev_num ?? 0) > 0 || isFlag(p.isDeveloper)
-      ? [{ key: 'developer_apps', label: '开发者应用' }]
-      : []),
-    ...(Number(p.apkFollowNum ?? p.apk_follow_num ?? 0) > 0
-      ? [{ key: 'apk_follow', label: '关注的应用' }]
-      : []),
-    ...(Number(p.discoveryNum ?? p.discovery_num ?? 0) > 0
-      ? [{ key: 'discovery', label: '发现' }]
-      : []),
-    ...(Number(p.goodsCount ?? p.goods_count ?? 0) > 0 || Number(p.goodsStoreStatus ?? p.goods_store_status ?? 0) === 1
-      ? [{ key: 'goods_store', label: '商品店铺' }]
-      : [])
-  ];
-
-  return [
-    ...(homeRows.length > 0 ? [{ key: 'home', label: '主页' }] : []),
-    { key: 'feed', label: '动态' },
-    ...(isSelf ? [{ key: 'like', label: '赞过' }] : []),
-    ...(isSelf || isModerator ? [{ key: 'reply', label: '回复' }] : []),
-    ...(isModerator ? [{ key: 'blacklist', label: '黑名单' }] : []),
-    { key: 'rating', label: '评分' },
-    { key: 'apk_comment', label: '应用评论' },
-    { key: 'article', label: '图文' },
-    { key: 'qa', label: '问答' },
-    { key: 'coolpic', label: '酷图' },
-    { key: 'ershou', label: '二手' },
-    { key: 'goods', label: '好物' },
-    { key: 'goods_rank', label: '好物榜' },
-    { key: 'collection', label: '收藏' },
-    ...optionalTabs,
-    ...(isModerator ? [{ key: 'recycle', label: '回收站' }] : [])
-  ];
-});
-
-interface UserTabState {
-  items: any[];
-  page: number;
-  firstItem: string;
-  lastItem: string;
-  hasMore: boolean;
-  loading: boolean;
-  loadingMore: boolean;
-  error: string;
-  loaded: boolean;
-}
-
-function createTabState(): UserTabState {
-  return { items: [], page: 1, firstItem: '', lastItem: '', hasMore: true, loading: false, loadingMore: false, error: '', loaded: false };
-}
-
-// 服务端栏目名称只作为 Map 键使用，不能写入普通对象的原型属性。
-const tabStates = reactive(new Map<string, UserTabState>());
-
-function getTabState(key: string): UserTabState {
-  if (!tabStates.has(key)) tabStates.set(key, createTabState());
-  return tabStates.get(key)!;
-}
-
-const activeTabState = computed(() => getTabState(activeTab.value));
-// 保留接口原始分页游标，避免过滤掉整页时丢失后续动态。
-const userFeeds = computed(() => activeTab.value === 'feed'
-  ? filterUserOwnedFeeds(activeTabState.value.items, effectiveUid.value)
-  : activeTabState.value.items);
-const apkCommentHistory = computed(() => userFeeds.value.map(normalizeApkCommentHistory).filter((row): row is ApkCommentHistoryItem => row !== null));
-const homeExtraFeeds = computed(() => filterUserOwnedFeeds(getTabState('home').items, effectiveUid.value));
-const loadingFeeds = computed(() => activeTabState.value.loading);
-const userFeedsLoadingMore = computed(() => activeTabState.value.loadingMore);
-const userFeedsNoMore = computed(() => !activeTabState.value.hasMore);
-const hasUserFeedContent = computed(() => activeTab.value === 'home' ? homeTabCardRows.value.length > 0 || homeExtraFeeds.value.length > 0 : userFeeds.value.length > 0);
-const showUserFeedsEnd = computed(() => !userFeedsLoadingMore.value && userFeedsNoMore.value && (userFeeds.value.length > 5 || (activeTab.value === 'home' && homeExtraFeeds.value.length > 0)));
-
-function resetTabStates() {
-  for (const key of tabStates.keys()) tabStates.set(key, createTabState());
-  const homeState = getTabState('home');
-  homeState.page = 2;
-  homeState.hasMore = true;
-  homeState.loaded = true;
-}
-
-const activeRatingFilter = ref('all');
-const ratingFilters = [
-  { key: 'all', label: '全部' },
-  { key: 'app', label: '只看应用' },
-  { key: 'digital', label: '只看数码' }
-];
-
-function selectInitialTab(spaceData: any) {
-  const selectedTab = String(spaceData?.selectedTab || '');
-  const preferredTab = selectedTab === 'home' || selectedTab === 'feed'
-    ? selectedTab
-    : (isSelfUser.value || isFlag(spaceData?.isFollow) ? 'feed' : 'home');
-  const requestedRatingFilter = String(route.query.ratingTarget || '');
-  activeRatingFilter.value = ratingFilters.some(filter => filter.key === requestedRatingFilter) ? requestedRatingFilter : 'all';
-  const requestedTab = String(route.query.tab || '');
-  if (tabs.value.some(tab => tab.key === requestedTab)) {
-    activeTab.value = requestedTab;
-    return;
-  }
-  if (tabs.value.some(tab => tab.key === preferredTab)) activeTab.value = preferredTab;
-  else if (tabs.value.length > 0) activeTab.value = tabs.value[0].key;
-}
-
-function ensureActiveTabVisible() {
-  if (tabs.value.some(tab => tab.key === activeTab.value)) return;
-  const fallbackTab = tabs.value.find(tab => tab.key === 'feed') || tabs.value[0];
-  if (fallbackTab) activeTab.value = fallbackTab.key;
-}
-
-const getFollowCount = (p: any) => p?.follow ?? p?.followNum ?? p?.follow_num ?? 0;
-const getFansCount = (p: any) => p?.fans ?? p?.fansNum ?? p?.fans_num ?? 0;
-const getLikeCount = (p: any) => p?.be_like_num ?? p?.likeNum ?? 0;
-const isFlag = (value: unknown) => value === true || value === 1 || value === '1';
-
-const getGenderIcon = (p: any) => {
-  const gender = p?.gender ?? p?.userInfo?.gender;
-  if (gender === 1 || gender === '1') return 'fas fa-mars gender-mars';
-  if (gender === 0 || gender === '0' || gender === 2) return 'fas fa-venus gender-venus';
-  return 'fas fa-user';
-};
-
-const getGenderLabel = (p: any) => {
-  const gender = p?.gender ?? p?.userInfo?.gender;
-  if (gender === 1 || gender === '1') return '男';
-  if (gender === 0 || gender === '0' || gender === 2) return '女';
-  return '';
-};
-
-const getGenderAgeTag = (p: any) => {
-  const info = p?.userInfo || {};
-  const direct = p?.age_group ?? p?.ageGroup ?? p?.age_tag ?? p?.ageTag ?? p?.age_group_tag
-    ?? info.age_group ?? info.ageGroup ?? info.age_tag ?? info.ageTag ?? info.age_group_tag;
-  if (direct) return String(direct);
-
-  // APK r93.m61204：出生年份按 5 年分组显示，例如 1995 -> 95后。
-  const birthYear = Number(p?.birthyear ?? p?.birthYear ?? p?.birth_year
-    ?? info.birthyear ?? info.birthYear ?? info.birth_year ?? 0);
-  if (!Number.isFinite(birthYear) || birthYear <= 0) return '';
-  const cohort = (birthYear - (birthYear % 5)) % 100;
-  return `${String(cohort).padStart(2, '0')}后`;
-};
-
-const getAstroTag = (p: any) => {
-  const info = p?.userInfo || {};
-  const direct = p?.astro ?? p?.constellation ?? p?.zodiacSign ?? p?.zodiac_sign
-    ?? info.astro ?? info.constellation ?? info.zodiacSign ?? info.zodiac_sign;
-  if (direct) return String(direct);
-
-  const month = Number(p?.birthmonth ?? p?.birthMonth ?? p?.birth_month
-    ?? info.birthmonth ?? info.birthMonth ?? info.birth_month ?? 0);
-  const day = Number(p?.birthday ?? p?.birthDay ?? p?.birth_day
-    ?? info.birthday ?? info.birthDay ?? info.birth_day ?? 0);
-  if (!Number.isInteger(month) || !Number.isInteger(day) || month < 1 || month > 12 || day < 1 || day > 31) return '';
-  const signs = [
-    ['摩羯座', 1, 19], ['水瓶座', 2, 18], ['双鱼座', 3, 20], ['白羊座', 4, 19],
-    ['金牛座', 5, 20], ['双子座', 6, 21], ['巨蟹座', 7, 22], ['狮子座', 8, 22],
-    ['处女座', 9, 22], ['天秤座', 10, 23], ['天蝎座', 11, 22], ['射手座', 12, 21],
-  ] as const;
-  const index = signs.findIndex(([, endMonth, endDay]) => month === endMonth && day <= endDay);
-  return index >= 0 ? signs[index][0] : (month === 12 ? '摩羯座' : signs[month - 1][0]);
-};
-
-const getBirthdayLabel = (p: any) => {
-  const info = p?.userInfo || {};
-  const year = Number(p?.birthyear ?? p?.birthYear ?? p?.birth_year ?? info.birthyear ?? info.birthYear ?? info.birth_year ?? 0);
-  const month = Number(p?.birthmonth ?? p?.birthMonth ?? p?.birth_month ?? info.birthmonth ?? info.birthMonth ?? info.birth_month ?? 0);
-  const day = Number(p?.birthday ?? p?.birthDay ?? p?.birth_day ?? info.birthday ?? info.birthDay ?? info.birth_day ?? 0);
-
-  if (year > 0 && month > 0 && day > 0) {
-    const currentYear = new Date().getFullYear();
-    const age = currentYear - year;
-    return `${year}年${month}月${day}日${age > 0 ? ` (${age}岁)` : ''}`;
-  }
-  if (year > 0 && month > 0) {
-    return `${year}年${month}月`;
-  }
-  if (year > 0) {
-    const currentYear = new Date().getFullYear();
-    const age = currentYear - year;
-    const cohort = (year - (year % 5)) % 100;
-    return `${year}年 (${String(cohort).padStart(2, '0')}后${age > 0 ? ` · ${age}岁` : ''})`;
-  }
-  if (month > 0 && day > 0) {
-    return `${month}月${day}日`;
-  }
-  return '';
-};
-
-function hasBirthProfileFields(value: any): boolean {
-  const info = value?.userInfo || {};
-  return [
-    value?.age_group, value?.ageGroup, value?.age_tag, value?.ageTag, value?.age_group_tag,
-    value?.zodiacSign, value?.zodiac_sign, value?.astro, value?.constellation,
-    value?.birthyear, value?.birthYear, value?.birth_year,
-    value?.birthmonth, value?.birthMonth, value?.birth_month,
-    value?.birthday, value?.birthDay, value?.birth_day,
-    info.age_group, info.ageGroup, info.age_tag, info.ageTag, info.age_group_tag,
-    info.zodiacSign, info.zodiac_sign, info.astro, info.constellation,
-    info.birthyear, info.birthYear, info.birth_year,
-    info.birthmonth, info.birthMonth, info.birth_month,
-    info.birthday, info.birthDay, info.birth_day,
-  ].some((item) => typeof item === 'number' ? item > 0 : item !== undefined && item !== null && item !== '');
-}
-
-async function enrichProfileDetails(uid: string, spaceData: any) {
-  try {
-    const detailRes: any = await CoolapkTauriAPI.getUserProfile(uid);
-    const detail = detailRes?.data;
-    if (!detail || String(effectiveUid.value) !== String(uid)) return;
-    const spaceUserInfo = (spaceData.userInfo && typeof spaceData.userInfo === 'object') ? spaceData.userInfo : {};
-    const detailUserInfo = (detail.userInfo && typeof detail.userInfo === 'object') ? detail.userInfo : {};
-
-    const merged = {
-      ...spaceUserInfo,
-      ...spaceData,
-      ...detail,
-      ...detailUserInfo,
-      level: getUserSpaceLevel(detail.level, detailUserInfo.level, spaceData.level, spaceUserInfo.level),
-      remarkName: profile.value?.remarkName || detail.remarkName || spaceData.remarkName || '',
-      homeTabCardRows: spaceData.homeTabCardRows || detail.homeTabCardRows || [],
-      selectedTab: spaceData.selectedTab || detail.selectedTab,
-      isFollow: spaceData.isFollow ?? detail.isFollow,
-      isFans: spaceData.isFans ?? detail.isFans,
-      isSpecialFollow: spaceData.isSpecialFollow ?? detail.isSpecialFollow,
-      isInBlackList: spaceData.isInBlackList ?? detail.isInBlackList,
-      isInIgnoreList: spaceData.isInIgnoreList ?? detail.isInIgnoreList,
-      userInfo: {
-        ...spaceUserInfo,
-        ...detailUserInfo,
-      },
-    };
-    profile.value = asUserSpaceProfile(merged, uid);
-  } catch (e) {
-    console.warn('获取用户详细资料失败:', e);
-  }
-}
-
-async function loadUserRemark(uid: string, sequence: number) {
-  const loginUid = String(authStore.user?.uid || '').trim();
-  if (!loginUid) return;
-  const cachedName = getCachedUserRemark(loginUid, uid);
-  if (cachedName && profile.value) profile.value.remarkName = cachedName;
-  try {
-    const response: any = await CoolapkTauriAPI.getUserRemarkList(loginUid);
-    if (sequence !== profileFetchSequence || String(effectiveUid.value) !== uid || String(authStore.user?.uid || '').trim() !== loginUid) return;
-    const remarks = extractUserRemarks(response);
-    const remark = remarks.find((item: any) => String(item?.remarkUid ?? item?.remark_uid ?? '') === uid);
-    const remarkName = String(remark?.remarkName ?? remark?.remark_name ?? '').trim();
-    if (remarkName) {
-      profile.value.remarkName = remarkName;
-      cacheUserRemark(loginUid, uid, remarkName);
-    }
-  } catch (error) {
-    console.warn('读取用户备注失败:', error);
-  }
-}
-
-function extractUserRemarks(response: any): any[] {
-  const data = response?.data ?? response;
-  if (Array.isArray(data)) return data;
-  for (const key of ['data', 'list', 'items', 'entities', 'rows', 'userRemarkList', 'user_remark_list', 'remarkList', 'remarks']) {
-    if (Array.isArray(data?.[key])) return data[key];
-  }
-  return [];
-}
-
-function getCachedUserRemark(accountUid: string, uid: string): string {
-  try {
-    const parsed = JSON.parse(localStorage.getItem(USER_REMARK_CACHE_KEY) || '{}');
-    const cache = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
-    return String(cache[accountUid]?.[uid] || '').trim();
-  } catch {
-    return '';
-  }
-}
-
-function applyCachedUserRemark(uid: string) {
-  const accountUid = String(authStore.user?.uid || '').trim();
-  const cachedName = accountUid ? getCachedUserRemark(accountUid, uid) : '';
-  if (cachedName && profile.value) profile.value.remarkName = cachedName;
-}
-
-function cacheUserRemark(accountUid: string, uid: string, remarkName: string) {
-  try {
-    const parsed = JSON.parse(localStorage.getItem(USER_REMARK_CACHE_KEY) || '{}');
-    const cache = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
-    const accountCache = cache?.[accountUid] && typeof cache[accountUid] === 'object' ? { ...cache[accountUid] } : {};
-    if (remarkName) accountCache[uid] = remarkName;
-    else delete accountCache[uid];
-    cache[accountUid] = accountCache;
-    localStorage.setItem(USER_REMARK_CACHE_KEY, JSON.stringify(cache));
-  } catch (error) {
-    console.warn('保存本地用户备注失败:', error);
-  }
-}
-
-const formatRegisterDate = (ts: any) => {
-  try {
-    if (!ts) return '';
-    const num = Number(ts);
-    if (isNaN(num) || num <= 0) return '';
-    const date = new Date(num * 1000);
-    const year = date.getFullYear();
-    const month = date.getMonth() + 1;
-    const day = date.getDate();
-    return `${year}年${month}月${day}日`;
-  } catch {
-    return '';
-  }
-};
-
-const getRegDaysTag = (p: any) => {
-  try {
-    const ts = p?.regdate || p?.regDate || p?.userInfo?.regdate || p?.userInfo?.regDate;
-    if (!ts) return '';
-    const num = Number(ts);
-    if (isNaN(num) || num <= 0) return '';
-    const diffDays = Math.floor((Date.now() - num * 1000) / (86400 * 1000));
-    if (diffDays > 365) {
-      const years = (diffDays / 365.25).toFixed(1).replace(/\.0$/, '');
-      return `酷龄 ${years}年`;
-    }
-    if (diffDays > 0) return `酷安第${diffDays}天`;
-    return '';
-  } catch { return ''; }
-};
-
-const getIpLocationTag = (p: any) => {
-  const info = p?.userInfo || {};
-  const loc = p?.ip_location || p?.ipLocation || p?.ip_region || p?.ipRegion || info.ip_location || info.ipLocation || info.ip_region || info.ipRegion;
-  if (loc && String(loc).trim() && String(loc).trim() !== '未知' && String(loc).trim() !== '保密' && String(loc).trim() !== '未公开') {
-    return String(loc).trim();
-  }
-  return '';
-};
-
-const getVerifyBadgeTag = (p: any) => {
-  const info = p?.userInfo || {};
-  const title = p?.verify_title || p?.verifyTitle || p?.verify_show_name || info.verify_title || info.verifyTitle;
-  if (title && String(title).trim()) return String(title).trim();
-  if (p?.isDeveloper || info.isDeveloper) return '认证开发者';
-  return '';
-};
-
-const getCityTag = (p: any) => {
-  const info = p?.userInfo || {};
-  const city = p?.city || p?.province || p?.location || info.city || info.province || info.location;
-  if (city && String(city).trim() && String(city).trim() !== '保密' && String(city).trim() !== '未知' && String(city).trim() !== '未公开') {
-    return String(city).trim();
-  }
-  return '';
-};
-
-const getAvatarUrlByUid = (uid: any) => {
-  try {
-    if (!uid) return '';
-    const strUid = String(uid);
-    const padded = strUid.padStart(9, '0');
-    return `https://avatar.coolapk.com/data/${padded.slice(0, 3)}/${padded.slice(3, 5)}/${padded.slice(5, 7)}/${strUid.slice(-2)}_avatar_middle.jpg`;
-  } catch { return ''; }
-};
-
-const getAvatarBigUrl = (p: any) => {
-  const source = String(p?.userAvatar || p?.avatar || getAvatarUrlByUid(p?.uid) || '');
-  return source.replace(/_(middle|small)(\.[a-z0-9]+)$/i, '_big$2');
-};
-
-const formatLoginTime = (ts: any) => {
-  try {
-    if (!ts) return '刚刚';
-    const numTs = Number(ts);
-    if (isNaN(numTs) || numTs <= 0) return '刚刚';
-    const date = new Date(numTs * 1000);
-    const diffSec = Math.floor((new Date().getTime() - date.getTime()) / 1000);
-    if (diffSec < 60) return '刚刚';
-    if (diffSec < 3600) return `${Math.floor(diffSec / 60)}分钟前`;
-    if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}小时前`;
-    return `${date.getMonth() + 1}月${date.getDate()}日`;
-  } catch { return '刚刚'; }
-};
-
-let profileFetchSequence = 0;
-
-async function fetchUserProfile() {
-  const targetUid = effectiveUid.value;
-  if (!targetUid) return;
-  const seq = ++profileFetchSequence;
-
-  loadingProfile.value = !profile.value;
-  profileError.value = '';
-  try {
-    let profRes: any;
-    try {
-      profRes = await CoolapkTauriAPI.getUserSpace(targetUid);
-    } catch (spaceError) {
-      // 与 APK 的降级路径一致：部分旧账号的 space 被拦截时仍可读取 profile。
-      profRes = await CoolapkTauriAPI.getUserProfile(targetUid).catch(() => { throw spaceError; });
-    }
-    if (seq !== profileFetchSequence || targetUid !== effectiveUid.value) return;
-
-    if (profRes && profRes.data) {
-      const spaceData = profRes.data;
-      profile.value = asUserSpaceProfile(spaceData, targetUid);
-      applyCachedUserRemark(targetUid);
-      isBlacklisted.value = isFlag(spaceData.isBlackList ?? spaceData.isInBlackList);
-      selectInitialTab(spaceData);
-      await enrichProfileDetails(targetUid, spaceData);
-      await loadUserRemark(targetUid, seq);
-    } else {
-      const backupProf = await CoolapkTauriAPI.getUserProfile(targetUid);
-      if (seq !== profileFetchSequence || targetUid !== effectiveUid.value) return;
-      if (backupProf && backupProf.data) {
-        profile.value = asUserSpaceProfile(backupProf.data, targetUid);
-        applyCachedUserRemark(targetUid);
-        selectInitialTab(backupProf.data);
-        await loadUserRemark(targetUid, seq);
-      }
-    }
-  } catch (err) {
-    if (seq !== profileFetchSequence || targetUid !== effectiveUid.value) return;
-    profileError.value = err instanceof Error ? err.message : '用户资料加载失败';
-    console.warn('获取用户信息异常:', err);
-  } finally {
-    if (seq === profileFetchSequence) {
-      loadingProfile.value = false;
-    }
-  }
-}
-
-async function fetchTabFeeds(isRefresh = true, tabKey = activeTab.value) {
-  const targetUid = effectiveUid.value;
-  if (!targetUid) return;
-  const state = getTabState(tabKey);
-  if (state.loading || (!isRefresh && (state.loadingMore || !state.hasMore))) return;
-
-  if (isRefresh) {
-    state.page = tabKey === 'home' ? 2 : 1;
-    state.firstItem = '';
-    state.lastItem = '';
-    state.hasMore = true;
-    state.error = '';
-    state.items = [];
-    state.loading = tabKey !== 'home';
-  } else {
-    state.error = '';
-    state.loadingMore = true;
-  }
-
-  try {
-    const apiTab = tabKey === 'home' ? 'feed' : (tabKey === 'picture' ? 'coolpic' : tabKey);
-    const ratingTarget = activeRatingFilter.value === 'app' ? 'apk' : activeRatingFilter.value === 'digital' ? 'product' : 'all';
-    const response: any = await CoolapkTauriAPI.getUserTabData(targetUid, apiTab, state.page, state.firstItem, state.lastItem, ratingTarget);
-    if (targetUid !== effectiveUid.value || state !== getTabState(tabKey)) return;
-    if (tabKey === 'apk_comment' && (response?.code !== 200 || !Array.isArray(response.data))) throw new Error(response?.message || '无法读取应用评论');
-    // 官方应用评论按实体 ID 翻页，短页也可能还有后续内容。
-    const normalized = normalizeEntityPage(response, state.page, tabKey === 'apk_comment' ? 1 : undefined);
-    const merged = mergeEntityPageItems(state.items, normalized, { refresh: isRefresh });
-    state.items = merged.items;
-    state.firstItem = normalized.firstItem;
-    state.lastItem = normalized.lastItem;
-    state.hasMore = merged.hasMore;
-    state.page = Math.max(state.page + 1, normalized.page + 1);
-    state.loaded = true;
-  } catch (err: any) {
-    if (targetUid !== effectiveUid.value || state !== getTabState(tabKey)) return;
-    state.error = err?.message || '内容加载失败，请重试';
-    console.warn('获取用户栏目列表异常:', tabKey, err);
-  } finally {
-    state.loading = false;
-    state.loadingMore = false;
-  }
-}
-
-function handleFeedDeleted(id: string | number) {
-  activeTabState.value.items = activeTabState.value.items.filter((item: any) => String(item.id ?? item.entityId) !== String(id));
-}
-
-async function handleFeedPinChanged() {
-  resetTabStates();
-  await fetchUserProfile();
-  await fetchTabFeeds(true);
-}
-
-function refreshActiveTab() { void fetchTabFeeds(true); }
-function retryActiveTab() { void fetchTabFeeds(true); }
-
-function handleUserPageScroll(e: Event) {
-  const el = e.target as HTMLElement;
-  if (!el) return;
-  if (el.scrollHeight - el.scrollTop - el.clientHeight < 220) {
-    if (!loadingFeeds.value && !userFeedsLoadingMore.value && !userFeedsNoMore.value && !activeTabState.value.error) {
-      void fetchTabFeeds(false);
-    }
-  }
-}
-
-async function toggleFollow() {
-  if (!profile.value) return;
-  if (!authStore.isLoggedIn) {
-    authStore.openLoginModal();
-    return;
-  }
-  const uid = effectiveUid.value;
-  if (!uid || followLoading.value) return;
-  // 失败由 store 统一回滚并提示，页面展示跟随 store 自动还原。
-  await userRelations.toggle(uid, isFollowedUser.value);
-}
-
 const isBlacklisted = ref(false);
-const isIgnored = ref<boolean | null>(null);
-const blacklistLoading = ref(false);
-const ignoreLoading = ref(false);
-const ignoreChecking = ref(false);
-let ignoreRequest = 0;
-const ignoreLabel = computed(() => {
-  if (ignoreChecking.value) return '正在读取屏蔽状态…';
-  if (isIgnored.value === null && authStore.isLoggedIn) return '重试读取屏蔽状态';
-  return isIgnored.value ? '取消屏蔽' : '屏蔽该用户';
+
+usePageTabTitle(computed(() => profile.value?.remarkName || profile.value?.username || (isSelfUser.value ? '个人主页' : null)));
+
+const {
+  loadingProfile,
+  profileError,
+  displayUserName,
+  homeTabCardRows,
+  activeTab,
+  tabScrollContainer,
+  tabs,
+  tabStates,
+  getTabState,
+  activeTabState,
+  userFeeds,
+  apkCommentHistory,
+  homeExtraFeeds,
+  loadingFeeds,
+  userFeedsLoadingMore,
+  userFeedsNoMore,
+  hasUserFeedContent,
+  showUserFeedsEnd,
+  activeRatingFilter,
+  ratingFilters,
+  selectInitialTab,
+  ensureActiveTabVisible,
+  getProfileFetchSequence,
+  applyCachedUserRemark,
+  loadUserRemark,
+  fetchUserProfile,
+  fetchTabFeeds,
+  handleFeedDeleted,
+  handleFeedPinChanged,
+  retryActiveTab,
+  handleUserPageScroll,
+  mobileRefreshBusy,
+  refreshMobilePage,
+} = useUserProfileData({
+  route,
+  effectiveUid,
+  isSelfUser,
+  profile,
+  isBlacklisted,
 });
 
-async function refreshIgnoreStatus() {
-  const request = ++ignoreRequest;
-  const uid = effectiveUid.value;
-  const accountUid = String(authStore.user?.uid || '');
-  isIgnored.value = null;
-  ignoreChecking.value = false;
-  if (!profileActionOpen.value || !authStore.isLoggedIn || !accountUid || !uid || uid === accountUid) return;
-  ignoreChecking.value = true;
-  try {
-    const { data } = await CoolapkTauriAPI.getBlockedUsers(accountUid);
-    if (request === ignoreRequest) isIgnored.value = data.some(user => user.uid === uid);
-  } catch (error) {
-    if (request === ignoreRequest) showToast(getErrorMessage(error, '读取屏蔽状态失败'), 'error');
-  } finally {
-    if (request === ignoreRequest) ignoreChecking.value = false;
-  }
-}
-
-watch([profileActionOpen, effectiveUid, () => authStore.isLoggedIn, () => authStore.user?.uid], refreshIgnoreStatus);
-
-async function toggleBlacklist() {
-  const uid = effectiveUid.value;
-  if (!uid || blacklistLoading.value) return;
-  if (!authStore.isLoggedIn) {
-    authStore.openLoginModal();
-    return;
-  }
-  if (!isBlacklisted.value) {
-    const confirmed = await requestConfirmation({
-      title: '拉黑用户',
-      message: '确定要拉黑该用户吗？',
-      confirmText: '拉黑',
-      danger: true
-    });
-    if (!confirmed) return;
-  }
-  blacklistLoading.value = true;
-  try {
-    if (isBlacklisted.value) {
-      await CoolapkTauriAPI.removeFromBlackList(uid);
-      isBlacklisted.value = false;
-      alert('已取消拉黑该用户');
-    } else {
-      await CoolapkTauriAPI.addToBlackList(uid);
-      isBlacklisted.value = true;
-      alert('已成功拉黑该用户');
-    }
-  } catch (err: any) {
-    alert(err?.message || '拉黑操作失败，请稍后重试');
-  } finally {
-    blacklistLoading.value = false;
-  }
-}
-
-async function toggleIgnore() {
-  const uid = effectiveUid.value;
-  if (!uid || ignoreLoading.value || ignoreChecking.value) return;
-  const accountUid = String(authStore.user?.uid || '');
-  if (!authStore.isLoggedIn || !accountUid) {
-    authStore.openLoginModal();
-    return;
-  }
-  if (isIgnored.value === null) {
-    await refreshIgnoreStatus();
-    return;
-  }
-  const blocked = !isIgnored.value;
-  const isCurrent = () => effectiveUid.value === uid && String(authStore.user?.uid || '') === accountUid && authStore.isLoggedIn;
-  ignoreLoading.value = true;
-  try {
-    if (blocked && !await requestConfirmation({
-      title: '屏蔽用户',
-      message: '确定要屏蔽该用户吗？',
-      confirmText: '屏蔽',
-      danger: true
-    })) return;
-    if (!isCurrent() || !profileActionOpen.value) return;
-    await CoolapkTauriAPI.setUserBlocked(uid, blocked, accountUid);
-    if (isCurrent()) {
-      ignoreRequest++;
-      ignoreChecking.value = false;
-      isIgnored.value = blocked;
-      showToast(blocked ? '已成功屏蔽该用户' : '已取消屏蔽该用户');
-    }
-  } catch (error) {
-    if (isCurrent()) {
-      showToast(getErrorMessage(error, '屏蔽操作失败，请稍后重试'), 'error');
-      void refreshIgnoreStatus();
-    }
-  } finally {
-    ignoreLoading.value = false;
-  }
-}
-
-function sendMessage() {
-  const uid = String(profile.value?.uid || effectiveUid.value || '').trim();
-  if (!uid) {
-    showToast('暂时无法获取该用户 UID', 'error');
-    return;
-  }
-  void router.push({ path: '/messages', query: { uid, open: String(Date.now()) } });
-}
-
-async function showUserQr() {
-  const uid = effectiveUid.value;
-  if (!uid || qrLoading.value) return;
-  qrLoading.value = true;
-  try {
-    const res: any = await CoolapkTauriAPI.getUserQrImage(uid);
-    const data = res?.data ?? res;
-    const image = typeof data === 'string'
-      ? data
-      : data?.image || data?.imageUrl || data?.image_url || data?.url || '';
-    if (!image) throw new Error('接口未返回二维码图片');
-    qrImageUrl.value = image;
-  } catch (err: any) {
-    alert(`获取二维码失败：${err?.message || '请检查网络或登录状态'}`);
-  } finally {
-    qrLoading.value = false;
-  }
-}
-
-function openProfileMenu() {
-  profileActionOpen.value = true;
-}
-
-function showAvatarPreview() {
-  if (profile.value) avatarPreviewOpen.value = true;
-}
-
-function openRelations(relation: 'follow' | 'fans') {
-  const uid = effectiveUid.value;
-  if (uid) void router.push(`/user/${uid}/relations/${relation}`);
-}
-
-async function toggleSpecialFollow() {
-  const uid = effectiveUid.value;
-  if (!uid || relationshipActionLoading.value || !isFollowedUser.value) return;
-  if (!authStore.isLoggedIn) {
-    authStore.openLoginModal();
-    return;
-  }
-  const next = !isSpecialFollowedUser.value;
-  relationshipActionLoading.value = true;
-  try {
-    // 失败由 store 统一提示并回滚。
-    const ok = await userRelations.specialFollow(uid, next);
-    if (!ok) return;
-    showToast(next ? '已特别关注' : '已取消特别关注');
-    profileActionOpen.value = false;
-  } finally {
-    relationshipActionLoading.value = false;
-  }
-}
-
-async function removeFollower() {
-  const uid = effectiveUid.value;
-  if (!uid || relationshipActionLoading.value) return;
-  const confirmed = await requestConfirmation({ title: '移除粉丝', message: '确定移除该用户的粉丝关系吗？', confirmText: '移除', danger: true });
-  if (!confirmed) return;
-  relationshipActionLoading.value = true;
-  try {
-    await CoolapkTauriAPI.cancelFollower(uid);
-    profile.value.isFans = 0;
-    profileActionOpen.value = false;
-    showToast('已移除粉丝');
-  } catch (err: any) {
-    alert(err?.message || '移除粉丝失败');
-  } finally {
-    relationshipActionLoading.value = false;
-  }
-}
-
-function openRemarkDialog() {
-  const remarks = Array.isArray(profile.value?.userRemarkList) ? profile.value.userRemarkList : [];
-  const remark = remarks.find((item: any) => String(item?.remarkUid ?? item?.remark_uid ?? '') === String(effectiveUid.value));
-  remarkName.value = String(profile.value?.remarkName || remark?.remarkName || remark?.remark_name || remark?.name || remark?.remark || '').trim();
-  profileActionOpen.value = false;
-  remarkDialogOpen.value = true;
-}
-
-async function saveRemark() {
-  const uid = effectiveUid.value;
-  if (!uid || remarkSaving.value) return;
-  const accountUid = String(authStore.user?.uid || '').trim();
-  remarkSaving.value = true;
-  try {
-    const nextRemarkName = remarkName.value.trim();
-    await CoolapkTauriAPI.updateUserRemark(uid, nextRemarkName);
-    profile.value.remarkName = nextRemarkName;
-    if (accountUid) cacheUserRemark(accountUid, uid, nextRemarkName);
-    remarkDialogOpen.value = false;
-    showToast('备注已保存');
-  } catch (err: unknown) {
-    showToast(`备注保存失败：${getErrorMessage(err, '未知错误')}`, 'error');
-  } finally {
-    remarkSaving.value = false;
-  }
-}
-
-async function copyUserInfo() {
-  const uid = effectiveUid.value;
-  if (!uid) return;
-  const text = `${profile.value?.username || '酷友'} ${uid}\nhttps://www.coolapk.com/u/${uid}`;
-  try {
-    await navigator.clipboard.writeText(text);
-    showToast('用户信息已复制');
-  } catch {
-    alert(text);
-  }
-  profileActionOpen.value = false;
-}
-
-async function shareUserPage() {
-  const uid = effectiveUid.value;
-  if (!uid) return;
-  const link = `https://www.coolapk.com/u/${uid}`;
-  if (navigator.share) {
-    await navigator.share({ title: profile.value?.username || '酷安用户', text: `${profile.value?.username || '酷安用户'} 的酷安主页`, url: link }).catch(() => undefined);
-  } else {
-    await copyUserInfo();
-  }
-  profileActionOpen.value = false;
-}
-
-function reportUser() {
-  const uid = effectiveUid.value;
-  if (!uid) return;
-  profileActionOpen.value = false;
-  void CoolapkTauriAPI.openUrl(`https://m.coolapk.com/mp/do?c=user&m=report&id=${encodeURIComponent(uid)}`);
-}
-
-function openEquipment() {
-  const uid = effectiveUid.value;
-  if (uid) {
-    void CoolapkTauriAPI.openUrl(`https://m.coolapk.com/myDevice/${encodeURIComponent(uid)}`);
-  }
-}
-
-function openGoodsStore() {
-  if (tabs.value.some((tab) => tab.key === 'goods_store')) activeTab.value = 'goods_store';
-}
-
-async function copyUid() {
-  const uid = profile.value?.uid;
-  if (!uid) return;
-  try {
-    await navigator.clipboard.writeText(String(uid));
-    showToast(`UID ${uid} 已复制`);
-  } catch {
-    alert(String(uid));
-  }
-}
-
-async function copyAvatarUrl() {
-  const url = getAvatarBigUrl(profile.value);
-  if (!url) return;
-  try {
-    await navigator.clipboard.writeText(url);
-    showToast('头像链接已复制');
-  } catch {
-    alert(url);
-  }
-}
-
-function openAvatarInBrowser() {
-  const url = getAvatarBigUrl(profile.value);
-  if (url) void CoolapkTauriAPI.openUrl(url);
-}
-
-async function copyShareLink() {
-  const uid = effectiveUid.value;
-  if (!uid) return;
-  const link = `https://www.coolapk.com/u/${uid}`;
-  try {
-    await navigator.clipboard.writeText(link);
-    showToast('主页链接已复制');
-  } catch {
-    alert(link);
-  }
-}
+const {
+  qrImageUrl,
+  qrLoading,
+  profileActionOpen,
+  profileDetailsOpen,
+  avatarPreviewOpen,
+  remarkDialogOpen,
+  remarkName,
+  remarkSaving,
+  isFollowedUser,
+  isSpecialFollowedUser,
+  followLoading,
+  blacklistLoading,
+  ignoreLoading,
+  ignoreChecking,
+  ignoreLabel,
+  searchUserFeeds,
+  toggleFollow,
+  toggleBlacklist,
+  toggleIgnore,
+  sendMessage,
+  showUserQr,
+  openProfileMenu,
+  showAvatarPreview,
+  openRelations,
+  toggleSpecialFollow,
+  removeFollower,
+  openRemarkDialog,
+  saveRemark,
+  copyUserInfo,
+  shareUserPage,
+  reportUser,
+  openEquipment,
+  openGoodsStore,
+  copyUid,
+  copyAvatarUrl,
+  openAvatarInBrowser,
+  copyShareLink,
+} = useUserProfileActions({
+  router,
+  effectiveUid,
+  profile,
+  isBlacklisted,
+  tabs,
+  activeTab,
+});
 
 onMounted(() => {
   const uid = effectiveUid.value;
@@ -1496,7 +748,7 @@ watch(() => authStore.user?.uid, (accountUid) => {
   const uid = effectiveUid.value;
   if (!accountUid || !uid || !profile.value) return;
   applyCachedUserRemark(uid);
-  void loadUserRemark(uid, profileFetchSequence);
+  void loadUserRemark(uid, getProfileFetchSequence());
 });
 
 watch(
@@ -1507,12 +759,8 @@ watch(
     const requestedTab = String(route.query.tab || '');
     if (tabs.value.some(tab => tab.key === requestedTab)) activeTab.value = requestedTab;
     else ensureActiveTabVisible();
-  }
+  },
 );
-
-// 移动端下拉刷新复用当前页面的数据加载，保留筛选与页面实例。
-const mobileRefreshBusy = computed(() => loadingProfile.value || loadingFeeds.value);
-async function refreshMobilePage() { await fetchUserProfile(); await fetchTabFeeds(true); }
 </script>
 
 <style scoped>

@@ -694,7 +694,7 @@
 <script setup lang="ts">
 import DemoLoginState from '../components/common/DemoLoginState.vue';
 import { vPullRefresh } from '../directives/pullRefresh';
-import { ref, shallowRef, computed, watch, onMounted, onActivated, onDeactivated, onBeforeUnmount } from 'vue';
+import { ref, computed, watch, onMounted, onActivated, onDeactivated, onBeforeUnmount } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import FeedCard from '../components/feed/FeedCard.vue';
 import RatingCard from '../components/feed/RatingCard.vue';
@@ -706,29 +706,27 @@ import EmptyState from '../components/common/EmptyState.vue';
 import ErrorState from '../components/common/ErrorState.vue';
 import FavoriteExportDialog from '../components/favorites/FavoriteExportDialog.vue';
 import FavoriteSearchDialog from '../components/favorites/FavoriteSearchDialog.vue';
-import { CoolapkTauriAPI } from '../api/coolapk';
 import { useAuthStore } from '../stores/auth';
-import { useSettingsStore } from '../stores/settings';
-import type {
-  FavoriteCollectionViewMode,
-  FavoriteCollectionSortMode,
-  FavoriteCollectionSortDirection,
-} from '../types/settings';
-import { requestConfirmation } from '../utils/confirm';
-import { getErrorMessage } from '../utils/errors';
-import { showToast } from '../utils/toast';
-import { triggerHapticFeedback } from '../utils/haptics';
 import { isRatingFeedEntity } from '../utils/rating';
-import { favoriteFeedCursorId, favoriteFeedId, loadAllFavoriteCollections } from '../utils/favoriteFeeds';
-import { getFeedInteractionType } from '../utils/feedInteractions';
-import { getSearchEntityKind } from '../utils/searchEntities';
+import { favoriteFeedCursorId } from '../utils/favoriteFeeds';
+import { syncFavoriteContentIndexIfNeeded } from '../utils/favoriteContentIndex';
 import {
-  normalizeFavoriteSearchText,
-  removeFavoriteContentIndexEntry,
-  searchFavoriteContentIndex,
-  syncFavoriteContentIndex,
-  syncFavoriteContentIndexIfNeeded,
-} from '../utils/favoriteContentIndex';
+  canManageCollectionForUser,
+  collectionCover,
+  collectionId,
+  collectionItemId,
+  getCollectionFavoriteCount,
+  getCollectionFollowerCount,
+  getCollectionGradient,
+  getCollectionItemCount,
+  hasCollectionFavorites,
+  hasCollectionFollowers,
+  isCollectionItemTop,
+  isDefaultCollection,
+  isOwnerCollectionForUser,
+} from './favorites/favoriteCollectionHelpers';
+import { useFavoriteCollections } from './favorites/useFavoriteCollections';
+import { useFavoriteCollectionDetail } from './favorites/useFavoriteCollectionDetail';
 
 const authStore = useAuthStore();
 const route = useRoute();
@@ -737,884 +735,139 @@ const props = defineProps<{ collectionQuery?: typeof route.query }>();
 // RouterView 只更新当前实例的参数，后台收藏页继续保留各自的内容和阅读位置。
 const collectionQuery = computed(() => props.collectionQuery ?? (route.path === '/favorites' ? route.query : {}));
 
-const favoriteExportOpen = ref(false);
-const favoriteSearchOpen = ref(false);
-watch(favoriteAccountId, () => { favoriteSearchOpen.value = false; });
-// 本次导出来源列表：列表页「导出收藏」传全部，详情页「导出此收藏单」只传当前收藏单，二者互不污染。
-const favoriteExportSourceCollections = ref<any[]>([]);
-
-function openFavoriteExport() {
-  favoriteExportSourceCollections.value = collections.value;
-  favoriteExportOpen.value = true;
-}
-
-function handleMenuExportCollection() {
-  collectionMoreMenuOpen.value = false;
-  const detail = collectionDetail.value || {};
-  favoriteExportSourceCollections.value = [{
-    id: collectionId(detail) || activeCollectionId.value,
-    title: detail.title || activeCollectionTitle.value || '收藏单',
-    itemNum: collectionItemNum.value,
-  }];
-  favoriteExportOpen.value = true;
-}
+const isOwnerCollection = (collection: any) => isOwnerCollectionForUser(collection, authStore.user?.uid);
+const canManageCollection = (collection: any) => canManageCollectionForUser(collection, authStore.user?.uid);
 
 const collections = ref<any[]>([]);
-const collectionsLoading = ref(false);
-const collectionFilterKeyword = ref('');
 const activeCollectionId = ref('');
 const activeCollectionTitle = ref('');
-const collectionItems = ref<any[]>([]);
-const collectionItemsLoading = ref(false);
-const collectionItemsLoadingMore = ref(false);
-const collectionItemsError = ref('');
-const collectionItemsPage = ref(1);
-const collectionItemsNoMore = ref(false);
-const collectionItemsFirstItem = ref('');
-const collectionItemsLastItem = ref('');
-// 收藏单快速切换竞态：详情与条目请求各自递增序号，只有最新一次请求的响应允许回填。
-let collectionDetailRequestSequence = 0;
-let collectionItemsRequestSequence = 0;
-const collectionContentSearchKeyword = ref('');
-const collectionContentSearchIds = ref<Set<string>>(new Set());
-const collectionContentSearchLoading = ref(false);
-let collectionContentSearchTimer: ReturnType<typeof setTimeout> | null = null;
-let collectionContentSearchVersion = 0;
 const collectionDetail = ref<any>({});
-const collectionFavnum = ref(0);
-const collectionFollownum = ref(0);
 const collectionItemNum = ref(0);
-const collectionFollowed = ref(false);
-
-const settingsStore = useSettingsStore();
-
-const collectionViewModes: Array<{ key: FavoriteCollectionViewMode; label: string; icon: string }> = [
-  { key: 'large', label: '大图', icon: 'fas fa-th-large' },
-  { key: 'single', label: '单栏', icon: 'fas fa-list' },
-  { key: 'double', label: '双栏', icon: 'fas fa-columns' },
-  { key: 'no-image', label: '无图', icon: 'fas fa-align-left' },
-];
-
-const collectionSortModes: Array<{ key: FavoriteCollectionSortMode; label: string }> = [
-  { key: 'default', label: '默认顺序' },
-  { key: 'name', label: '按名称' },
-  { key: 'item-count', label: '按内容数' },
-  { key: 'favorite-count', label: '按收藏数' },
-  { key: 'follower-count', label: '按关注数' },
-];
-
-const collectionSortDirections: Array<{ key: FavoriteCollectionSortDirection; label: string }> = [
-  { key: 'asc', label: '升序' },
-  { key: 'desc', label: '降序' },
-];
-
-const collectionViewMode = computed<FavoriteCollectionViewMode>({
-  get: () => settingsStore.settings.favoriteCollectionViewMode,
-  set: (value) => { settingsStore.settings.favoriteCollectionViewMode = value; },
-});
-
-const collectionSortMode = computed<FavoriteCollectionSortMode>({
-  get: () => settingsStore.settings.favoriteCollectionSortMode,
-  set: (value) => { settingsStore.settings.favoriteCollectionSortMode = value; },
-});
-
-const collectionSortDirection = computed<FavoriteCollectionSortDirection>({
-  get: () => settingsStore.settings.favoriteCollectionSortDirection,
-  set: (value) => { settingsStore.settings.favoriteCollectionSortDirection = value; },
-});
-
-const currentCollectionSortLabel = computed(() => collectionSortModes.find(mode => mode.key === collectionSortMode.value)?.label || '默认顺序');
-const currentCollectionSortDirectionLabel = computed(() => collectionSortDirections.find(direction => direction.key === collectionSortDirection.value)?.label || '升序');
-
-const collectionSortMenuOpen = ref<'mode' | 'direction' | null>(null);
-const collectionSortPickerRef = ref<HTMLElement | null>(null);
-
-function setCollectionViewMode(mode: FavoriteCollectionViewMode) {
-  collectionViewMode.value = mode;
-}
-
-function toggleCollectionSortMenu(type: 'mode' | 'direction') {
-  collectionSortMenuOpen.value = collectionSortMenuOpen.value === type ? null : type;
-}
-
-function closeCollectionSortMenu() {
-  collectionSortMenuOpen.value = null;
-}
-
-function selectCollectionSortMode(mode: FavoriteCollectionSortMode) {
-  collectionSortMode.value = mode;
-  closeCollectionSortMenu();
-}
-
-function selectCollectionSortDirection(direction: FavoriteCollectionSortDirection) {
-  collectionSortDirection.value = direction;
-  closeCollectionSortMenu();
-}
-
-function favoriteAccountId(): string {
-  return String(authStore.user?.uid || '').trim();
-}
-
-async function runCollectionContentSearch() {
-  const keyword = collectionContentSearchKeyword.value.trim();
-  const accountId = favoriteAccountId();
-  const requestVersion = ++collectionContentSearchVersion;
-  if (!keyword || !accountId) {
-    collectionContentSearchIds.value = new Set();
-    collectionContentSearchLoading.value = false;
-    return;
-  }
-  collectionContentSearchLoading.value = true;
-  try {
-    const results = await searchFavoriteContentIndex(accountId, keyword, 10_000);
-    if (requestVersion !== collectionContentSearchVersion) return;
-    collectionContentSearchIds.value = new Set(results.map(entry => entry.feedId));
-    // 历史收藏没有正文索引，搜索只覆盖已缓存索引与已加载条目；
-    // 条目较多且一条都没命中时提示用户，避免误以为没有收藏。
-    if (collectionItems.value.length >= 50 && !collectionItems.value.some(item => itemMatchesContentSearch(item, keyword))) {
-      showToast('仅搜索已缓存内容，较早的历史收藏可能未包含在结果中', 'warning');
-    }
-  } catch (error) {
-    if (requestVersion === collectionContentSearchVersion) console.warn('搜索收藏单正文索引失败:', error);
-  } finally {
-    if (requestVersion === collectionContentSearchVersion) collectionContentSearchLoading.value = false;
-  }
-}
-
-function scheduleCollectionContentSearch() {
-  if (collectionContentSearchTimer) clearTimeout(collectionContentSearchTimer);
-  collectionContentSearchTimer = setTimeout(() => {
-    collectionContentSearchTimer = null;
-    void runCollectionContentSearch();
-  }, 180);
-}
-
-const filteredCollections = computed(() => {
-  const keyword = collectionFilterKeyword.value.trim().toLowerCase();
-  let list = collections.value;
-  if (keyword) {
-    list = list.filter((item) => {
-      const title = String(item?.title || item?.name || '').toLowerCase();
-      const desc = String(item?.description || item?.summary || '').toLowerCase();
-      return title.includes(keyword) || desc.includes(keyword);
-    });
-  }
-
-  const mode = collectionSortMode.value;
-  const direction = collectionSortDirection.value;
-  if (mode === 'default') return list;
-
-  return [...list].sort((a, b) => {
-    let result = 0;
-    if (mode === 'name') {
-      const nameA = String(a?.title || a?.name || '').trim();
-      const nameB = String(b?.title || b?.name || '').trim();
-      result = nameA.localeCompare(nameB, 'zh-CN');
-    } else if (mode === 'item-count') {
-      result = getCollectionItemCount(a) - getCollectionItemCount(b);
-    } else if (mode === 'favorite-count') {
-      result = getCollectionFavoriteCount(a) - getCollectionFavoriteCount(b);
-    } else if (mode === 'follower-count') {
-      result = getCollectionFollowerCount(a) - getCollectionFollowerCount(b);
-    }
-    return direction === 'desc' ? -result : result;
-  });
-});
-
-// 单条内容是否命中搜索：命中正文索引 id，或标题/摘要包含全部关键词。
-function itemMatchesContentSearch(item: any, rawKeyword: string): boolean {
-  const keywords = normalizeFavoriteSearchText(rawKeyword).split(' ').filter(Boolean);
-  if (keywords.length === 0) return true;
-  // 正文索引按 favoriteFeedId 建键（id → feedId → entityId），这里必须用同一口径：
-  // 实体包装条目只有 entityId 时，按 id/feedId 比对永远命中不了索引。
-  const itemId = favoriteFeedId(item);
-  if (itemId && collectionContentSearchIds.value.has(itemId)) return true;
-  const summary = normalizeFavoriteSearchText(`${item?.title || ''}\n${item?.message || item?.description || ''}`);
-  return keywords.every(keyword => summary.includes(keyword));
-}
-
-const filteredCollectionItems = computed(() => {
-  const keyword = collectionContentSearchKeyword.value.trim();
-  if (!keyword) return collectionItems.value;
-  return collectionItems.value.filter((item) => itemMatchesContentSearch(item, keyword));
-});
-
-const COLLECTION_GRADIENTS = [
-  'linear-gradient(135deg, #10b981 0%, #047857 100%)',
-  'linear-gradient(135deg, #0ea5e9 0%, #0369a1 100%)',
-  'linear-gradient(135deg, #8b5cf6 0%, #6d28d9 100%)',
-  'linear-gradient(135deg, #f59e0b 0%, #b45309 100%)',
-  'linear-gradient(135deg, #ec4899 0%, #be185d 100%)',
-  'linear-gradient(135deg, #14b8a6 0%, #0f766e 100%)',
-  'linear-gradient(135deg, #64748b 0%, #334155 100%)',
-];
-
-function getCollectionGradient(titleOrId?: string): string {
-  const str = String(titleOrId || '').trim();
-  if (!str) return COLLECTION_GRADIENTS[0];
-  let hash = 0;
-  for (let i = 0; i < str.length; i++) {
-    hash = (hash << 5) - hash + str.charCodeAt(i);
-    hash |= 0;
-  }
-  return COLLECTION_GRADIENTS[Math.abs(hash) % COLLECTION_GRADIENTS.length];
-}
-
-// 条目主键可能是 feed 的 id/entityId，也可能是收藏单条目的 collectionItemId，只按 f.id 过滤会漏删实体包装条目。
-function feedMatchesItemKey(item: any, key: string | number): boolean {
-  const target = String(key);
-  if (!target) return false;
-  for (const field of ['id', 'entityId', 'entity_id', 'feedId', 'feed_id', 'collectionItemId', 'collection_item_id']) {
-    const value = item?.[field];
-    if (value !== undefined && value !== null && String(value) === target) return true;
-  }
-  return false;
-}
-
-function removeCollectionItemsByKey(key: string | number): number {
-  const before = collectionItems.value.length;
-  collectionItems.value = collectionItems.value.filter((item: any) => !feedMatchesItemKey(item, key));
-  return before - collectionItems.value.length;
-}
-
-/** 条目被移出列表后同步收藏单条目数（详情头部与收藏单列表共用），避免计数与列表不一致。 */
-function syncCollectionItemCount(removed: number) {
-  if (removed <= 0) return;
-  collectionItemNum.value = Math.max(0, collectionItemNum.value - removed);
-  const current = collections.value.find(collection => collectionId(collection) === activeCollectionId.value);
-  if (current) current.itemNum = collectionItemNum.value;
-}
-
-// 正文索引清理的失败可见性：这里处于热点路径（列表滚动逐条联动、批量删除连打），
-// 不能每条失败都弹 toast；策略是失败先重试一次，仍失败写诊断日志，只有连续多次
-// 失败（索引大概率整体不可用，如断网）才聚合提示一次，成功后复位计数与提示闸门。
-let contentIndexRemoveConsecutiveFailures = 0;
-let contentIndexRemoveFailureNotified = false;
-async function removeContentIndexEntryWithVisibility(accountId: string | number, feedId: string | number) {
-  const reset = () => {
-    contentIndexRemoveConsecutiveFailures = 0;
-    contentIndexRemoveFailureNotified = false;
-  };
-  try {
-    await removeFavoriteContentIndexEntry(accountId, feedId);
-    reset();
-  } catch {
-    try {
-      await removeFavoriteContentIndexEntry(accountId, feedId);
-      reset();
-    } catch (error) {
-      contentIndexRemoveConsecutiveFailures += 1;
-      console.error('[FavoritesPage] 收藏正文索引清理失败（已重试 1 次，内容可能残留在正文搜索中）:', { feedId: String(feedId), consecutiveFailures: contentIndexRemoveConsecutiveFailures }, error);
-      if (!contentIndexRemoveFailureNotified && contentIndexRemoveConsecutiveFailures >= 3) {
-        contentIndexRemoveFailureNotified = true;
-        showToast('收藏正文索引清理失败，已移除的内容可能仍出现在正文搜索中', 'warning', 5000);
-      }
-    }
-  }
-}
-
-function handleFeedDeleted(id: string | number) {
-  // 删除动态与取消收藏都是「条目从收藏单消失」，计数口径必须一致。
-  syncCollectionItemCount(removeCollectionItemsByKey(id));
-  void removeContentIndexEntryWithVisibility(favoriteAccountId(), id);
-}
-
-function handleFavoriteChanged(payload: { id: string | number; favorited: boolean }) {
-  if (payload.favorited) return;
-  syncCollectionItemCount(removeCollectionItemsByKey(payload.id));
-  void removeContentIndexEntryWithVisibility(favoriteAccountId(), payload.id);
-}
-const collectionLiked = ref(false);
-const collectionFollowPending = ref(false);
-const collectionLikePending = ref(false);
-const collectionEditorOpen = ref(false);
-const editingCollectionId = ref('');
-const collectionActionLoading = ref(false);
-const collectionCoverUploading = ref(false);
-const collectionCleanupPending = ref(false);
-const collectionItemActionId = ref('');
-const collectionPinRequest = shallowRef<{ itemId: string } | null>(null);
-const collectionMultiSelectMode = ref(false);
-const collectionSelectedIds = ref<Set<string>>(new Set());
-const collectionBatchRemoving = ref(false);
-const collectionTransferMode = ref<'copy' | 'move' | null>(null);
-const collectionTransferTarget = ref('');
-const collectionTransferBusy = ref(false);
-const collectionTransferError = ref('');
-const transferTargets = computed(() => collections.value.filter(item => collectionId(item) && collectionId(item) !== activeCollectionId.value && isOwnerCollection(item)));
-const collectionActionError = ref('');
 const collectionMoreMenuOpen = ref(false);
-const collectionForm = ref({ title: '', description: '', cover: '', isOpen: true });
 
-function firstValue(obj: any, keys: string[]) {
-  for (const key of keys) {
-    if (obj && obj[key] !== undefined && obj[key] !== null) return obj[key];
-  }
-  return undefined;
-}
-
-function toBool(value: any) {
-  return value === true || value === 1 || value === '1' || value === 'true';
-}
-
-function collectionId(collection: any): string { return String(collection?.id || collection?.collectionId || collection?.entityId || '').trim(); }
-function collectionCover(collection: any): string { return String(firstValue(collection, ['cover', 'coverPic', 'cover_pic', 'pic', 'logo']) || '').trim(); }
-
-function getCollectionItemCount(collection: any): number {
-  return Number(firstValue(collection, ['itemNum', 'item_num', 'itemnum', 'feedNum', 'feed_num', 'count']) ?? 0);
-}
-
-function getCollectionFollowerCount(collection: any): number {
-  return Number(firstValue(collection, ['follownum', 'followNum', 'follow_num']) ?? 0);
-}
-
-function hasCollectionFollowers(collection: any): boolean {
-  const val = firstValue(collection, ['follownum', 'followNum', 'follow_num']);
-  return val !== undefined && val !== null;
-}
-
-function getCollectionFavoriteCount(collection: any): number {
-  return Number(firstValue(collection, ['favnum', 'favNum', 'fav_num', 'likeNum', 'like_num']) ?? 0);
-}
-
-function hasCollectionFavorites(collection: any): boolean {
-  const val = firstValue(collection, ['favnum', 'favNum', 'fav_num', 'likeNum', 'like_num']);
-  return val !== undefined && val !== null && Number(val) > 0;
-}
-function isDefaultCollection(collection: any): boolean {
-  if (toBool(firstValue(collection, ['defaultCollected', 'default_collected', 'isDefault', 'is_default', 'isDefaultCollection']))) return true;
-  const title = String(collection?.title || collection?.name || '').trim().toLowerCase();
-  return (
-    title === '默认收藏' ||
-    title === '默认收藏夹' ||
-    title === '默认收藏单' ||
-    title.startsWith('默认收藏') ||
-    title === 'default collection' ||
-    title === 'default favorites'
-  );
-}
-function isOwnerCollection(collection: any): boolean {
-  if (!collectionId(collection)) return false;
-  const ownerUid = collectionOwnerUid(collection);
-  const myUid = String(authStore.user?.uid || '').trim();
-  return !ownerUid || !myUid || ownerUid === myUid;
-}
-function collectionOwnerUid(collection: any): string {
-  return String(firstValue(collection, ['uid', 'userId', 'user_id']) || collection?.userInfo?.uid || '').trim();
-}
-function canManageCollection(collection: any): boolean {
-  if (!collectionId(collection) || isDefaultCollection(collection)) return false;
-  return isOwnerCollection(collection);
-}
-
-const hasCollectionMoreActions = computed(() => {
-  return Boolean(activeCollectionId.value);
+const collectionsMgr = useFavoriteCollections({
+  route,
+  router,
+  collections,
+  activeCollectionId,
+  activeCollectionTitle,
+  collectionDetail,
+  collectionItemNum,
+  collectionMoreMenuOpen,
+  fetchCollectionDetail: () => detailMgr.fetchCollectionDetail(),
+  resetCollectionState: () => detailMgr.resetCollectionState(),
 });
 
-async function handleShareCollection() {
-  collectionMoreMenuOpen.value = false;
-  const col = collectionDetail.value;
-  const colId = activeCollectionId.value;
-  if (!colId) return;
+const {
+  favoriteAccountId,
+  favoriteExportOpen,
+  favoriteSearchOpen,
+  favoriteExportSourceCollections,
+  openFavoriteExport,
+  handleMenuExportCollection,
+  collectionsLoading,
+  collectionFilterKeyword,
+  collectionViewModes,
+  collectionSortModes,
+  collectionSortDirections,
+  collectionViewMode,
+  collectionSortMode,
+  collectionSortDirection,
+  currentCollectionSortLabel,
+  currentCollectionSortDirectionLabel,
+  collectionSortMenuOpen,
+  collectionSortPickerRef,
+  setCollectionViewMode,
+  toggleCollectionSortMenu,
+  closeCollectionSortMenu,
+  selectCollectionSortMode,
+  selectCollectionSortDirection,
+  filteredCollections,
+  collectionEditorOpen,
+  editingCollectionId,
+  collectionActionLoading,
+  collectionCoverUploading,
+  collectionActionError,
+  collectionForm,
+  backToCollections,
+  fetchCollections,
+  openCollectionEditor,
+  closeCollectionEditor,
+  uploadCollectionCover,
+  saveCollection,
+  deleteCollection,
+  handleShareCollection,
+  openCollection,
+} = collectionsMgr;
 
-  const isOpen = col.isOpen ?? col.is_open;
-  if (isOpen === 0 || isOpen === false) {
-    showToast('该收藏单为私密收藏单，无法分享', 'warning');
-    return;
-  }
+const detailMgr = useFavoriteCollectionDetail({
+  collections,
+  activeCollectionId,
+  activeCollectionTitle,
+  collectionDetail,
+  collectionItemNum,
+  collectionMoreMenuOpen,
+  favoriteAccountId,
+  fetchCollections,
+  deleteCollection,
+});
 
-  const shareUrl = col.url
-    ? (col.url.startsWith('http') ? col.url : `https://www.coolapk.com${col.url}`)
-    : `https://www.coolapk.com/collection/${colId}`;
-  const authorName = col.username || col.userInfo?.username || authStore.user?.username || '酷安用户';
-  const title = col.title || activeCollectionTitle.value || '收藏单';
-  const shareText = `推荐酷安用户@${authorName} 的收藏单：${title} ${shareUrl} 分享自【酷安App】`;
-
-  try {
-    if (navigator.share) {
-      await navigator.share({
-        title: `酷安收藏单 - ${title}`,
-        text: shareText,
-        url: shareUrl,
-      });
-      showToast('分享成功', 'success');
-      return;
-    }
-  } catch (err: any) {
-    if (err?.name === 'AbortError') return;
-  }
-
-  try {
-    await navigator.clipboard.writeText(shareText);
-    showToast('收藏单分享链接已复制到剪贴板', 'success');
-  } catch {
-    showToast('复制链接失败，请重试', 'error');
-  }
-}
-
-function handleMenuCleanup() {
-  collectionMoreMenuOpen.value = false;
-  void clearInvalidCollectionItems();
-}
-
-function handleMenuDelete() {
-  collectionMoreMenuOpen.value = false;
-  void deleteCollection(collectionDetail.value);
-}
-// 全选只作用于当前可见（含搜索过滤后）的条目：隐藏条目被静默选中会让用户误删。
-const collectionMultiSelectTotal = computed(() => filteredCollectionItems.value.filter((item: any) => collectionItemId(item)).length);
-const allCollectionItemsSelected = computed(() => collectionMultiSelectTotal.value > 0 && collectionSelectedIds.value.size >= collectionMultiSelectTotal.value);
-
-/** 清空多选状态（含选择集合），切换单、刷新、退出详情时必须调用，避免选择跨收藏单残留。 */
-function clearCollectionMultiSelect() {
-  collectionTransferMode.value = null;
-  collectionMultiSelectMode.value = false;
-  collectionSelectedIds.value = new Set();
-  collectionBatchRemoving.value = false;
-}
-
-function enterCollectionMultiSelect() {
-  collectionMoreMenuOpen.value = false;
-  collectionMultiSelectMode.value = true;
-}
-
-function exitCollectionMultiSelect() {
-  collectionMultiSelectMode.value = false;
-  collectionSelectedIds.value = new Set();
-}
-
-function toggleCollectionItemSelect(item: any) {
-  const id = collectionItemId(item);
-  if (!id) return;
-  const next = new Set(collectionSelectedIds.value);
-  if (next.has(id)) next.delete(id);
-  else next.add(id);
-  collectionSelectedIds.value = next;
-}
-
-function toggleAllCollectionItems() {
-  if (allCollectionItemsSelected.value) {
-    collectionSelectedIds.value = new Set();
-    return;
-  }
-  collectionSelectedIds.value = new Set(
-    filteredCollectionItems.value
-      .map((item: any) => collectionItemId(item))
-      .filter((id: string) => Boolean(id))
-  );
-}
-
-function collectionItemInfo(item: any) {
-  return item?.collectionItem ?? item?.collection_item_info;
-}
-
-function collectionItemId(item: any): string {
-  for (const info of [item?.collectionItem, item?.collection_item_info]) {
-    const id = info?.id || info?.itemId || info?.item_id;
-    if (id) return String(id).trim();
-  }
-  return String(item?.collectionItemId || item?.collection_item_id || '').trim();
-}
-
-function isCollectionItemTop(item: any): boolean {
-  const info = collectionItemInfo(item);
-  return toBool(info?.is_top ?? info?.isTop);
-}
-
-function canPinCollectionItem(item: any): boolean {
-  const accountUid = String(authStore.user?.uid ?? '');
-  const ownerUid = collectionOwnerUid(collectionDetail.value) || String(collectionItemInfo(item)?.uid ?? '');
-  return authStore.isLoggedIn && !!accountUid && accountUid === ownerUid && /^[1-9]\d*$/.test(collectionItemId(item));
-}
-
-async function toggleCollectionItemTop(item: any) {
-  if (!canPinCollectionItem(item) || collectionPinRequest.value || collectionItemActionId.value
-    || collectionItemsLoading.value || collectionMultiSelectMode.value) return;
-  const request = { itemId: collectionItemId(item) };
-  const accountUid = String(authStore.user?.uid ?? '');
-  const top = !isCollectionItemTop(item);
-  collectionPinRequest.value = request;
-  // 触屏滚到条目时可能刚好触发翻页。完成置顶后用更新后的游标重发，丢弃旧排序的分页响应。
-  const resumePagination = collectionItemsLoadingMore.value;
-  if (resumePagination) {
-    collectionItemsRequestSequence += 1;
-    collectionItemsLoadingMore.value = false;
-  }
-  const isCurrent = () => collectionPinRequest.value === request && authStore.isLoggedIn && String(authStore.user?.uid ?? '') === accountUid;
-  try {
-    const result = await CoolapkTauriAPI.setCollectionItemTop(request.itemId, top, accountUid);
-    if (result?.code !== 200) throw new Error(result?.message || (top ? '置顶失败' : '取消置顶失败'));
-    if (!isCurrent()) return;
-    const rows = [...collectionItems.value];
-    const index = rows.findIndex(row => collectionItemId(row) === request.itemId);
-    if (index < 0) return;
-    const [row] = rows.splice(index, 1);
-    const firstUnpinned = rows.findIndex(row => !isCollectionItemTop(row));
-    // 官方将新置顶条目放到最前，取消时放在其余置顶条目之后。
-    rows.splice(top ? 0 : firstUnpinned < 0 ? rows.length : firstUnpinned, 0, {
-      ...row,
-      collectionItem: { ...collectionItemInfo(row), is_top: Number(top) },
-    });
-    collectionItems.value = rows;
-    collectionItemsFirstItem.value = favoriteFeedCursorId(rows[0]);
-    if (collectionItemsLastItem.value === favoriteFeedCursorId(row)) {
-      collectionItemsLastItem.value = favoriteFeedCursorId(rows.at(-1));
-    }
-    showToast(top ? '已置顶到收藏单' : '已取消置顶', 'success');
-  } catch (failure) {
-    if (isCurrent()) showToast(getErrorMessage(failure, top ? '置顶失败' : '取消置顶失败'), 'error');
-  } finally {
-    if (collectionPinRequest.value === request) {
-      const shouldResume = resumePagination && isCurrent();
-      collectionPinRequest.value = null;
-      if (shouldResume) void fetchCollectionItems(false);
-    }
-  }
-}
-function responseData(response: any): any { return response?.data?.data ?? response?.data ?? response; }
-
-function backToCollections() {
-  const { collectionId: _collectionId, collectionTitle: _collectionTitle, ...query } = route.query;
-  void router.push({ path: route.path, query });
-}
-
-let collectionsRequest = 0;
-async function fetchCollections() {
-  const uid = authStore.user?.uid;
-  if (!uid) return;
-  const request = ++collectionsRequest;
-  const current = () => request === collectionsRequest && authStore.user?.uid === uid;
-  collectionsLoading.value = true;
-  try {
-    const result = await loadAllFavoriteCollections();
-    if (!current()) return;
-    collections.value = result.collections;
-    if (!result.complete) console.warn('收藏单列表分页未完整结束');
-  } catch (err) {
-    if (current()) console.warn('获取收藏单失败', err);
-  } finally {
-    if (current()) collectionsLoading.value = false;
-  }
-}
-
-function openCollectionEditor(collection?: any) {
-  const id = collectionId(collection);
-  const openValue = firstValue(collection, ['isOpen', 'is_open', 'isOpened', 'is_opened']);
-  editingCollectionId.value = id;
-  collectionForm.value = {
-    title: String(collection?.title || collection?.name || '').trim(),
-    description: String(collection?.description || collection?.summary || '').trim(),
-    cover: collectionCover(collection),
-    isOpen: openValue === undefined ? true : toBool(openValue),
-  };
-  collectionActionError.value = '';
-  collectionEditorOpen.value = true;
-}
-
-function closeCollectionEditor() {
-  if (collectionActionLoading.value || collectionCoverUploading.value) return;
-  collectionEditorOpen.value = false;
-  collectionActionError.value = '';
-}
-
-async function uploadCollectionCover(event: Event) {
-  const file = (event.target as HTMLInputElement).files?.[0];
-  if (!file) return;
-  if (!file.type.startsWith('image/')) {
-    collectionActionError.value = '请选择图片文件';
-    return;
-  }
-  if (file.size > 10 * 1024 * 1024) {
-    collectionActionError.value = '封面不能超过 10MB';
-    return;
-  }
-  collectionCoverUploading.value = true;
-  collectionActionError.value = '';
-  try {
-    const res: any = await CoolapkTauriAPI.uploadImage(new Uint8Array(await file.arrayBuffer()), file.name, file.type, 'feed_image');
-    const data = responseData(res);
-    const url = String(data?.url || data?.imageUrl || data || '').trim();
-    if (!url) throw new Error('上传接口未返回图片地址');
-    collectionForm.value.cover = url;
-    showToast('封面上传成功', 'success');
-  } catch (err) {
-    collectionActionError.value = getErrorMessage(err, '封面上传失败');
-    showToast(collectionActionError.value, 'error');
-  } finally {
-    collectionCoverUploading.value = false;
-  }
-}
-
-async function saveCollection() {
-  const title = collectionForm.value.title.trim();
-  if (!title) {
-    collectionActionError.value = '收藏单标题不能为空';
-    return;
-  }
-  if (collectionActionLoading.value || collectionCoverUploading.value) return;
-  collectionActionLoading.value = true;
-  collectionActionError.value = '';
-  try {
-    const description = collectionForm.value.description.trim();
-    const cover = collectionForm.value.cover.trim();
-    const isOpen = collectionForm.value.isOpen ? 1 : 0;
-    const saved = editingCollectionId.value
-      ? await CoolapkTauriAPI.updateCollection(editingCollectionId.value, title, description, cover, isOpen)
-      : await CoolapkTauriAPI.createCollection({ title, description, cover, isOpen, sourceId: '' });
-    const savedData = responseData(saved);
-    const savedId = String(savedData?.id || savedData?.collectionId || editingCollectionId.value || '').trim();
-    if (editingCollectionId.value) {
-      const targetId = editingCollectionId.value;
-      const index = collections.value.findIndex(item => collectionId(item) === targetId);
-      const updated = { ...(index >= 0 ? collections.value[index] : {}), ...(savedData && typeof savedData === 'object' ? savedData : {}), id: targetId, title, description, cover, isOpen };
-      if (index >= 0) collections.value[index] = updated;
-      if (activeCollectionId.value === targetId) {
-        collectionDetail.value = { ...collectionDetail.value, ...updated };
-        activeCollectionTitle.value = title;
-      }
-    }
-    collectionEditorOpen.value = false;
-    await fetchCollections();
-    if (savedId && activeCollectionId.value === savedId) await fetchCollectionDetail();
-    showToast(editingCollectionId.value ? '收藏单已更新' : '收藏单已创建', 'success');
-  } catch (err) {
-    collectionActionError.value = getErrorMessage(err, editingCollectionId.value ? '更新收藏单失败' : '创建收藏单失败');
-    showToast(collectionActionError.value, 'error');
-  } finally {
-    collectionActionLoading.value = false;
-  }
-}
-
-async function deleteCollection(collection: any) {
-  const id = collectionId(collection);
-  if (!id || !canManageCollection(collection) || collectionActionLoading.value) return;
-  const confirmed = await requestConfirmation({ title: '删除收藏单', message: `确定删除“${collection?.title || activeCollectionTitle.value || '收藏单'}”吗？删除后会取消其中内容的归属。`, confirmText: '删除', danger: true });
-  if (!confirmed) return;
-  collectionActionLoading.value = true;
-  try {
-    await CoolapkTauriAPI.deleteCollection(id);
-    // 删除收藏单会取消其中内容的归属（确认文案口径）：触发一次全量同步，
-    // 由 removed 剪枝统一清理这些条目的正文索引，聚合为一次列表遍历而非逐条写盘。
-    void syncFavoriteContentIndex(favoriteAccountId()).catch((error) => console.warn('删除收藏单后同步正文索引失败:', error));
-    collections.value = collections.value.filter(item => collectionId(item) !== id);
-    if (activeCollectionId.value === id) {
-      resetCollectionState();
-      const currentId = route.query.collectionId;
-      if (route.path === '/favorites' && (Array.isArray(currentId) ? currentId[0] : currentId) === id) backToCollections();
-    }
-    showToast('收藏单已删除', 'success');
-  } catch (err) {
-    showToast(getErrorMessage(err, '删除收藏单失败'), 'error');
-  } finally {
-    collectionActionLoading.value = false;
-  }
-}
-
-async function clearInvalidCollectionItems() {
-  if (!activeCollectionId.value || collectionCleanupPending.value) return;
-  const confirmed = await requestConfirmation({ title: '清理失效内容', message: '确定清理这个收藏单中的失效内容吗？酷安会在后台处理，通常需要几分钟。', confirmText: '确认清理', danger: true });
-  if (!confirmed) return;
-  collectionCleanupPending.value = true;
-  try {
-    await CoolapkTauriAPI.clearCollectionInvalidItems(activeCollectionId.value);
-    showToast('清理请求已提交', 'success');
-    // 失效内容被服务端移出收藏后同样需要剪枝正文索引：复用全量同步的 removed 剪枝，聚合一次完成。
-    void syncFavoriteContentIndex(favoriteAccountId()).catch((error) => console.warn('清理失效内容后同步正文索引失败:', error));
-    await fetchCollectionItems(true);
-  } catch (err) {
-    showToast(getErrorMessage(err, '清理失效内容失败'), 'error');
-  } finally {
-    collectionCleanupPending.value = false;
-  }
-}
-
-/** 单条移除核心：列表移除、计数同步与正文索引清理的唯一口径，单条与批量路径共用。 */
-async function removeCollectionItemCore(item: any): Promise<{ ok: boolean; error?: unknown }> {
-  const itemId = collectionItemId(item);
-  if (!itemId) return { ok: false, error: new Error('收藏内容缺少条目标识') };
-  try {
-    await CoolapkTauriAPI.removeCollectionItem(itemId);
-    collectionItems.value = collectionItems.value.filter(current => collectionItemId(current) !== itemId);
-    // 与取消收藏/删除动态共用同一条计数口径，避免三处各写一份。
-    syncCollectionItemCount(1);
-    // 与取消收藏/删除动态路径一致：移除条目后同步清理正文索引，避免搜索命中已移除内容。
-    const feedKey = favoriteFeedId(item) || itemId;
-    void removeContentIndexEntryWithVisibility(favoriteAccountId(), feedKey);
-    return { ok: true };
-  } catch (err) {
-    return { ok: false, error: err };
-  }
-}
-
-async function removeCollectionItem(item: any) {
-  const itemId = collectionItemId(item);
-  if (!itemId || collectionItemActionId.value || collectionPinRequest.value) return;
-  const confirmed = await requestConfirmation({ title: '移除收藏内容', message: '确定只从当前收藏单移除这条内容吗？原内容不会被删除。', confirmText: '移除', danger: true });
-  if (!confirmed || collectionPinRequest.value) return;
-  collectionItemActionId.value = itemId;
-  const result = await removeCollectionItemCore(item);
-  if (result.ok) showToast('已从收藏单移除', 'success');
-  else showToast(getErrorMessage(result.error, '移除收藏内容失败'), 'error');
-  collectionItemActionId.value = '';
-}
-
-/** 批量移除：串行逐条复用单条核心逻辑，单条失败不中断，结束后统一汇报并退出多选。 */
-async function removeSelectedCollectionItems() {
-  if (collectionBatchRemoving.value || collectionSelectedIds.value.size === 0) return;
-  collectionBatchRemoving.value = true;
-  const targetIds = Array.from(collectionSelectedIds.value);
-  let removed = 0;
-  let failed = 0;
-  for (const itemId of targetIds) {
-    const item = collectionItems.value.find(current => collectionItemId(current) === itemId);
-    if (!item) {
-      // 条目已不在列表（无法重试）：计入失败并取消其勾选。
-      failed += 1;
-      collectionSelectedIds.value.delete(itemId);
-      continue;
-    }
-    const result = await removeCollectionItemCore(item);
-    if (result.ok) {
-      removed += 1;
-      collectionSelectedIds.value.delete(itemId);
-    } else {
-      // 失败项保留勾选与多选模式，用户可直接重试，不必重新逐条勾选。
-      failed += 1;
-    }
-  }
-  if (failed === 0) {
-    showToast('已移除 ' + removed + ' 条', 'success');
-    clearCollectionMultiSelect();
-    return;
-  }
-  collectionBatchRemoving.value = false;
-  showToast('已移除 ' + removed + ' 条，失败 ' + failed + ' 条', 'error', 5000, [
-    { label: '重试失败项', onClick: () => { void removeSelectedCollectionItems(); } },
-  ]);
-}
-
-function openCollectionTransfer(mode: 'copy' | 'move') {
-  if (collectionTransferBusy.value || !collectionSelectedIds.value.size || !transferTargets.value.length) return;
-  collectionTransferTarget.value = '';
-  collectionTransferError.value = '';
-  collectionTransferMode.value = mode;
-}
-
-function closeCollectionTransfer() {
-  if (!collectionTransferBusy.value) collectionTransferMode.value = null;
-}
-
-async function transferSelectedCollectionItems() {
-  const mode = collectionTransferMode.value;
-  const uid = favoriteAccountId();
-  const source = activeCollectionId.value;
-  const destination = collectionTransferTarget.value;
-  if (!mode || !uid || !source || collectionTransferBusy.value || !transferTargets.value.some(item => collectionId(item) === destination)) return;
-  collectionTransferBusy.value = true;
-  collectionTransferError.value = '';
-  const current = () => favoriteAccountId() === uid && activeCollectionId.value === source && collectionTransferMode.value === mode;
-  let completed = 0;
-  let failed = 0;
-  try {
-    for (const itemId of Array.from(collectionSelectedIds.value)) {
-      if (!current()) return;
-      const item = collectionItems.value.find(row => collectionItemId(row) === itemId);
-      const feedId = favoriteFeedId(item);
-      if (!/^[1-9]\d*$/.test(feedId) || !['feed', 'answer', 'question'].includes(getSearchEntityKind(item))) { failed++; continue; }
-      try {
-        const options = await CoolapkTauriAPI.getFeedCollectionOptions(feedId);
-        if (!current()) return;
-        const alreadySaved = options.some((option: any) => collectionId(option) === destination && toBool(option.isBeCollected ?? option.is_be_collected));
-        const type = getFeedInteractionType(item);
-        const trace = String(item.trace || '');
-        if (!alreadySaved) {
-          const result = await CoolapkTauriAPI.updateCollectionItem(feedId, destination, '', type, trace, uid);
-          if (result?.code !== 200) throw new Error(result?.message || '无法保存到目标收藏单');
-        }
-        if (!current()) return;
-        // 目标已有收藏或写入成功后才移出来源，失败可重试且保留原收藏。
-        if (mode === 'move') {
-          const result = await CoolapkTauriAPI.updateCollectionItem(feedId, '', source, type, trace, uid);
-          if (result?.code !== 200) throw new Error(result?.message || '无法从原收藏单移出');
-          if (!current()) return;
-          collectionItems.value = collectionItems.value.filter(row => collectionItemId(row) !== itemId);
-          syncCollectionItemCount(1);
-        }
-        collectionSelectedIds.value.delete(itemId);
-        completed++;
-      } catch { failed++; }
-    }
-    if (!current()) return;
-    if (completed) {
-      void syncFavoriteContentIndex(uid).catch(error => console.warn('转存后同步收藏正文索引失败', error));
-      void fetchCollections();
-      showToast('已' + (mode === 'move' ? '移动' : '复制') + ' ' + completed + ' 项', 'success');
-    }
-    if (failed) collectionTransferError.value = failed + ' 项未转存，仍保留在原收藏单。';
-    else clearCollectionMultiSelect();
-  } finally { collectionTransferBusy.value = false; }
-}
-
-function openCollection(collection: any) {
-  const id = collectionId(collection);
-  if (!id) return;
-  void router.push({
-    path: route.path,
-    query: {
-      ...route.query,
-      collectionId: id,
-      collectionTitle: collection.title || '收藏单',
-    },
-  });
-}
-
-function activateCollection(collection: any) {
-  activeCollectionId.value = collectionId(collection);
-  collectionContentSearchKeyword.value = '';
-  collectionContentSearchIds.value = new Set();
-  activeCollectionTitle.value = collection.title || '收藏单';
-  collectionDetail.value = { ...collection };
-  collectionFavnum.value = getCollectionFavoriteCount(collection);
-  collectionFollownum.value = getCollectionFollowerCount(collection);
-  collectionItemNum.value = getCollectionItemCount(collection);
-  collectionFollowed.value = toBool(firstValue(collection, ['isFollowed', 'isFollow', 'is_followed']));
-  collectionLiked.value = toBool(firstValue(collection, ['isLiked', 'isLike', 'is_liked']));
-  // 切号时同步清空上一个收藏单的列表与分页状态，避免旧内容/旧 loading 影响新收藏单。
-  collectionItems.value = [];
-  collectionItemsPage.value = 1;
-  collectionItemsNoMore.value = false;
-  collectionItemsFirstItem.value = '';
-  collectionItemsLastItem.value = '';
-  collectionItemsError.value = '';
-  collectionItemsLoading.value = false;
-  collectionItemsLoadingMore.value = false;
-  collectionItemActionId.value = '';
-  clearCollectionMultiSelect();
-  collectionPinRequest.value = null;
-  void fetchCollectionDetail();
-  void fetchCollectionItems(true);
-}
-
-function resetCollectionState() {
-  collectionPinRequest.value = null;
-  activeCollectionId.value = '';
-  activeCollectionTitle.value = '';
-  collectionDetail.value = {};
-  collectionFavnum.value = 0;
-  collectionFollownum.value = 0;
-  collectionItemNum.value = 0;
-  collectionFollowed.value = false;
-  collectionLiked.value = false;
-  collectionItems.value = [];
-  collectionItemsPage.value = 1;
-  collectionItemsNoMore.value = false;
-  collectionItemsFirstItem.value = '';
-  collectionItemsLastItem.value = '';
-  collectionContentSearchKeyword.value = '';
-  collectionContentSearchIds.value = new Set();
-  collectionMoreMenuOpen.value = false;
-  clearCollectionMultiSelect();
-}
+const {
+  collectionItems,
+  collectionItemsLoading,
+  collectionItemsLoadingMore,
+  collectionItemsError,
+  collectionItemsNoMore,
+  collectionContentSearchKeyword,
+  collectionContentSearchLoading,
+  filteredCollectionItems,
+  collectionFavnum,
+  collectionFollownum,
+  collectionFollowed,
+  collectionLiked,
+  collectionFollowPending,
+  collectionLikePending,
+  collectionCleanupPending,
+  collectionItemActionId,
+  collectionPinRequest,
+  collectionMultiSelectMode,
+  collectionSelectedIds,
+  collectionBatchRemoving,
+  collectionTransferMode,
+  collectionTransferTarget,
+  collectionTransferBusy,
+  collectionTransferError,
+  transferTargets,
+  hasCollectionMoreActions,
+  collectionMultiSelectTotal,
+  allCollectionItemsSelected,
+  scheduleCollectionContentSearch,
+  clearContentSearchTimer,
+  handleFeedDeleted,
+  handleFavoriteChanged,
+  clearCollectionMultiSelect,
+  enterCollectionMultiSelect,
+  exitCollectionMultiSelect,
+  toggleCollectionItemSelect,
+  toggleAllCollectionItems,
+  canPinCollectionItem,
+  toggleCollectionItemTop,
+  handleMenuCleanup,
+  handleMenuDelete,
+  removeCollectionItem,
+  removeSelectedCollectionItems,
+  openCollectionTransfer,
+  closeCollectionTransfer,
+  transferSelectedCollectionItems,
+  toggleFollowCollection,
+  toggleLikeCollection,
+  fetchCollectionItems,
+  activateCollection,
+  resetCollectionState,
+  handleScroll,
+  mobileRefreshBusy,
+  refreshMobilePage,
+} = detailMgr;
 
 watch(
   collectionQuery,
@@ -1635,189 +888,8 @@ watch(
     };
     activateCollection(source);
   },
-  { immediate: true }
+  { immediate: true },
 );
-
-function applyCollectionDetail(detail: any, fallback: any) {
-  const source = detail && Object.keys(detail).length > 0 ? detail : fallback;
-  // 只接受属于当前收藏单的详情数据，防止切号时旧响应覆盖新收藏单的标题/封面/条目数。
-  const sourceCollectionId = collectionId(source) || collectionId(fallback);
-  if (sourceCollectionId && activeCollectionId.value && sourceCollectionId !== String(activeCollectionId.value)) return;
-  const fav = firstValue(source, ['fav_num', 'favnum', 'favNum', 'like_num', 'likeNum'])
-    ?? firstValue(fallback, ['fav_num', 'favnum', 'favNum', 'like_num', 'likeNum']);
-  if (fav !== undefined && fav !== null) {
-    collectionFavnum.value = Number(fav);
-  }
-
-  const follow = firstValue(source, ['follow_num', 'follownum', 'followNum'])
-    ?? firstValue(fallback, ['follow_num', 'follownum', 'followNum']);
-  if (follow !== undefined && follow !== null) {
-    collectionFollownum.value = Number(follow);
-  }
-
-  const itemNum = firstValue(source, ['item_num', 'itemNum', 'itemnum', 'feed_num', 'feedNum', 'count'])
-    ?? firstValue(fallback, ['item_num', 'itemNum', 'itemnum', 'feed_num', 'feedNum', 'count']);
-  if (itemNum !== undefined && itemNum !== null) {
-    collectionItemNum.value = Number(itemNum);
-  }
-
-  collectionFollowed.value = toBool(
-    firstValue(source, ['isFollowed', 'isFollow', 'is_followed']) ??
-    firstValue(source?.userAction, ['isFollowed', 'isFollow']) ??
-    firstValue(fallback, ['isFollowed', 'isFollow', 'is_followed'])
-  );
-  collectionLiked.value = toBool(
-    firstValue(source, ['isLiked', 'isLike', 'is_liked']) ??
-    firstValue(source?.userAction, ['isLiked', 'isLike']) ??
-    firstValue(fallback, ['isLiked', 'isLike', 'is_liked'])
-  );
-  if (!collectionDetail.value.title && (source?.title || fallback?.title)) {
-    collectionDetail.value = { ...collectionDetail.value, title: source?.title || fallback?.title };
-  }
-  if (!collectionDetail.value.description && (source?.description || fallback?.description)) {
-    collectionDetail.value = { ...collectionDetail.value, description: source?.description || fallback?.description };
-  }
-  if (!collectionCover(collectionDetail.value) && (collectionCover(source) || collectionCover(fallback))) {
-    collectionDetail.value = { ...collectionDetail.value, cover: collectionCover(source) || collectionCover(fallback) };
-  }
-}
-
-async function fetchCollectionDetail() {
-  const collectionIdValue = String(activeCollectionId.value || '');
-  if (!collectionIdValue) return;
-  const requestId = ++collectionDetailRequestSequence;
-  const isStale = () => requestId !== collectionDetailRequestSequence || String(activeCollectionId.value || '') !== collectionIdValue;
-  try {
-    const res = await CoolapkTauriAPI.getCollectionDetail(collectionIdValue);
-    if (isStale()) return;
-    const detail = res && res.data ? res.data : {};
-    collectionDetail.value = { ...collectionDetail.value, ...detail };
-    applyCollectionDetail(detail, collections.value.find(c => collectionId(c) === collectionIdValue) || {});
-  } catch (err) {
-    if (isStale()) return;
-    console.warn('获取收藏单详情失败', err);
-    applyCollectionDetail({}, collections.value.find(c => collectionId(c) === collectionIdValue) || {});
-  }
-}
-
-async function toggleFollowCollection() {
-  if (!activeCollectionId.value || collectionFollowPending.value) return;
-  triggerHapticFeedback(!collectionFollowed.value ? 'medium' : 'light');
-  collectionFollowPending.value = true;
-  try {
-    const action = collectionFollowed.value ? CoolapkTauriAPI.unfollowCollection : CoolapkTauriAPI.followCollection;
-    const res = await action(activeCollectionId.value);
-    if (res && res.code === 200) {
-      collectionFollowed.value = !collectionFollowed.value;
-      collectionFollownum.value = Math.max(0, collectionFollownum.value + (collectionFollowed.value ? 1 : -1));
-    } else {
-      console.warn('关注操作失败', res);
-      showToast('操作失败，请稍后重试', 'error');
-    }
-  } catch (err) {
-    console.warn('关注操作失败', err);
-    showToast('操作失败，请检查网络', 'error');
-  } finally {
-    collectionFollowPending.value = false;
-  }
-}
-
-async function toggleLikeCollection() {
-  if (!activeCollectionId.value || collectionLikePending.value) return;
-  triggerHapticFeedback(!collectionLiked.value ? 'medium' : 'light');
-  collectionLikePending.value = true;
-  try {
-    const action = collectionLiked.value ? CoolapkTauriAPI.unlikeCollection : CoolapkTauriAPI.likeCollection;
-    const res = await action(activeCollectionId.value);
-    if (res && res.code === 200) {
-      collectionLiked.value = !collectionLiked.value;
-      collectionFavnum.value = Math.max(0, collectionFavnum.value + (collectionLiked.value ? 1 : -1));
-    } else {
-      console.warn('点赞操作失败', res);
-      showToast('操作失败，请稍后重试', 'error');
-    }
-  } catch (err) {
-    console.warn('点赞操作失败', err);
-    showToast('操作失败，请检查网络', 'error');
-  } finally {
-    collectionLikePending.value = false;
-  }
-}
-
-async function fetchCollectionItems(isRefresh = false) {
-  const collectionIdValue = String(activeCollectionId.value || '');
-  if (!collectionIdValue || collectionPinRequest.value) return;
-
-  if (isRefresh) {
-    // 刷新（含切换收藏单）不再被进行中的旧请求阻塞，旧请求的响应会因序号过期被丢弃。
-    // 刷新后列表会被替换，多选状态必须同步清空，避免残留选择指向新列表的条目。
-    clearCollectionMultiSelect();
-    collectionItemsPage.value = 1;
-    collectionItemsNoMore.value = false;
-    collectionItemsFirstItem.value = '';
-    collectionItemsLastItem.value = '';
-    collectionItems.value = [];
-    collectionItemsLoading.value = true;
-    collectionItemsLoadingMore.value = false;
-  } else {
-    if (collectionItemsLoading.value || collectionItemsLoadingMore.value || collectionItemsNoMore.value) return;
-    collectionItemsLoadingMore.value = true;
-  }
-  collectionItemsError.value = '';
-
-  const requestId = ++collectionItemsRequestSequence;
-  const isStale = () => requestId !== collectionItemsRequestSequence || String(activeCollectionId.value || '') !== collectionIdValue;
-  const page = collectionItemsPage.value;
-  const firstItem = collectionItemsFirstItem.value;
-  const lastItem = collectionItemsLastItem.value;
-
-  try {
-    const res = await CoolapkTauriAPI.getCollectionItemList(collectionIdValue, page, firstItem, lastItem);
-    if (isStale()) return;
-    const newItems = (res && res.data && Array.isArray(res.data)) ? res.data : [];
-    if (newItems.length === 0) {
-      collectionItemsNoMore.value = true;
-    } else {
-      if (isRefresh) {
-        collectionItems.value = newItems;
-      } else {
-        // 去重键必须与分页游标用同一函数（favoriteFeedCursorId，entityId 优先）：
-        // 实体包装条目只有 entityId 时 i.id 全为 undefined，按 id 去重会导致每页只剩 1 条。
-        const existingIds = new Set(collectionItems.value.map((i: any) => favoriteFeedCursorId(i)));
-        collectionItems.value.push(...newItems.filter((i: any) => {
-          const key = favoriteFeedCursorId(i);
-          // 键为空的条目无法判断重复，保留以免误删。
-          return !key || !existingIds.has(key);
-        }));
-      }
-      if (!collectionItemsFirstItem.value) collectionItemsFirstItem.value = favoriteFeedCursorId(collectionItems.value[0]);
-      // 游标取本页原始 newItems 末条：若取去重后列表末条，服务端分页重叠时会游标回退、重复拉同一页。
-      collectionItemsLastItem.value = favoriteFeedCursorId(newItems[newItems.length - 1]);
-      collectionItemsPage.value = page + 1;
-    }
-  } catch (err: any) {
-    if (isStale()) return;
-    collectionItemsError.value = err?.message || '加载失败，请检查网络';
-  } finally {
-    // 过期请求不能改动当前收藏单的 loading 状态，否则新请求的转圈会被旧响应提前关掉。
-    if (!isStale()) {
-      collectionItemsLoading.value = false;
-      collectionItemsLoadingMore.value = false;
-    }
-  }
-}
-
-function handleScroll(e: Event) {
-  const target = e.target as HTMLElement;
-  const { scrollTop, clientHeight, scrollHeight } = target;
-  if (scrollTop + clientHeight >= scrollHeight - 120) {
-    if (activeCollectionId.value) {
-      if (!collectionItemsLoading.value && !collectionItemsLoadingMore.value && !collectionItemsNoMore.value) {
-        fetchCollectionItems(false);
-      }
-    }
-  }
-}
 
 watch(
   () => authStore.user?.uid,
@@ -1827,7 +899,7 @@ watch(
     if (authStore.isLoggedIn) {
       void fetchCollections();
     }
-  }
+  },
 );
 
 watch(collectionContentSearchKeyword, () => scheduleCollectionContentSearch());
@@ -1860,12 +932,8 @@ onDeactivated(() => {
 
 onBeforeUnmount(() => {
   collectionPinRequest.value = null;
-  if (collectionContentSearchTimer) clearTimeout(collectionContentSearchTimer);
+  clearContentSearchTimer();
 });
-
-// 移动端下拉刷新复用当前页面的数据加载，保留筛选与页面实例。
-const mobileRefreshBusy = computed(() => collectionItemsLoading.value || collectionItemsLoadingMore.value || !!collectionPinRequest.value);
-async function refreshMobilePage() { if (activeCollectionId.value) { await fetchCollectionDetail(); await fetchCollectionItems(true); } else await fetchCollections(); }
 </script>
 
 <style scoped>
