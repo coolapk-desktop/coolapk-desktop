@@ -19,6 +19,11 @@ describe('discovery dynamic configuration', () => {
     expect(parseDiscoveryPage({ data, hasMore: false }, 2).hasMore).toBe(false);
     expect(parseDiscoveryPage({ data: [] }, 3).hasMore).toBe(false);
   });
+  it('continues short ranking feed pages (<20 items) until empty or explicit end', () => {
+    const data = Array.from({ length: 18 }, (_, i) => ({ id: i + 1, entityType: 'feed', entityTemplate: 'feed', feedType: 'feed' }));
+    expect(parseDiscoveryPage({ data }, 1).hasMore).toBe(true);
+    expect(parseDiscoveryPage({ data, hasMore: false }, 1).hasMore).toBe(false);
+  });
   it('does not display native sponsor slots as blank cards or include them in feed cursors', () => {
     const result = parseDiscoveryPage({data:[{entityTemplate:'sponsorCard',entityType:'card',entityId:'sponsor',entities:[]},{id:12,entityTemplate:'feedErshou',entityType:'feed',feedType:'ershou'}]},1);
     expect(result.items.map(item=>item.id)).toEqual([12]);

@@ -338,9 +338,12 @@ function loadCurrentPage(isRefresh = false) {
 }
 
 function handleScroll(event: Event) {
-  if (!isDynamicPage.value || ratingTerm.value) return;
+  if (ratingTerm.value) return;
   const element = event.currentTarget as HTMLElement;
-  if (element.scrollHeight - element.scrollTop - element.clientHeight < 480) void loadDynamicPage(false);
+  if (element.scrollHeight - element.scrollTop - element.clientHeight < 480) {
+    if (isDynamicPage.value) void loadDynamicPage(false);
+    else void loadFeeds(false);
+  }
 }
 
 function navigateDataList(target: string, title: string, subTitle = '') {
