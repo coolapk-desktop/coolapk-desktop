@@ -776,6 +776,7 @@ onDeactivated(() => {
   inboxSearchOpen.value = false;
   clearPendingImages();
   unbindGlobalListeners();
+  cleanupResizeListeners();
   stopMessagePolling();
   // 离开页面时立即落盘未保存的草稿，避免防抖窗口内的输入丢失。
   void flushPendingDraftSave();

@@ -111,6 +111,12 @@ export function useFavoriteCollections(options: UseFavoriteCollectionsOptions) {
     collectionSortMenuOpen.value = null;
   }
 
+  function handleSortMenuOutsideClick(event: MouseEvent) {
+    if (!collectionSortMenuOpen.value) return;
+    if (collectionSortPickerRef.value && event.target instanceof Node && collectionSortPickerRef.value.contains(event.target)) return;
+    closeCollectionSortMenu();
+  }
+
   function selectCollectionSortMode(mode: FavoriteCollectionSortMode) {
     collectionSortMode.value = mode;
     closeCollectionSortMenu();
@@ -373,6 +379,7 @@ export function useFavoriteCollections(options: UseFavoriteCollectionsOptions) {
     setCollectionViewMode,
     toggleCollectionSortMenu,
     closeCollectionSortMenu,
+    handleSortMenuOutsideClick,
     selectCollectionSortMode,
     selectCollectionSortDirection,
     filteredCollections,

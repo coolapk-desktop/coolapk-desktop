@@ -169,13 +169,24 @@ export function useAppDetailMetadata(options: UseAppDetailMetadataOptions) {
     if (data?.votenum != null) info.votenum = data.votenum;
   }
 
+  let copyTimer: ReturnType<typeof setTimeout> | null = null;
+
+  function cleanupMetadataTimers() {
+    if (copyTimer) {
+      clearTimeout(copyTimer);
+      copyTimer = null;
+    }
+  }
+
   async function copyPackageName() {
     if (!options.packageName.value) return;
     try {
       await navigator.clipboard.writeText(options.packageName.value);
       isCopied.value = true;
       showToast('包名已复制到剪贴板');
-      setTimeout(() => {
+      if (copyTimer) clearTimeout(copyTimer);
+      copyTimer = setTimeout(() => {
+        copyTimer = null;
         isCopied.value = false;
       }, 2000);
     } catch {
@@ -198,9 +209,14 @@ export function useAppDetailMetadata(options: UseAppDetailMetadataOptions) {
         // 实测旧 follow 字段不会随收藏单同步，重新进入页面必须查询真实归属。
         isFavorited.value = false;
         if (authStore.isLoggedIn && data.id) {
-          const status = await CoolapkTauriAPI.getApkCollectionStatus(String(data.id));
-          if (request !== detailRequest || account !== followAccount.value) return;
-          isFavorited.value = Array.isArray(status?.data) && status.data.some((collection: any) => [true, 1, '1'].includes(collection.isBeCollected ?? collection.is_be_collected));
+          try {
+            const status = await CoolapkTauriAPI.getApkCollectionStatus(String(data.id));
+            if (request !== detailRequest || account !== followAccount.value) return;
+            isFavorited.value = Array.isArray(status?.data) && status.data.some((collection: any) => [true, 1, '1'].includes(collection.isBeCollected ?? collection.is_be_collected));
+          } catch (statusErr) {
+            if (request !== detailRequest || account !== followAccount.value) return;
+            console.warn('App collection status fetch error', statusErr);
+          }
         }
         options.onShouldLoadRecommendations();
       }
@@ -460,5 +476,6 @@ export function useAppDetailMetadata(options: UseAppDetailMetadataOptions) {
     goUser,
     goAlbum,
     resetDialogsOnDeactivated,
+    cleanupMetadataTimers,
   };
 }

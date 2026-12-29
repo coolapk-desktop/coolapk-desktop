@@ -339,7 +339,10 @@ const appStore = useAppStore();
 const topicHubStore = useTopicHubStore();
 
 const createTopicOpen = ref(false);
-onDeactivated(() => { createTopicOpen.value = false; });
+onDeactivated(() => {
+  createTopicOpen.value = false;
+  stopResizeLeft();
+});
 
 function openCreateTopic() {
   if (!authStore.isLoggedIn) { authStore.openLoginModal(); return; }
@@ -380,6 +383,7 @@ const {
   canShowFloatingExpandBtn,
   toggleLeftSidebar,
   startResizeLeft,
+  stopResizeLeft,
   resetLeftWidth,
   loadPersistedSettings,
   toggleCategoryPicker,
@@ -449,6 +453,7 @@ onMounted(() => {
 onActivated(() => { isRightAsideUserClosed.value = !settingsStore.settings.desktopCommentsOnRight; });
 
 onUnmounted(() => {
+  stopResizeLeft();
   disposeTopicHubData();
   stopPageResizeObserver();
   window.removeEventListener('resize', handleResize);

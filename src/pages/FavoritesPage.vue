@@ -780,6 +780,7 @@ const {
   setCollectionViewMode,
   toggleCollectionSortMenu,
   closeCollectionSortMenu,
+  handleSortMenuOutsideClick,
   selectCollectionSortMode,
   selectCollectionSortDirection,
   filteredCollections,
@@ -905,7 +906,22 @@ watch(
 watch(collectionContentSearchKeyword, () => scheduleCollectionContentSearch());
 
 let activatedOnce = false;
+let sortMenuOutsideBound = false;
+
+function bindSortMenuOutsideListener() {
+  if (sortMenuOutsideBound) return;
+  document.addEventListener('click', handleSortMenuOutsideClick);
+  sortMenuOutsideBound = true;
+}
+
+function unbindSortMenuOutsideListener() {
+  if (!sortMenuOutsideBound) return;
+  document.removeEventListener('click', handleSortMenuOutsideClick);
+  sortMenuOutsideBound = false;
+}
+
 onMounted(() => {
+  bindSortMenuOutsideListener();
   if (authStore.isLoggedIn) {
     void fetchCollections();
     // 回填历史收藏的正文索引并剪枝已移除内容：24h 门控 + 内部增量补齐，重复进入页面不产生请求风暴。
@@ -914,6 +930,7 @@ onMounted(() => {
 });
 
 onActivated(() => {
+  bindSortMenuOutsideListener();
   if (!activatedOnce) {
     activatedOnce = true;
     return;
@@ -925,12 +942,15 @@ onActivated(() => {
 });
 
 onDeactivated(() => {
+  unbindSortMenuOutsideListener();
   collectionMoreMenuOpen.value = false;
   closeCollectionSortMenu();
+  clearContentSearchTimer();
   if (!collectionTransferBusy.value) collectionTransferMode.value = null;
 });
 
 onBeforeUnmount(() => {
+  unbindSortMenuOutsideListener();
   collectionPinRequest.value = null;
   clearContentSearchTimer();
 });

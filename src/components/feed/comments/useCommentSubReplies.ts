@@ -107,8 +107,19 @@ export function useCommentSubReplies(options: UseCommentSubRepliesOptions) {
     return hasExplicitSubReplyMore(floor) || (state ? state.hasMore : false);
   }
 
+  function getCollapsedSubReplyRows(floor: any): any[] {
+    const previewRows = getEmbeddedSubReplies(floor)
+      .map(options.mergeReplyDetail)
+      .filter(
+        item => !options.deletedCommentIds.value.has(String(item.id)) && !options.hiddenReplyIds.value.has(String(item.id)),
+      );
+    return options.authorOnly.value && !options.preserveApiOrder()
+      ? options.collectAuthorReplies(previewRows)
+      : previewRows;
+  }
+
   function canExpandSubReplies(floor: any): boolean {
-    return hasSubReplyMore(floor) || getSubReplyRows(floor).length > getEmbeddedSubReplies(floor).length;
+    return hasSubReplyMore(floor) || getSubReplyRows(floor).length > getCollapsedSubReplyRows(floor).length;
   }
 
   function getVisibleSubReplies(floor: any): any[] {
@@ -119,7 +130,7 @@ export function useCommentSubReplies(options: UseCommentSubRepliesOptions) {
     // APK 直接渲染 replyRows；这里不能再固定截断成前两条。只有点击“展开更多”
     // 后拿到的远端分页数据，才由 expandedFloorIds 控制是否显示。
     if (expandedFloorIds.value.has(floorId) || !state?.loaded) return rows;
-    return getEmbeddedSubReplies(floor);
+    return getCollapsedSubReplyRows(floor);
   }
 
   function getSubReplyLoading(floor: any): boolean {

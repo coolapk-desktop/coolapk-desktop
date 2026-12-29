@@ -121,14 +121,19 @@ export function useProductHeaderActions(options: UseProductHeaderActionsOptions)
     return false;
   }
 
+  let headerRequestSeq = 0;
+
   async function fetchProductHeader(preserveContent = false) {
-    if (!options.productId.value) return;
+    const requestedId = options.productId.value;
+    if (!requestedId) return;
+    const reqSeq = ++headerRequestSeq;
     headerLoading.value = true;
     headerError.value = false;
     // 下拉时保留正文，避免子栏目卸载及重复加载。
     if (!preserveContent) options.productDetail.value = null;
     try {
-      const res = await CoolapkTauriAPI.getProductDetail(options.productId.value);
+      const res = await CoolapkTauriAPI.getProductDetail(requestedId);
+      if (reqSeq !== headerRequestSeq || options.productId.value !== requestedId) return;
       if (res?.data && typeof res.data === 'object') {
         options.productDetail.value = res.data;
         options.buyChecked.value = isBought.value;
@@ -145,10 +150,11 @@ export function useProductHeaderActions(options: UseProductHeaderActionsOptions)
         headerError.value = true;
       }
     } catch (err) {
+      if (reqSeq !== headerRequestSeq || options.productId.value !== requestedId) return;
       headerError.value = true;
       console.warn('获取产品详情失败', err);
     } finally {
-      headerLoading.value = false;
+      if (reqSeq === headerRequestSeq) headerLoading.value = false;
     }
   }
 

@@ -264,6 +264,7 @@ export function useTopicHubLayout(options: UseTopicHubLayoutOptions) {
     canShowFloatingExpandBtn,
     toggleLeftSidebar,
     startResizeLeft,
+    stopResizeLeft,
     resetLeftWidth,
     loadPersistedSettings,
     toggleCategoryPicker,

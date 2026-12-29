@@ -23,6 +23,7 @@ export function handleTabsWheel(e: WheelEvent) {
 
 export function getTopicName(topic: any): string {
   if (!topic) return '';
+  if (typeof topic === 'string') return topic.replace(/^#|#$/g, '').trim();
   const raw = topic.title || topic.tag || topic.title_format || topic.entityTemplate || '';
   return String(raw).replace(/^#|#$/g, '').trim();
 }

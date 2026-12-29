@@ -191,16 +191,20 @@ export function useProductSpecsAndMedia(options: UseProductSpecsAndMediaOptions)
   }
 
   function openMedia(index: number, event?: MouseEvent) {
-    const imageItems = mediaList.value.filter((item) => !isVideo(item));
-    const targetIndex = imageItems.indexOf(mediaList.value[index]);
-    if (targetIndex >= 0) {
-      const urls = imageItems.map((item) => imageUrlOf(item)).filter(Boolean);
-      const sourceEl = event?.currentTarget instanceof HTMLElement ? event.currentTarget : null;
-      captureImageViewerAnchor(sourceEl, urls[targetIndex] || '');
-      appStore.openImageViewer(urls, targetIndex);
-    } else {
-      const url = imageUrlOf(mediaList.value[index]);
-      if (url) void CoolapkTauriAPI.openUrl(url, 'system');
+    const clickedItem = mediaList.value[index];
+    if (!clickedItem) return;
+    const clickedUrl = imageUrlOf(clickedItem);
+    if (!isVideo(clickedItem) && clickedUrl) {
+      const imageItems = mediaList.value.filter((item) => !isVideo(item) && Boolean(imageUrlOf(item)));
+      const targetIndex = imageItems.indexOf(clickedItem);
+      if (targetIndex >= 0) {
+        const urls = imageItems.map((item) => imageUrlOf(item));
+        const sourceEl = event?.currentTarget instanceof HTMLElement ? event.currentTarget : null;
+        captureImageViewerAnchor(sourceEl, urls[targetIndex] || '');
+        appStore.openImageViewer(urls, targetIndex);
+      }
+    } else if (clickedUrl) {
+      void CoolapkTauriAPI.openUrl(clickedUrl, 'system');
     }
   }
 

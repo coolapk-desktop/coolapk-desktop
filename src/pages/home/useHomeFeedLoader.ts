@@ -309,6 +309,7 @@ export function useHomeFeedLoader(options: UseHomeFeedLoaderOptions) {
       // 预取缓冲区里存的是过滤后的条目，服务端原始条数已不可知；
       // 该路径不能参与 noMore 判定，终止与否交给下一次真实请求收敛。
       let fromPrefetchBuffer = false;
+      let skipFeedListWrite = false;
       if (!isRefresh && !options.isHeadlineTab.value && prefetchBuffer.value.length > 0) {
         validItems = prefetchBuffer.value;
         prefetchBuffer.value = [];
@@ -354,14 +355,9 @@ export function useHomeFeedLoader(options: UseHomeFeedLoaderOptions) {
               const existingDiscovery = new Set(options.headlineDiscoveryItems.value.map((item) => String(item.entityId || item.id || item.url)));
               options.headlineDiscoveryItems.value.push(...incomingDiscoveryItems.filter((item) => !existingDiscovery.has(String(item.entityId || item.id || item.url))));
             }
-            if (options.headlineDiscoveryItems.value.length === 0 && options.headlineUserItems.value.length === 0 && validItems.length > 0) {
-              if (isRefresh) feeds.value = validItems;
-              else feeds.value.push(...validItems);
+            if (options.headlineDiscoveryItems.value.length > 0 || options.headlineUserItems.value.length > 0 || validItems.length === 0) {
+              skipFeedListWrite = true;
             }
-          } else if (isRefresh) {
-            feeds.value = validItems;
-          } else {
-            feeds.value.push(...validItems);
           }
         }
         page.value++;
@@ -380,12 +376,27 @@ export function useHomeFeedLoader(options: UseHomeFeedLoaderOptions) {
         noMore.value = true;
       }
 
-      if (isRefresh) {
-        feeds.value = validItems;
-      } else {
-        const existingIds = new Set(feeds.value.map(i => i.id));
-        const uniqueNew = validItems.filter(i => !existingIds.has(i.id));
-        feeds.value.push(...uniqueNew);
+      if (!skipFeedListWrite) {
+        if (isRefresh) {
+          const seenIds = new Set<string>();
+          feeds.value = validItems.filter((item) => {
+            const key = item?.id === undefined || item?.id === null ? '' : String(item.id);
+            if (!key) return true;
+            if (seenIds.has(key)) return false;
+            seenIds.add(key);
+            return true;
+          });
+        } else {
+          const existingIds = new Set(feeds.value.map((item) => (item?.id === undefined || item?.id === null ? '' : String(item.id))).filter(Boolean));
+          const uniqueNew = validItems.filter((item) => {
+            const key = item?.id === undefined || item?.id === null ? '' : String(item.id);
+            if (!key) return true;
+            if (existingIds.has(key)) return false;
+            existingIds.add(key);
+            return true;
+          });
+          feeds.value.push(...uniqueNew);
+        }
       }
 
       if (!options.isHeadlineTab.value && !options.isCursorFeedTab.value) {

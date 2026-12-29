@@ -284,6 +284,19 @@ export function useMessagesEditorAndDraft(options: UseMessagesEditorAndDraftOpti
   // 逐字输入时不必每次都写草稿：节流后再落盘，切换会话或离开页面时强制 flush。
   let draftSaveTimer: ReturnType<typeof setTimeout> | null = null;
   let draftSavePending = false;
+  let suppressDraftWatchCount = 0;
+  let suppressedDraftText: string | null = null;
+
+  function setInputTextWithoutDraftWrite(nextText: string) {
+    if (inputText.value === nextText) return;
+    suppressDraftWatchCount += 1;
+    suppressedDraftText = nextText;
+    inputText.value = nextText;
+    void nextTick(() => {
+      suppressDraftWatchCount = Math.max(0, suppressDraftWatchCount - 1);
+      if (suppressDraftWatchCount === 0) suppressedDraftText = null;
+    });
+  }
 
   function scheduleSaveCurrentDraft() {
     draftSavePending = true;
@@ -329,8 +342,8 @@ export function useMessagesEditorAndDraft(options: UseMessagesEditorAndDraftOpti
       inputText.value = initialText;
       consumeRouteInitialText();
     } else {
-      // 读取当前会话专属草稿，没有则为空
-      inputText.value = savedDraft || '';
+      // 读取当前会话专属草稿，没有则为空（不触发冗余回写与“草稿保存中”闪烁）
+      setInputTextWithoutDraftWrite(savedDraft || '');
     }
 
     draftSaved.value = Boolean(inputText.value.trim());
@@ -376,7 +389,8 @@ export function useMessagesEditorAndDraft(options: UseMessagesEditorAndDraftOpti
     },
   );
 
-  watch(inputText, () => {
+  watch(inputText, (nextValue) => {
+    if (suppressDraftWatchCount > 0 && nextValue === suppressedDraftText) return;
     // 输入首字符只进入“保存中”状态，防抖落盘成功后才显示“已自动保存”。
     draftSaved.value = false;
     draftSaving.value = true;

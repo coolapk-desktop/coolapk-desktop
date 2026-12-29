@@ -462,6 +462,7 @@ export function useMessagesSessions(options: UseMessagesSessionsOptions) {
   }
 
   async function deleteSession(detail: { ukey?: string; id?: string; isNew?: boolean }) {
+    const accountRevision = messageAccountRevision;
     const session = shared.sessions.value.find((item) => (
       (detail.ukey && String(item.ukey || item.id) === String(detail.ukey))
       || (detail.id && String(item.id) === String(detail.id))
@@ -475,18 +476,17 @@ export function useMessagesSessions(options: UseMessagesSessionsOptions) {
       confirmText: '删除',
       danger: true,
     });
-    if (!confirmed) return;
+    if (!confirmed || accountRevision !== messageAccountRevision) return;
 
-    // 删除后立刻递增请求序号：让在途的 selectSession/refreshCurrentChatHistory 响应失效，
-    // 避免把已删会话的聊天缓存写回，或对已删会话调用置读（markConversationRead 会校验序号）。
-    shared.historyRequestSequence.value += 1;
-
+    // 仅当删除的是当前会话时，才提前递增请求序号使当前会话在途拉取/置读失效，
+    // 避免删除侧边栏其他会话或删除失败时阻断当前会话的 loadingHistory 复位。
     const sessionKey = String(session.ukey || session.id || detail.ukey || '').trim();
     try {
       if (!session.isNewConversation && !detail.isNew) {
         if (!sessionKey) throw new Error('该会话缺少删除标识');
         await CoolapkTauriAPI.deleteMessageChat(sessionKey);
       }
+      if (accountRevision !== messageAccountRevision) return;
 
       const index = shared.sessions.value.indexOf(session);
       if (index >= 0) shared.sessions.value.splice(index, 1);
@@ -496,16 +496,19 @@ export function useMessagesSessions(options: UseMessagesSessionsOptions) {
         shared.chatScrollMap.delete(sessionKey);
       }
       if (shared.currentSession.value === session) {
+        shared.historyRequestSequence.value += 1;
         shared.currentSession.value = null;
         shared.mobileChatActive.value = false;
+        options.loadingHistory.value = false;
         options.chatHistory.value = [];
         options.historyError.value = '';
         await options.router.replace({ path: '/messages' });
       }
+      if (accountRevision !== messageAccountRevision) return;
       persistSessionsCache();
       showToast('聊天已删除', 'success');
     } catch (err: any) {
-      showToast(err?.message || '删除聊天失败，请稍后重试', 'error');
+      if (accountRevision === messageAccountRevision) showToast(err?.message || '删除聊天失败，请稍后重试', 'error');
     }
   }
 

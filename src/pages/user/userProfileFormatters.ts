@@ -56,7 +56,7 @@ export const getAstroTag = (p: any) => {
     ['处女座', 9, 22], ['天秤座', 10, 23], ['天蝎座', 11, 22], ['射手座', 12, 21],
   ] as const;
   const index = signs.findIndex(([, endMonth, endDay]) => month === endMonth && day <= endDay);
-  return index >= 0 ? signs[index][0] : (month === 12 ? '摩羯座' : signs[month - 1][0]);
+  return index >= 0 ? signs[index][0] : (month === 12 ? '摩羯座' : signs[month][0]);
 };
 
 export const getBirthdayLabel = (p: any) => {

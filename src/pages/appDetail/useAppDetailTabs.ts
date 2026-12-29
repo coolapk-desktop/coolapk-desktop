@@ -114,8 +114,8 @@ export function useAppDetailTabs(options: UseAppDetailTabsOptions) {
       discussionsPage.value = 1;
       discussionsNoMore.value = false;
       discussionFeeds.value = [];
-      discussionsError.value = '';
     }
+    discussionsError.value = '';
 
     discussionsLoading.value = true;
 
@@ -149,8 +149,8 @@ export function useAppDetailTabs(options: UseAppDetailTabsOptions) {
       commentsPage.value = 1;
       commentsNoMore.value = false;
       apkComments.value = [];
-      commentsError.value = '';
     }
+    commentsError.value = '';
 
     commentsLoading.value = true;
     try {

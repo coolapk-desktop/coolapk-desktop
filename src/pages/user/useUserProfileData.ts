@@ -247,6 +247,7 @@ export function useUserProfileData(options: UseUserProfileDataOptions) {
         if (backupProf && backupProf.data) {
           options.profile.value = asUserSpaceProfile(backupProf.data, targetUid);
           applyCachedUserRemark(targetUid);
+          options.isBlacklisted.value = isFlag(backupProf.data.isBlackList ?? backupProf.data.isInBlackList);
           selectInitialTab(backupProf.data);
           await loadUserRemark(targetUid, seq);
         }

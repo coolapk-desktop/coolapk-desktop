@@ -144,10 +144,10 @@ export function useTopicHubData(options: UseTopicHubDataOptions) {
         const containerH = container.clientHeight || 500;
         const targetScrollTop = Math.max(0, itemTop - (containerH / 2) + (itemH / 2));
 
-        if (typeof container.scrollTo === 'function') {
+        if (smooth && typeof container.scrollTo === 'function') {
           container.scrollTo({
             top: targetScrollTop,
-            behavior: smooth ? 'smooth' : 'auto',
+            behavior: 'smooth',
           });
         } else {
           container.scrollTop = targetScrollTop;
@@ -203,15 +203,17 @@ export function useTopicHubData(options: UseTopicHubDataOptions) {
       router.push({ path: '/topics', query: { ...route.query, tag: name } });
     }
 
-    // 自动将左侧栏滚动到当前点击的话题位置（居中呈现）
-    scrollSubtopicIntoView(name, true);
+    // 自动将左侧栏直接定位到当前点击的话题位置（居中呈现，避免滑入时先闪顶部再慢滚或被动画打断）
+    scrollSubtopicIntoView(name, false);
 
     // 在 nextTick 获取左侧栏对应项位置并执行纯合成层 FLIP 位移动画
     nextTick(() => {
+      if (isUnmounted) return;
       const targetItem = subtopicItemRefs.get(name);
       if (targetItem && ghostData.value && showLeftSidebarActual.value) {
         const targetRect = targetItem.getBoundingClientRect();
         requestAnimationFrame(() => {
+          if (isUnmounted) return;
           if (ghostData.value) {
             ghostData.value.isAnimating = true;
             ghostData.value.targetTop = targetRect.top;

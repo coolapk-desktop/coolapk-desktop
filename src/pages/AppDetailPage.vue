@@ -556,7 +556,7 @@
 
 <script setup lang="ts">
 import { vPullRefresh } from '../directives/pullRefresh';
-import { ref, onDeactivated, onMounted } from 'vue';
+import { ref, onDeactivated, onMounted, onUnmounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { isWebBuild } from '../api/runtime';
 import { useDownloadStore } from '../stores/downloads';
@@ -666,6 +666,7 @@ const {
   goUser,
   goAlbum,
   resetDialogsOnDeactivated,
+  cleanupMetadataTimers,
 } = meta;
 
 usePageTabTitle(appTitle);
@@ -750,6 +751,10 @@ onMounted(() => {
 onDeactivated(() => {
   resetDialogsOnDeactivated();
   versionCompareOpen.value = false;
+});
+
+onUnmounted(() => {
+  cleanupMetadataTimers();
 });
 
 // 下拉更新当前详情与当前栏目，保留筛选和排序。

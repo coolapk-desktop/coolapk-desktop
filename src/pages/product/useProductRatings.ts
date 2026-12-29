@@ -52,7 +52,9 @@ export function useProductRatings(options: UseProductRatingsOptions) {
     const prefix = owner ? 'owner_' : '';
     const counts = [5, 4, 3, 2, 1].map((star) => ({ star, count: Number(data[`${prefix}star_${star}_count`] || 0) }));
     const total = Number(data[`${prefix}star_total_count`] || data[owner ? 'owner_rating_total_num' : 'rating_total_num'] || 0);
-    const rawScore = Number(data[`${prefix}star_average_score`] || data.rating_average_score || 0);
+    const rawScore = owner
+      ? Number(data.owner_star_average_score || 0)
+      : Number(data.star_average_score || data.rating_average_score || 0);
     const score = rawScore <= 5 ? rawScore * 2 : rawScore;
     const recentPrefix = owner ? 'recent_30_days_owner_' : 'recent_30_days_';
     const rawRecentScore = Number(data[`${recentPrefix}star_average_score`] || 0);

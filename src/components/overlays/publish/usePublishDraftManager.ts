@@ -59,6 +59,9 @@ export interface PublishSessionState {
   openRevision: number;
   draftAccount: string;
   draftTimer: ReturnType<typeof setTimeout> | undefined;
+  closePublishTimer?: ReturnType<typeof setTimeout>;
+  successTipTimer?: ReturnType<typeof setTimeout>;
+  successTipEl?: HTMLElement;
 }
 
 export interface UsePublishDraftManagerOptions {
@@ -194,6 +197,7 @@ export function usePublishDraftManager(options: UsePublishDraftManagerOptions) {
     restoringDraft = true;
     restoredDraftNotice.value = false;
     clearTimeout(options.session.draftTimer);
+    options.session.draftTimer = undefined;
     draftId.value = id;
     topicDraftSeed = '';
     options.topicSeedText.value = '';
@@ -223,6 +227,7 @@ export function usePublishDraftManager(options: UsePublishDraftManagerOptions) {
   async function removeDraft(id: string) {
     try {
       clearTimeout(options.session.draftTimer);
+      options.session.draftTimer = undefined;
       await deleteFullPublishDraft(options.session.draftAccount, id);
       if (id === draftId.value) {
         await applyDraftState({ mode: 'feed', article: emptyArticle(), text: '', images: [], target: null, productOptions: {}, visibleStatus: 1, largeCover: false, extraOptions: {}, attachmentTitle: '' }, createUuid());
@@ -310,6 +315,18 @@ export function usePublishDraftManager(options: UsePublishDraftManagerOptions) {
     const hadPendingDraftTimer = options.session.draftTimer !== undefined;
     clearTimeout(options.session.draftTimer);
     options.session.draftTimer = undefined;
+    if (options.session.closePublishTimer) {
+      clearTimeout(options.session.closePublishTimer);
+      options.session.closePublishTimer = undefined;
+    }
+    if (options.session.successTipTimer) {
+      clearTimeout(options.session.successTipTimer);
+      options.session.successTipTimer = undefined;
+    }
+    if (options.session.successTipEl) {
+      options.session.successTipEl.remove();
+      options.session.successTipEl = undefined;
+    }
     ++options.session.openRevision;
     options.clearVideo();
     if (hadPendingDraftTimer) void persistCurrentDraft().catch(() => {});
@@ -349,6 +366,10 @@ export function usePublishDraftManager(options: UsePublishDraftManagerOptions) {
 
   watch(() => appStore.isPublishOpen, async (open) => {
     const revision = ++options.session.openRevision;
+    if (options.session.closePublishTimer) {
+      clearTimeout(options.session.closePublishTimer);
+      options.session.closePublishTimer = undefined;
+    }
     if (open) {
       restoringDraft = true;
       options.session.draftAccount = String(authStore.user?.uid || 'guest');
@@ -362,6 +383,7 @@ export function usePublishDraftManager(options: UsePublishDraftManagerOptions) {
       options.showMore.value = false;
       options.videoPickerHint.value = '';
       clearTimeout(options.session.draftTimer);
+      options.session.draftTimer = undefined;
       options.message.value = '';
       options.publishMode.value = 'feed';
       options.questionTitle.value = '';

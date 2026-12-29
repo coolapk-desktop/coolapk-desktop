@@ -311,9 +311,11 @@ export function useTopBarNotifications(options: UseTopBarNotificationsOptions) {
   async function fetchMessagePreviews(force = false) {
     if (!authStore.isLoggedIn || messagePreviewLoading.value) return;
     if (!force && Date.now() - messagePreviewLoadedAt < 10_000) return;
+    const requestUid = authStore.user?.uid;
     messagePreviewLoading.value = true;
     try {
       const response = await CoolapkTauriAPI.listMessages(1);
+      if (!authStore.isLoggedIn || authStore.user?.uid !== requestUid) return;
       const data = Array.isArray(response?.data) ? response.data : [];
       notificationStore.suppressMessageCount(
         getSelfMessageUnreadCount(data, authStore.user?.uid),
@@ -330,6 +332,7 @@ export function useTopBarNotifications(options: UseTopBarNotificationsOptions) {
         .slice(0, 6);
       messagePreviewLoadedAt = Date.now();
     } catch (error) {
+      if (!authStore.isLoggedIn || authStore.user?.uid !== requestUid) return;
       console.warn('获取私信预览失败:', error);
       messagePreviews.value = [];
     } finally {
@@ -511,7 +514,7 @@ export function useTopBarNotifications(options: UseTopBarNotificationsOptions) {
   });
 
   watch(
-    () => authStore.isLoggedIn,
+    () => [authStore.isLoggedIn, authStore.user?.uid] as const,
     () => {
       notificationPreviews.value = [];
       notificationPreviewLoadedAt = 0;

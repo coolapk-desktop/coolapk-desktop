@@ -333,6 +333,7 @@ export function usePublishSubmission(options: UsePublishSubmissionOptions) {
             }
           } else {
             clearTimeout(options.session.draftTimer);
+            options.session.draftTimer = undefined;
             await deleteFullPublishDraft(options.session.draftAccount, options.draftId.value);
             options.draftId.value = '';
           }
@@ -350,13 +351,31 @@ export function usePublishSubmission(options: UsePublishSubmissionOptions) {
           options.articleState.value = emptyArticle();
           // 给用户明确反馈后延迟关闭
           options.errorMessage.value = '';
+          const publishRevision = options.session.openRevision;
+          if (options.session.successTipTimer) {
+            clearTimeout(options.session.successTipTimer);
+            options.session.successTipTimer = undefined;
+          }
+          if (options.session.successTipEl) {
+            options.session.successTipEl.remove();
+            options.session.successTipEl = undefined;
+          }
           const successTip = document.createElement('div');
           successTip.className = 'publish-success-tip';
           successTip.textContent = options.isEditMode.value ? '修改成功！' : '发布成功！';
           document.body.appendChild(successTip);
-          setTimeout(() => successTip.remove(), 1500);
-          setTimeout(() => {
-            appStore.closePublish();
+          options.session.successTipEl = successTip;
+          options.session.successTipTimer = setTimeout(() => {
+            options.session.successTipTimer = undefined;
+            if (options.session.successTipEl === successTip) options.session.successTipEl = undefined;
+            successTip.remove();
+          }, 1500);
+          if (options.session.closePublishTimer) clearTimeout(options.session.closePublishTimer);
+          options.session.closePublishTimer = setTimeout(() => {
+            options.session.closePublishTimer = undefined;
+            if (options.session.openRevision === publishRevision) {
+              appStore.closePublish();
+            }
           }, 600);
         } else {
           options.errorMessage.value = res?.message || `${options.isEditMode.value ? '修改' : '发布'}${options.publishModeLabel.value}失败`;

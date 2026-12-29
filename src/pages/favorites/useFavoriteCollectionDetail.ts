@@ -514,20 +514,27 @@ export function useFavoriteCollectionDetail(options: UseFavoriteCollectionDetail
   }
 
   async function toggleFollowCollection() {
-    if (!options.activeCollectionId.value || collectionFollowPending.value) return;
-    triggerHapticFeedback(!collectionFollowed.value ? 'medium' : 'light');
+    const targetId = options.activeCollectionId.value;
+    const targetUid = options.favoriteAccountId();
+    if (!targetId || collectionFollowPending.value) return;
+    const nextFollowed = !collectionFollowed.value;
+    triggerHapticFeedback(nextFollowed ? 'medium' : 'light');
     collectionFollowPending.value = true;
     try {
-      const action = collectionFollowed.value ? CoolapkTauriAPI.unfollowCollection : CoolapkTauriAPI.followCollection;
-      const res = await action(options.activeCollectionId.value);
+      const action = nextFollowed ? CoolapkTauriAPI.followCollection : CoolapkTauriAPI.unfollowCollection;
+      const res = await action(targetId);
+      if (options.activeCollectionId.value !== targetId || options.favoriteAccountId() !== targetUid) return;
       if (res && res.code === 200) {
-        collectionFollowed.value = !collectionFollowed.value;
-        collectionFollownum.value = Math.max(0, collectionFollownum.value + (collectionFollowed.value ? 1 : -1));
+        if (collectionFollowed.value !== nextFollowed) {
+          collectionFollowed.value = nextFollowed;
+          collectionFollownum.value = Math.max(0, collectionFollownum.value + (nextFollowed ? 1 : -1));
+        }
       } else {
         console.warn('关注操作失败', res);
         showToast('操作失败，请稍后重试', 'error');
       }
     } catch (err) {
+      if (options.activeCollectionId.value !== targetId || options.favoriteAccountId() !== targetUid) return;
       console.warn('关注操作失败', err);
       showToast('操作失败，请检查网络', 'error');
     } finally {
@@ -536,20 +543,27 @@ export function useFavoriteCollectionDetail(options: UseFavoriteCollectionDetail
   }
 
   async function toggleLikeCollection() {
-    if (!options.activeCollectionId.value || collectionLikePending.value) return;
-    triggerHapticFeedback(!collectionLiked.value ? 'medium' : 'light');
+    const targetId = options.activeCollectionId.value;
+    const targetUid = options.favoriteAccountId();
+    if (!targetId || collectionLikePending.value) return;
+    const nextLiked = !collectionLiked.value;
+    triggerHapticFeedback(nextLiked ? 'medium' : 'light');
     collectionLikePending.value = true;
     try {
-      const action = collectionLiked.value ? CoolapkTauriAPI.unlikeCollection : CoolapkTauriAPI.likeCollection;
-      const res = await action(options.activeCollectionId.value);
+      const action = nextLiked ? CoolapkTauriAPI.likeCollection : CoolapkTauriAPI.unlikeCollection;
+      const res = await action(targetId);
+      if (options.activeCollectionId.value !== targetId || options.favoriteAccountId() !== targetUid) return;
       if (res && res.code === 200) {
-        collectionLiked.value = !collectionLiked.value;
-        collectionFavnum.value = Math.max(0, collectionFavnum.value + (collectionLiked.value ? 1 : -1));
+        if (collectionLiked.value !== nextLiked) {
+          collectionLiked.value = nextLiked;
+          collectionFavnum.value = Math.max(0, collectionFavnum.value + (nextLiked ? 1 : -1));
+        }
       } else {
         console.warn('点赞操作失败', res);
         showToast('操作失败，请稍后重试', 'error');
       }
     } catch (err) {
+      if (options.activeCollectionId.value !== targetId || options.favoriteAccountId() !== targetUid) return;
       console.warn('点赞操作失败', err);
       showToast('操作失败，请检查网络', 'error');
     } finally {

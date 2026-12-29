@@ -47,7 +47,9 @@ export function useTopBarAccountMenu(options: UseTopBarAccountMenuOptions) {
   async function fetchUserDetailStats() {
     if (!authStore.isLoggedIn || !authStore.user?.uid) return;
     try {
-      const res: any = await CoolapkTauriAPI.getPublicUserSpace(String(authStore.user.uid));
+      const requestUid = authStore.user.uid;
+      const res: any = await CoolapkTauriAPI.getPublicUserSpace(String(requestUid));
+      if (!authStore.isLoggedIn || authStore.user?.uid !== requestUid) return;
       const data = res?.data || res || {};
       authStore.updateProfileStats({
         ...data,
