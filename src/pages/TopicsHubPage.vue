@@ -307,28 +307,37 @@
 </template>
 
 <script setup lang="ts">
-import { vPullRefresh } from '../directives/pullRefresh';
-import { observeResizeOnFrame } from '../utils/observeResizeOnFrame';
-import { ref, computed, inject, onMounted, onUnmounted, onActivated, onDeactivated, nextTick, watch } from 'vue';
-import { mobileReadingNavigationKey } from '../composables/useMobileReadingNavigation';
-import { usePersistedColumnResize } from '../composables/usePersistedColumnResize';
+import { computed, inject, onActivated, onDeactivated, onMounted, onUnmounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { CoolapkTauriAPI } from '../api/coolapk';
-import { useSettingsStore } from '../stores/settings';
+import EmptyState from '../components/common/EmptyState.vue';
+import LoadingState from '../components/common/LoadingState.vue';
+import CreateTopicDialog from '../components/topic/CreateTopicDialog.vue';
+import TopicCard from '../components/topic/TopicCard.vue';
+import TopicFeedCommentAside from '../components/topic/TopicFeedCommentAside.vue';
+import { mobileReadingNavigationKey } from '../composables/useMobileReadingNavigation';
+import { vPullRefresh } from '../directives/pullRefresh';
 import { useAppStore } from '../stores/app';
 import { useAuthStore } from '../stores/auth';
-import CreateTopicDialog from '../components/topic/CreateTopicDialog.vue';
-import { useTopicHubStore, type CategoryItem } from '../stores/topicHub';
-import { navigateBack } from '../utils/navigation';
-import TopicCard from '../components/topic/TopicCard.vue';
+import { useSettingsStore } from '../stores/settings';
+import { useTopicHubStore } from '../stores/topicHub';
 import TopicPage from './TopicPage.vue';
-import TopicFeedCommentAside from '../components/topic/TopicFeedCommentAside.vue';
-import LoadingState from '../components/common/LoadingState.vue';
-import EmptyState from '../components/common/EmptyState.vue';
+import {
+  MAX_RIGHT_WIDTH,
+  MIN_RIGHT_WIDTH,
+  TOPIC_ENTRY_URL,
+  getTopicName,
+  handleTabsWheel,
+} from './topics/topicHubHelpers';
+import { useTopicHubData } from './topics/useTopicHubData';
+import { useTopicHubLayout } from './topics/useTopicHubLayout';
 
 const route = useRoute();
 const router = useRouter();
 const authStore = useAuthStore();
+const settingsStore = useSettingsStore();
+const appStore = useAppStore();
+const topicHubStore = useTopicHubStore();
+
 const createTopicOpen = ref(false);
 onDeactivated(() => { createTopicOpen.value = false; });
 
@@ -337,641 +346,101 @@ function openCreateTopic() {
   createTopicOpen.value = true;
 }
 
-function handleTabsWheel(e: WheelEvent) {
-  const el = e.currentTarget as HTMLElement | null;
-  if (!el || el.scrollWidth <= el.clientWidth + 1) return;
-  if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
-    el.scrollLeft += e.deltaY;
-  }
-}
-const settingsStore = useSettingsStore();
-const appStore = useAppStore();
-const topicHubStore = useTopicHubStore();
-const topicEntryUrl = '/page?url=V11_VERTICAL_TOPIC';
-
-const categories = ref<CategoryItem[]>([]);
-const activeCategoryUrl = ref('');
-const rawTopicItems = ref<any[]>([]);
-const loading = ref(false);
-const page = ref(1);
-const noMore = ref(false);
-const firstItemCursor = ref('');
-const lastItemCursor = ref('');
-// 切换栏目时递增版本号，丢弃旧栏目请求，防止预取结果混入当前列表。
-let topicRequestGeneration = 0;
-
 const viewMode = computed(() => topicHubStore.viewMode);
 const activeTopicTag = computed(() => topicHubStore.activeTopicTag);
-const topicPageRef = ref<InstanceType<typeof TopicPage> | null>(null);
-const topicGlassJoined = ref(false);
-
-/** 聚合页的标题条覆盖在滚动内容上，栏目吸顶后使用同一玻璃表面，所有平台保持一致。 */
-function updateTopicGlass(event: Event) {
-  const scroller = event.target;
-  if (!(scroller instanceof Element) || !scroller.classList.contains('page-container')) return;
-  const header = scroller.closest('.split-center-main')?.querySelector('.single-column-top-nav');
-  const controls = scroller.querySelector('.topic-sticky-controls');
-  topicGlassJoined.value = Boolean(header && controls && controls.getBoundingClientRect().top <= header.getBoundingClientRect().bottom + 1);
-}
-watch(activeTopicTag, () => { topicGlassJoined.value = false; });
 const activeFeed = computed(() => topicHubStore.activeFeed);
-
-const isCategoryPickerOpen = ref(false);
-const isMobileSubtopicPickerOpen = ref(false);
-const isRightAsideUserClosed = ref(!settingsStore.settings.desktopCommentsOnRight);
-const isLeftSidebarCollapsed = ref(false);
-const isSidebarHovered = ref(false);
-watch(() => settingsStore.settings.desktopCommentsOnRight, (show) => { isRightAsideUserClosed.value = !show; }, { immediate: true });
-
-// 宽度调节状态（支持持久化）
-const DEFAULT_LEFT_WIDTH = 300;
-const MIN_LEFT_WIDTH = 220;
-const MAX_LEFT_WIDTH = 480;
-
-const DEFAULT_RIGHT_WIDTH = 380;
-const MIN_RIGHT_WIDTH = 280;
-const MAX_RIGHT_WIDTH = 640;
-
-const leftSidebarWidth = ref(DEFAULT_LEFT_WIDTH);
-// 共用调节逻辑，沿用话题栏已有的存储键以保留之前保存的宽度。
-const { visibleWidth: rightAsideWidth, startResize: startResizeRight, resetWidth: resetRightWidth, resizeWithKeyboard: resizeRightWithKeyboard } = usePersistedColumnResize({ storageKey: 'coolapk_topic_hub_right_width', defaultWidth: () => DEFAULT_RIGHT_WIDTH, limits: () => ({ min: MIN_RIGHT_WIDTH, max: MAX_RIGHT_WIDTH }), direction: -1 });
-
-const pageRootRef = ref<HTMLElement | null>(null);
-const categoryPickerRef = ref<HTMLElement | null>(null);
-const subtopicPickerRef = ref<HTMLElement | null>(null);
-const sidebarSubtopicsListRef = ref<HTMLElement | null>(null);
-const subtopicItemRefs = new Map<string, HTMLElement>();
-
-// 窗口与版面自适应监听
-const viewportWidth = ref(typeof window !== 'undefined' ? window.innerWidth : 1280);
-const pageContentWidth = ref(viewportWidth.value);
-let stopObservingPageResize: (() => void) | undefined;
-
-const MIN_CENTER_WIDTH = 480;
-
-function updatePageContentWidth() {
-  const width = pageRootRef.value?.clientWidth || 0;
-  if (width > 0) pageContentWidth.value = width;
-}
-
-function handleResize() {
-  if (typeof window !== 'undefined') {
-    viewportWidth.value = window.innerWidth;
-  }
-  updatePageContentWidth();
-}
-
-// 响应式断点判定：
-// 三栏模式: >= 1150px (左子话题 + 中动态流 + 右评论面板)
-// 双栏模式: 768px ~ 1149px (去掉右边评论，左子话题 + 中动态流)
-// 单栏模式: < 768px (去掉左边和右边，仅展示中间动态信息流)
-const isThreeColumnMode = computed(() => viewportWidth.value >= 1150);
-const isTwoColumnMode = computed(() => viewportWidth.value >= 768 && viewportWidth.value < 1150);
-const isOneColumnMode = computed(() => viewportWidth.value < 768);
+const topicPageRef = ref<InstanceType<typeof TopicPage> | null>(null);
 const readingNavigation = inject(mobileReadingNavigationKey, undefined);
-const topicReadingHidden = computed(() => isOneColumnMode.value && Boolean(readingNavigation?.hidden.value));
-watch(topicReadingHidden, (hidden) => { if (hidden) isMobileSubtopicPickerOpen.value = false; });
 
-const activeColumnCount = computed(() => {
-  if (showRightAsidePanel.value && showLeftSidebarActual.value) return 3;
-  if (isOneColumnMode.value || (!showLeftSidebarActual.value && (!isThreeColumnMode.value || isRightAsideUserClosed.value))) return 1;
-  return 2;
+const {
+  topicGlassJoined,
+  updateTopicGlass,
+  isCategoryPickerOpen,
+  isMobileSubtopicPickerOpen,
+  isRightAsideUserClosed,
+  isSidebarHovered,
+  leftSidebarWidth,
+  startResizeRight,
+  resetRightWidth,
+  resizeRightWithKeyboard,
+  pageRootRef,
+  categoryPickerRef,
+  subtopicPickerRef,
+  updatePageContentWidth,
+  handleResize,
+  startObservingPageResize,
+  stopPageResizeObserver,
+  isThreeColumnMode,
+  isOneColumnMode,
+  topicReadingHidden,
+  activeColumnCount,
+  showLeftSidebarActual,
+  showRightAsidePanel,
+  visibleRightAsideWidth,
+  canShowFloatingExpandBtn,
+  toggleLeftSidebar,
+  startResizeLeft,
+  resetLeftWidth,
+  loadPersistedSettings,
+  toggleCategoryPicker,
+  handleGlobalKeydown,
+  handleClickOutside,
+} = useTopicHubLayout({
+  route,
+  settingsStore,
+  appStore,
+  viewMode,
+  activeTopicTag,
+  readingNavigation,
+  onBackToGrid: () => topicData.handleBackToGrid(),
 });
 
-// 左侧子话题栏实际展示判定（需屏幕允许且未被手动折叠）
-const showLeftSidebarActual = computed(() => {
-  return viewportWidth.value >= 768 && !isLeftSidebarCollapsed.value;
+const topicData = useTopicHubData({
+  route,
+  router,
+  settingsStore,
+  topicHubStore,
+  viewMode,
+  activeTopicTag,
+  showLeftSidebarActual,
+  isThreeColumnMode,
+  isRightAsideUserClosed,
+  isCategoryPickerOpen,
+  isMobileSubtopicPickerOpen,
 });
 
-// 右侧评论区至少需要为中间动态流和自身保留最小宽度，避免超出应用窗口后被裁切。
-const availableRightWidth = computed(() => {
-  const leftWidth = showLeftSidebarActual.value ? leftSidebarWidth.value : 0;
-  return pageContentWidth.value - leftWidth - MIN_CENTER_WIDTH;
-});
-
-// 总开关关闭时禁止显示右侧评论，页面内的临时展开状态不能绕过设置。
-const showRightAsidePanel = computed(() => {
-  return settingsStore.settings.desktopCommentsOnRight
-    && isThreeColumnMode.value
-    && !isRightAsideUserClosed.value
-    && availableRightWidth.value >= MIN_RIGHT_WIDTH;
-});
-
-// 兼容历史上保存过的较大右栏宽度：随当前窗口可用空间收缩，但不修改用户偏好值。
-const visibleRightAsideWidth = computed(() => {
-  return Math.min(
-    rightAsideWidth.value,
-    Math.max(MIN_RIGHT_WIDTH, availableRightWidth.value),
-  );
-});
-
-// 浮动展开按钮仅在三栏模式且被手动关闭时展示
-const canShowFloatingExpandBtn = computed(() => {
-  return settingsStore.settings.desktopCommentsOnRight && isThreeColumnMode.value && isRightAsideUserClosed.value;
-});
-
-function toggleLeftSidebar() {
-  isLeftSidebarCollapsed.value = !isLeftSidebarCollapsed.value;
-  try {
-    localStorage.setItem('coolapk_topic_hub_left_collapsed', isLeftSidebarCollapsed.value ? '1' : '0');
-  } catch {}
-}
-
-/* ================= 宽度拖拽调节逻辑 ================= */
-let isDraggingLeft = false;
-let startLeftX = 0;
-let startLeftW = DEFAULT_LEFT_WIDTH;
-
-function startResizeLeft(e: MouseEvent) {
-  isDraggingLeft = true;
-  startLeftX = e.clientX;
-  startLeftW = leftSidebarWidth.value;
-  document.body.style.cursor = 'col-resize';
-  document.body.style.userSelect = 'none';
-
-  window.addEventListener('mousemove', onMouseMoveLeft);
-  window.addEventListener('mouseup', stopResizeLeft);
-}
-
-function onMouseMoveLeft(e: MouseEvent) {
-  if (!isDraggingLeft) return;
-  const delta = e.clientX - startLeftX;
-  const newWidth = Math.min(MAX_LEFT_WIDTH, Math.max(MIN_LEFT_WIDTH, startLeftW + delta));
-  leftSidebarWidth.value = newWidth;
-}
-
-function stopResizeLeft() {
-  if (!isDraggingLeft) return;
-  isDraggingLeft = false;
-  document.body.style.cursor = '';
-  document.body.style.userSelect = '';
-  window.removeEventListener('mousemove', onMouseMoveLeft);
-  window.removeEventListener('mouseup', stopResizeLeft);
-  try {
-    localStorage.setItem('coolapk_topic_hub_left_width', String(leftSidebarWidth.value));
-  } catch {}
-}
-
-function resetLeftWidth() {
-  leftSidebarWidth.value = DEFAULT_LEFT_WIDTH;
-  try {
-    localStorage.setItem('coolapk_topic_hub_left_width', String(DEFAULT_LEFT_WIDTH));
-  } catch {}
-}
-
-function loadPersistedSettings() {
-  try {
-    const savedLeftW = localStorage.getItem('coolapk_topic_hub_left_width');
-    if (savedLeftW) {
-      const n = Number(savedLeftW);
-      if (!isNaN(n) && n >= MIN_LEFT_WIDTH && n <= MAX_LEFT_WIDTH) {
-        leftSidebarWidth.value = n;
-      }
-    }
-    const savedLeftCollapsed = localStorage.getItem('coolapk_topic_hub_left_collapsed');
-    if (savedLeftCollapsed === '1') {
-      isLeftSidebarCollapsed.value = true;
-    }
-  } catch {}
-}
-
-function setSubtopicItemRef(el: any, topic: any) {
-  if (el) {
-    const key = getTopicName(topic);
-    subtopicItemRefs.set(key, el);
-  }
-}
-
-// 动画 Ghost 数据
-interface GhostAnimationData {
-  title: string;
-  logo: string;
-  top: number;
-  left: number;
-  width: number;
-  height: number;
-  targetTop: number;
-  targetLeft: number;
-  targetWidth: number;
-  targetHeight: number;
-  isAnimating: boolean;
-}
-
-const ghostData = ref<GhostAnimationData | null>(null);
-const subtopicScrollTimers = new Set<ReturnType<typeof setTimeout>>();
-let isUnmounted = false;
-
-const ghostStyle = computed(() => {
-  if (!ghostData.value) return {};
-  const g = ghostData.value;
-  const dx = g.isAnimating ? g.targetLeft - g.left : 0;
-  const dy = g.isAnimating ? g.targetTop - g.top : 0;
-  const sx = g.isAnimating && g.width > 0 ? g.targetWidth / g.width : 1;
-  const sy = g.isAnimating && g.height > 0 ? g.targetHeight / g.height : 1;
-  return {
-    top: `${g.top}px`,
-    left: `${g.left}px`,
-    width: `${g.width}px`,
-    height: `${g.height}px`,
-    transformOrigin: 'top left',
-    transform: `translate3d(${dx}px, ${dy}px, 0) scale3d(${sx}, ${sy}, 1)`,
-    opacity: g.isAnimating ? 0 : 1,
-    transition: g.isAnimating ? 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease' : 'none',
-  };
-});
-
-const currentCategoryTitle = computed(() => {
-  const current = categories.value.find((c) => c.url === activeCategoryUrl.value);
-  return current?.title || '推荐';
-});
-
-function getTopicName(topic: any): string {
-  if (!topic) return '';
-  const raw = topic.title || topic.tag || topic.title_format || topic.entityTemplate || '';
-  return String(raw).replace(/^#|#$/g, '').trim();
-}
-
-function isCurrentActiveTopic(topic: any): boolean {
-  return getTopicName(topic) === activeTopicTag.value;
-}
-
-function scrollSubtopicIntoView(tagName: string, smooth = true) {
-  if (!tagName) return;
-  const normalizedTarget = getTopicName(tagName).toLowerCase();
-
-  const doScroll = () => {
-    const container = sidebarSubtopicsListRef.value
-      || (typeof document !== 'undefined' ? document.querySelector('.sidebar-subtopics-list') as HTMLElement : null);
-    if (!container) return;
-
-    // 1. 优先通过 key 查找对应项
-    let targetEl: HTMLElement | null = null;
-    for (const [key, el] of subtopicItemRefs.entries()) {
-      if (getTopicName(key).toLowerCase() === normalizedTarget && el) {
-        targetEl = el;
-        break;
-      }
-    }
-
-    // 2. 如果没找到，按 .is-active 元素查找
-    if (!targetEl) {
-      targetEl = (container.querySelector('.subtopic-item-wrap:has(.is-active)') as HTMLElement)
-        || (container.querySelector('.is-active') as HTMLElement);
-    }
-
-    // 安全检查：只有真正找到了有效 DOM 元素且不是无效 0 高度时才滚动，绝不无故弹回 0
-    if (targetEl && targetEl.offsetTop !== undefined) {
-      const itemTop = targetEl.offsetTop;
-      const itemH = targetEl.offsetHeight || targetEl.clientHeight || 56;
-      const containerH = container.clientHeight || 500;
-      const targetScrollTop = Math.max(0, itemTop - (containerH / 2) + (itemH / 2));
-
-      if (typeof container.scrollTo === 'function') {
-        container.scrollTo({
-          top: targetScrollTop,
-          behavior: smooth ? 'smooth' : 'auto',
-        });
-      } else {
-        container.scrollTop = targetScrollTop;
-      }
-    }
-  };
-
-  nextTick(() => {
-    if (isUnmounted) return;
-    requestAnimationFrame(() => {
-      if (!isUnmounted) doScroll();
-    });
-    const timer = setTimeout(() => {
-      subtopicScrollTimers.delete(timer);
-      if (!isUnmounted) doScroll();
-    }, 320);
-    subtopicScrollTimers.add(timer);
-  });
-}
-
-// 打开话题并触发 FLIP 动画与左侧栏视口自动居中滚动（仅从大网格进入时定位）
-function handleOpenTopic(topic: any, event: MouseEvent) {
-  const cardEl = event.currentTarget as HTMLElement;
-  const name = getTopicName(topic);
-  const logo = topic.logo || topic.pic || topic.cover || topic.icon || '';
-
-  // 确保当前选中的话题一定包含在左侧子话题列表中
-  if (topic && !rawTopicItems.value.some((item) => getTopicName(item) === name)) {
-    rawTopicItems.value.push(topic);
-  }
-
-  if (cardEl) {
-    const rect = cardEl.getBoundingClientRect();
-    ghostData.value = {
-      title: name,
-      logo,
-      top: rect.top,
-      left: rect.left,
-      width: rect.width,
-      height: rect.height,
-      targetTop: rect.top,
-      targetLeft: rect.left,
-      targetWidth: rect.width,
-      targetHeight: rect.height,
-      isAnimating: false,
-    };
-  }
-
-  topicHubStore.openTopicSplit(topic);
-
-  // 同步推入路由历史，使顶栏全局后退按钮可回退到大网格
-  if (route.query.tag !== name) {
-    router.push({ path: '/topics', query: { ...route.query, tag: name } });
-  }
-
-  // 自动将左侧栏滚动到当前点击的话题位置（居中呈现）
-  scrollSubtopicIntoView(name, true);
-
-  // 在 nextTick 获取左侧栏对应项位置并执行纯合成层 FLIP 位移动画
-  nextTick(() => {
-    const targetItem = subtopicItemRefs.get(name);
-    if (targetItem && ghostData.value && showLeftSidebarActual.value) {
-      const targetRect = targetItem.getBoundingClientRect();
-      requestAnimationFrame(() => {
-        if (ghostData.value) {
-          ghostData.value.isAnimating = true;
-          ghostData.value.targetTop = targetRect.top;
-          ghostData.value.targetLeft = targetRect.left;
-          ghostData.value.targetWidth = targetRect.width;
-          ghostData.value.targetHeight = targetRect.height;
-        }
-
-        const clearTimer = setTimeout(() => {
-          subtopicScrollTimers.delete(clearTimer);
-          ghostData.value = null;
-        }, 280);
-        subtopicScrollTimers.add(clearTimer);
-      });
-    } else {
-      ghostData.value = null;
-    }
-  });
-}
-
-// 切换子话题：保持左侧栏当前滚动位置静止不动，仅切换右侧内容
-function handleSwitchSubTopic(topic: any) {
-  const name = getTopicName(topic);
-  topicHubStore.openTopicSplit(topic);
-  if (route.query.tag !== name) {
-    router.replace({ path: '/topics', query: { ...route.query, tag: name } });
-  }
-}
-
-function handleSelectSubtopicMobile(topic: any) {
-  isMobileSubtopicPickerOpen.value = false;
-  handleSwitchSubTopic(topic);
-}
-
-// 返回大网格
-function handleBackToGrid() {
-  topicHubStore.closeTopicSplit();
-  if (route.query.tag) {
-    // 深链直接打开带 tag 的话题时没有上一页，退回不带 tag 的话题中心。
-    const nextQuery = { ...route.query };
-    delete nextQuery.tag;
-    navigateBack(router, router.resolve({ path: '/topics', query: nextQuery }).fullPath);
-  }
-}
-
-// 监听路由 query.tag 变化（响应顶栏全局后退/前进、鼠标侧键后退）
-watch(
-  () => [route.path, route.query.tag] as const,
-  ([path, newTag]) => {
-    // 缓存中的话题页也会收到其他标签页的路由变化，不能因此关闭分屏并销毁话题列表。
-    if (path !== '/topics') return;
-    if (newTag && typeof newTag === 'string') {
-      if (activeTopicTag.value !== newTag) {
-        const targetTopic = rawTopicItems.value.find((item) => getTopicName(item) === newTag) || { title: newTag, tag: newTag };
-        topicHubStore.openTopicSplit(targetTopic);
-      }
-    } else if (!newTag && viewMode.value === 'split') {
-      topicHubStore.closeTopicSplit();
-    }
-  },
-  { immediate: true }
-);
-
-// 中间动态选中事件
-function handleFeedSelected(feed: any) {
-  topicHubStore.selectFeed(feed);
-  if (settingsStore.settings.desktopCommentsOnRight && isThreeColumnMode.value) {
-    isRightAsideUserClosed.value = false;
-  }
-}
-
-// 栏目切换
-function switchCategory(cat: CategoryItem) {
-  const requestGeneration = ++topicRequestGeneration;
-  activeCategoryUrl.value = cat.url;
-  topicHubStore.setCategories(categories.value, cat.url);
-  page.value = 1;
-  noMore.value = false;
-  firstItemCursor.value = '';
-  lastItemCursor.value = '';
-  rawTopicItems.value = [];
-  topicHubStore.setTopicItems([]);
-  void fetchTopicData(cat.url, false, false, requestGeneration);
-}
-
-function toggleCategoryPicker() {
-  isCategoryPickerOpen.value = !isCategoryPickerOpen.value;
-}
-
-function handleSelectCategoryInSidebar(cat: CategoryItem) {
-  isCategoryPickerOpen.value = false;
-  switchCategory(cat);
-}
-
-function handleSidebarScroll(e: Event) {
-  const target = e.target as HTMLElement;
-  if (!target) return;
-  if (target.scrollHeight - target.scrollTop - target.clientHeight < 500) {
-    if (!loading.value && !noMore.value) {
-      fetchTopicData(activeCategoryUrl.value, true);
-    }
-  }
-}
-
-async function fetchTopicData(url: string = topicEntryUrl, isLoadMore = false, allowNestedLoad = false, requestGeneration?: number) {
-  if (loading.value && !allowNestedLoad && requestGeneration === undefined) return;
-  const currentGeneration = requestGeneration ?? (allowNestedLoad ? topicRequestGeneration : ++topicRequestGeneration);
-  if (currentGeneration !== topicRequestGeneration) return;
-  loading.value = true;
-
-  try {
-    const currentPage = isLoadMore ? page.value : 1;
-    const res = await CoolapkTauriAPI.getTopicHubData(url, currentPage, isLoadMore ? firstItemCursor.value : '', isLoadMore ? lastItemCursor.value : '');
-    if (currentGeneration !== topicRequestGeneration) return;
-    if (!isLoadMore && Array.isArray(res?.tabs) && res.tabs.length > 0) {
-      const nextCategories = normalizeCategoryList(res.tabs);
-      const serverSelectedUrl = normalizeCategoryText(res?.selectedUrl);
-      updateCategories(nextCategories, serverSelectedUrl);
-      if (url === topicEntryUrl) {
-        const defaultCategory = findHotCategory(nextCategories);
-        const defaultUrl = defaultCategory?.url || serverSelectedUrl || nextCategories[0]?.url || '';
-        if (defaultUrl) {
-          activeCategoryUrl.value = defaultUrl;
-          if (defaultUrl !== serverSelectedUrl && defaultUrl !== topicEntryUrl) {
-            return await fetchTopicData(defaultUrl, false, true, currentGeneration);
-          }
-        }
-      }
-    }
-    const dataList = (res && res.data && Array.isArray(res.data)) ? res.data : [];
-    const extractedTopics: any[] = [];
-
-    dataList.forEach((item: any) => {
-      if (item.entityType === 'card' && Array.isArray(item.entities)) {
-        item.entities.forEach((sub: any) => {
-          if (isTopicEntity(sub)) {
-            extractedTopics.push(sub);
-          }
-        });
-      } else if (isTopicEntity(item)) {
-        extractedTopics.push(item);
-      }
-    });
-
-    const responseFirstItem = normalizeCursor(res?.firstItem);
-    const responseLastItem = normalizeCursor(res?.lastItem);
-    if (!isLoadMore) {
-      firstItemCursor.value = responseFirstItem || itemCursor(extractedTopics[0]);
-    }
-    if (responseLastItem) {
-      lastItemCursor.value = responseLastItem;
-    } else if (extractedTopics.length > 0) {
-      lastItemCursor.value = itemCursor(extractedTopics[extractedTopics.length - 1]);
-    }
-
-    if (dataList.length === 0) {
-      noMore.value = true;
-    } else {
-      const itemsToAdd = isLoadMore ? extractedTopics.filter((item) => {
-        const key = topicKey(item);
-        return !key || !rawTopicItems.value.some((existing) => topicKey(existing) === key);
-      }) : extractedTopics;
-
-      if (isLoadMore) {
-        rawTopicItems.value.push(...itemsToAdd);
-      } else {
-        rawTopicItems.value = itemsToAdd;
-      }
-      topicHubStore.setTopicItems(rawTopicItems.value);
-      page.value = currentPage + 1;
-
-      // 仅当服务端实际返回条目极少且无游标时才判定为结束
-      if (dataList.length < 4 && !responseLastItem) {
-        noMore.value = true;
-      }
-
-      // 🚀 流水线极速预取（Pipeline Pre-load）：
-      // 若初次加载后卡片较少（宽屏下少于 60 个且还有更多），0 延迟立即流水线拉取下一页，极速填满视口
-      if (page.value <= 4 && !noMore.value && rawTopicItems.value.length > 0 && rawTopicItems.value.length < 80) {
-        return await fetchTopicData(url, true, true, currentGeneration);
-      }
-    }
-  } catch (err) {
-    if (currentGeneration === topicRequestGeneration) console.warn('获取话题数据失败:', err);
-  } finally {
-    if (currentGeneration === topicRequestGeneration) loading.value = false;
-  }
-}
-
-function normalizeCategoryText(value: unknown): string {
-  return value === undefined || value === null ? '' : String(value).trim();
-}
-
-function normalizeCategoryList(value: any): CategoryItem[] {
-  const source = Array.isArray(value)
-    ? value
-    : Array.isArray(value?.entities)
-      ? value.entities
-      : Array.isArray(value?.data)
-        ? value.data
-        : [];
-  return source.map((item: any, index: number) => {
-    const extra = item?.extraData || item?.extra_data || {};
-    const title = normalizeCategoryText(item?.title || item?.name || item?.label);
-    const url = normalizeCategoryText(item?.url || item?.link || item?.pageUrl || item?.page_url || item?.pageName || item?.page_name || extra?.url || extra?.pageName);
-    const key = normalizeCategoryText(item?.id || item?.entityId || item?.entity_id || `${title}-${url}-${index}`);
-    return { key, title, url };
-  }).filter((item: CategoryItem) => item.title && item.url);
-}
-
-function updateCategories(value: any, selectedUrl = ''): void {
-  const nextCategories = normalizeCategoryList(value);
-  categories.value = nextCategories;
-  if (selectedUrl && nextCategories.some((item) => item.url === selectedUrl)) {
-    activeCategoryUrl.value = selectedUrl;
-  } else if (!activeCategoryUrl.value && nextCategories.length > 0) {
-    activeCategoryUrl.value = nextCategories[0].url;
-  }
-  topicHubStore.setCategories(nextCategories, activeCategoryUrl.value);
-}
-
-function findHotCategory(items: CategoryItem[]): CategoryItem | undefined {
-  return items.find((item) => item.title === '热门') || items.find((item) => item.title.includes('热门'));
-}
-
-function normalizeCursor(value: unknown): string {
-  return value === undefined || value === null ? '' : String(value).trim();
-}
-
-function itemCursor(item: any): string {
-  return normalizeCursor(item?.entityId ?? item?.id);
-}
-
-function isTopicEntity(item: any): boolean {
-  if (!item) return false;
-  const type = item.entityType || '';
-  if (type === 'topic' || type === 'tag') return true;
-  if (item.title && (item.logo || item.pic || item.cover || item.follower_num || item.follownum || item.commentnum || item.hot_num)) {
-    return true;
-  }
-  return false;
-}
-
-function topicKey(item: any): string {
-  const raw = item?.tag || item?.title || item?.title_format || item?.entityTemplate || '';
-  return String(raw).replace(/^#|#$/g, '').trim().toLowerCase();
-}
-
-function handleScroll(e: Event) {
-  const target = e.target as HTMLElement;
-  const { scrollTop, clientHeight, scrollHeight } = target;
-  if (scrollTop + clientHeight >= scrollHeight - 800) {
-    if (!loading.value && !noMore.value) {
-      fetchTopicData(activeCategoryUrl.value || topicEntryUrl, true);
-    }
-  }
-}
-
-function handleGlobalKeydown(e: KeyboardEvent) {
-  if (e.key !== 'Escape' || e.defaultPrevented || route.path !== '/topics' || viewMode.value !== 'split' || appStore.isPublishOpen) return;
-  if (isMobileSubtopicPickerOpen.value) { isMobileSubtopicPickerOpen.value = false; return; }
-  handleBackToGrid();
-}
-
-function handleClickOutside(e: MouseEvent) {
-  if (categoryPickerRef.value && !categoryPickerRef.value.contains(e.target as Node)) {
-    isCategoryPickerOpen.value = false;
-  }
-  if (subtopicPickerRef.value && !subtopicPickerRef.value.contains(e.target as Node)) {
-    isMobileSubtopicPickerOpen.value = false;
-  }
-}
+const {
+  categories,
+  activeCategoryUrl,
+  rawTopicItems,
+  loading,
+  page,
+  noMore,
+  sidebarSubtopicsListRef,
+  ghostData,
+  ghostStyle,
+  currentCategoryTitle,
+  setSubtopicItemRef,
+  isCurrentActiveTopic,
+  handleOpenTopic,
+  handleSwitchSubTopic,
+  handleSelectSubtopicMobile,
+  handleBackToGrid,
+  handleFeedSelected,
+  switchCategory,
+  handleSelectCategoryInSidebar,
+  handleSidebarScroll,
+  fetchTopicData,
+  handleScroll,
+  disposeTopicHubData,
+  refreshMobilePage,
+} = topicData;
 
 onMounted(() => {
   loadPersistedSettings();
   updatePageContentWidth();
-  if (pageRootRef.value) stopObservingPageResize = observeResizeOnFrame(pageRootRef.value, updatePageContentWidth);
-  fetchTopicData(topicEntryUrl, false);
+  startObservingPageResize();
+  fetchTopicData(TOPIC_ENTRY_URL, false);
   window.addEventListener('resize', handleResize);
   window.addEventListener('keydown', handleGlobalKeydown);
   document.addEventListener('click', handleClickOutside);
@@ -980,18 +449,12 @@ onMounted(() => {
 onActivated(() => { isRightAsideUserClosed.value = !settingsStore.settings.desktopCommentsOnRight; });
 
 onUnmounted(() => {
-  isUnmounted = true;
-  for (const timer of subtopicScrollTimers) clearTimeout(timer);
-  subtopicScrollTimers.clear();
-  stopObservingPageResize?.();
-  stopObservingPageResize = undefined;
+  disposeTopicHubData();
+  stopPageResizeObserver();
   window.removeEventListener('resize', handleResize);
   window.removeEventListener('keydown', handleGlobalKeydown);
   document.removeEventListener('click', handleClickOutside);
 });
-
-// 下拉仅刷新当前栏目，不切换筛选、路由或页面实例。
-async function refreshMobilePage() { await fetchTopicData(activeCategoryUrl.value || topicEntryUrl, false); }
 </script>
 
 <style scoped>
