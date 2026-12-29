@@ -1157,7 +1157,16 @@ async fn mcp_tools_list_follows_scope() {
     let names = tool_names(&value);
     assert!(names.contains(&"coolapk_search".to_string()));
     assert!(names.contains(&"coolapk_feed_detail".to_string()));
+    assert!(names.contains(&"coolapk_rank".to_string()));
     assert!(names.contains(&"coolapk_health".to_string()));
+
+    let (_, invalid_rank) = mcp_send(
+        &read_ctx,
+        serde_json::json!({ "jsonrpc": "2.0", "id": 21, "method": "tools/call", "params": { "name": "coolapk_rank", "arguments": { "type": "unknown" } } }),
+    )
+    .await;
+    assert_eq!(invalid_rank["result"]["isError"], true);
+    assert!(invalid_rank["result"]["content"][0]["text"].as_str().unwrap().contains("不支持的榜单类型"));
 
     let no_scope = test_ctx("mcp-list-empty", vec![], AgentBridgeTransport::Tcp);
     let (_, value) = mcp_send(&no_scope, serde_json::json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list" })).await;

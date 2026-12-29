@@ -365,6 +365,7 @@ pub fn build_router(ctx: Arc<BridgeCtx>) -> Router {
         .route("/v1/user/{uid}/feeds", get(user_feeds))
         .route("/v1/topic/{tag}", get(topic_detail))
         .route("/v1/search", get(search))
+        .route("/v1/rank", get(rank))
         .with_state(ctx)
 }
 
@@ -508,5 +509,26 @@ async fn search(
     let search_type = query.search_type.unwrap_or_else(|| "all".to_string());
     let result = ops::search(&ctx, &query.q, &search_type, page).await;
     audit(&ctx, "read", "GET /v1/search", result.is_ok());
+    ops_result(result)
+}
+
+#[derive(Deserialize)]
+struct RankQuery {
+    #[serde(default, rename = "type")]
+    rank_type: Option<String>,
+    #[serde(default)]
+    page: Option<u32>,
+}
+
+async fn rank(
+    State(ctx): State<Arc<BridgeCtx>>,
+    auth: Auth,
+    Query(query): Query<RankQuery>,
+) -> Result<Json<Value>, ApiError> {
+    auth.require(AgentBridgeScope::Read)?;
+    let page = query.page.unwrap_or(1).max(1);
+    let rank_type = query.rank_type.unwrap_or_else(|| "week".to_string());
+    let result = ops::rank_feeds(&ctx, &rank_type, page).await;
+    audit(&ctx, "read", "GET /v1/rank", result.is_ok());
     ops_result(result)
 }

@@ -121,6 +121,36 @@ pub(super) async fn topic_detail(ctx: &BridgeCtx, tag: &str) -> Result<Value, Ap
     mapped(state.client.get_topic_detail(tag).await)
 }
 
+/// 榜单列表（只读）：day 今日热门、week 周榜、month 月榜、favorite 收藏榜、index 酷安指数、picture 酷图榜。
+pub(super) async fn rank_feeds(ctx: &BridgeCtx, rank_type: &str, page: u32) -> Result<Value, ApiError> {
+    let rank_type = rank_type.trim();
+    let rank_type = if rank_type.is_empty() { "week" } else { rank_type };
+    if !matches!(rank_type, "day" | "week" | "month" | "favorite" | "index" | "picture") {
+        return Err(ApiError::bad_request(format!(
+            "不支持的榜单类型：{rank_type}，可选 day/week/month/favorite/index/picture"
+        )));
+    }
+    let state = state(ctx)?;
+    if rank_type == "day" {
+        return mapped(
+            state
+                .client
+                .get_discovery_page_data(
+                    "#/feed/statList?cacheExpires=300&statType=day&sortField=rank_score&filterRepeatQuestionAnswer=true&replyRowsLimit=1",
+                    "今日热门",
+                    "",
+                    page,
+                    "",
+                    "",
+                    "",
+                    "",
+                )
+                .await,
+        );
+    }
+    mapped(state.client.get_rank_feeds(rank_type, page).await)
+}
+
 /// 我的收藏单（收藏夹分类）列表。
 pub(super) async fn collections(ctx: &BridgeCtx, page: u32) -> Result<Value, ApiError> {
     let state = state(ctx)?;

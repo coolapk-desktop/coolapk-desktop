@@ -558,6 +558,20 @@ static TOOLS: &[ToolSpec] = &[
             )
         },
     },
+    ToolSpec {
+        name: "coolapk_rank",
+        description: "获取酷安官方榜单（只读）：day（今日热门）、week（周榜）、month（月榜）、favorite（收藏榜）、index（酷安指数）、picture（酷图榜）。",
+        scope: Some(AgentBridgeScope::Read),
+        schema: || {
+            object_schema(
+                json!({
+                    "type": { "type": "string", "enum": ["day", "week", "month", "favorite", "index", "picture"], "description": "榜单类型，默认 week（收藏榜填 favorite）" },
+                    "page": { "type": "integer", "minimum": 1, "description": "页码，从 1 开始" }
+                }),
+                vec![],
+            )
+        },
+    },
 ];
 
 /// 工具清单（名称、描述、所需授权范围），供设置页生成「给 AI 的说明」时与工具表保持一致。
@@ -802,6 +816,10 @@ async fn dispatch(ctx: &BridgeCtx, name: &str, args: &Value) -> Result<Value, Ap
         "coolapk_topic_detail" => {
             let tag = required_arg(args, "tag", "话题 tag")?;
             ops::topic_detail(ctx, &tag).await
+        }
+        "coolapk_rank" => {
+            let rank_type = string_arg(args, "type").unwrap_or_else(|| "week".to_string());
+            ops::rank_feeds(ctx, &rank_type, page_arg(args)).await
         }
         "coolapk_publish_feed" => {
             let publish = write::parse_publish_args(args)?;
