@@ -353,14 +353,13 @@
 
 <script setup lang="ts">
 import { vPullRefresh } from '../directives/pullRefresh';
-import { ref, computed, reactive, watch, nextTick, onMounted, onUnmounted, onActivated, onDeactivated, inject, provide } from 'vue';
+import { ref, computed, watch, onMounted, onUnmounted, onActivated, onDeactivated, inject, provide } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { routeNavigationIsHistory } from '../utils/routeScroll';
 import FeedTabs from '../components/feed/FeedTabs.vue';
 import FeedLayoutToggle from '../components/feed/FeedLayoutToggle.vue';
 import FeedCard from '../components/feed/FeedCard.vue';
 import UpdatedFollowUsers from '../components/feed/UpdatedFollowUsers.vue';
-import { isFollowUpdateCard } from '../utils/followUpdates';
 import RatingCard from '../components/feed/RatingCard.vue';
 import QuestionAnswerCard from '../components/question/QuestionAnswerCard.vue';
 import QuestionFeedCard from '../components/question/QuestionFeedCard.vue';
@@ -374,341 +373,64 @@ import ErrorState from '../components/common/ErrorState.vue';
 import AppAvatar from '../components/common/AppAvatar.vue';
 import AppImage from '../components/common/AppImage.vue';
 import ProductSelectorPage from './ProductSelectorPage.vue';
-import { CoolapkTauriAPI } from '../api/coolapk';
 import { useSettingsStore } from '../stores/settings';
 import { useHomeBlockedNodesStore } from '../stores/homeBlockedNodes';
 import { filterCloudBlockedFeeds } from '../utils/cloudBlockedKeywords';
-import { hasFeedRenderableContent, shouldHideFeed } from '../utils/feedFilter';
-import { describeApiError } from '../utils/apiErrorMessage';
-import { decodeDiscoveryRouteSegment, getEntityImage, getEntityKey, parseDiscoveryPage, resolveDiscoveryRoute } from '../utils/discovery';
-import { isCoolapkNativeAdClickUrl, normalizeCoolapkRoute } from '../utils/coolapkRoute';
+import { getEntityImage, getEntityKey } from '../utils/discovery';
 import type { FeedLayout, ConfigPageTab } from '../types/settings';
 import type { DiscoveryEntity } from '../types/discovery';
-import { getHomeSubChannels, isFollowingHomeTab, isHiddenHomeConfigTab, resolvePreferredHomeTab, type HomeSubChannel, type HomeSubChannelSelection } from '../utils/homeTabs';
+import { isFollowingHomeTab, isHiddenHomeConfigTab, resolvePreferredHomeTab } from '../utils/homeTabs';
 import { HOME_TAB_REFRESH_EVENT, HOME_TAB_SCROLL_TOP_EVENT } from '../utils/homeTab';
 import { desktopFeedCommentsOpenKey } from '../utils/desktopFeedComments';
-import { isAnswerSearchEntity } from '../utils/searchEntities';
-import { isQuestionFeedEntity, isQuestionHomeTab } from '../utils/question';
-import { isRatingFeedEntity } from '../utils/rating';
-const emit = defineEmits<{ 'initial-load-settled': [] }>();
-const props = withDefaults(defineProps<{ embedded?: boolean; tabKey?: string; tabs?: ConfigPageTab[]; selected?: boolean; preview?: boolean }>(), { embedded: false, selected: true, preview: false });
+import { isQuestionHomeTab } from '../utils/question';
 import { feedPageVisibleKey, feedPageRenderKey, homePagerMovingKey } from '../utils/feedPageVisibility';
 import { mobileReadingNavigationKey } from '../composables/useMobileReadingNavigation';
 import {
-  animateTransformSlide,
-  cancelTransformSlide,
-  prefersReducedMotion,
-  readTranslateOffset,
-} from '../utils/compositorMotion';
+  formatDyhCount,
+  getHeadlineUserName,
+  getHeadlineUserVerify,
+  getTabKey,
+  isAnswerHomeItem,
+  isQuestionHomeItem,
+  isRatingHomeItem,
+  openHomePageEntity,
+} from './home/homeTabHelpers';
+import { useHomeReadingMotion } from './home/useHomeReadingMotion';
+import { useHomeTabSwipe } from './home/useHomeTabSwipe';
+import { useHomeSubChannels } from './home/useHomeSubChannels';
+import { useHomeFeedLoader } from './home/useHomeFeedLoader';
+
+const emit = defineEmits<{ 'initial-load-settled': [] }>();
+const props = withDefaults(defineProps<{ embedded?: boolean; tabKey?: string; tabs?: ConfigPageTab[]; selected?: boolean; preview?: boolean }>(), { embedded: false, selected: true, preview: false });
+
 const pagerMoving = inject(homePagerMovingKey, ref(false));
 const desktopCommentsOpen = inject(desktopFeedCommentsOpenKey, ref(false));
 const readingNavigation = inject(mobileReadingNavigationKey, undefined);
 const mainFeedColumnRef = ref<HTMLElement | null>(null);
 const hotChannelTabsRef = ref<HTMLElement | null>(null);
+const feedScrollContainer = ref<HTMLElement | null>(null);
+const subChannelsContainer = ref<HTMLElement | null>(null);
+const followSubChannelsContainer = ref<HTMLElement | null>(null);
+const updatedFollowUsers = ref<InstanceType<typeof UpdatedFollowUsers> | null>(null);
+
 provide(feedPageVisibleKey, computed(() => props.selected && !pagerMoving.value));
 provide(feedPageRenderKey, computed(() => props.selected || props.preview));
 
-let panelActive = true;
-let pendingFollowHeaderFlip: { col: HTMLElement; beforePad: number; beforeVisual: number } | null = null;
-let pendingHotTabsFlip: { el: HTMLElement; beforeTop: number } | null = null;
-
-function resetHotTabsMotion(el: HTMLElement | null = hotChannelTabsRef.value) {
-  pendingHotTabsFlip = null;
-  if (!el) return;
-  cancelTransformSlide(el);
-  el.style.transform = '';
-  el.style.willChange = '';
-}
-
-function resetFollowColumnMotion(el: HTMLElement | null = mainFeedColumnRef.value) {
-  pendingFollowHeaderFlip = null;
-  resetHotTabsMotion();
-  if (!el) return;
-  cancelTransformSlide(el);
-  el.style.paddingTop = '';
-  el.style.transform = '';
-  el.style.willChange = '';
-}
-
-watch(
-  () => readingNavigation?.hidden.value,
-  (next, prev) => {
-    pendingFollowHeaderFlip = null;
-    pendingHotTabsFlip = null;
-    if (!panelActive || next === undefined || prev === undefined || next === prev || !props.selected) return;
-    const reduced = prefersReducedMotion();
-
-    if (isHotTab.value && hotChannelsFixed.value) {
-      const hotEl = hotChannelTabsRef.value;
-      if (hotEl && hotEl.closest('.app-shell.has-home-navigation')) {
-        if (reduced) {
-          resetHotTabsMotion(hotEl);
-        } else {
-          const beforeTop = hotEl.getBoundingClientRect().top;
-          cancelTransformSlide(hotEl);
-          hotEl.style.transform = '';
-          hotEl.style.willChange = '';
-          pendingHotTabsFlip = { el: hotEl, beforeTop };
-        }
-      }
-    }
-
-    if (!isFollowingTab.value || followSubChannels.value.length === 0) return;
-    const col = mainFeedColumnRef.value;
-    if (!col || !col.closest('.app-shell.has-home-navigation')) return;
-    if (reduced) {
-      resetFollowColumnMotion(col);
-      return;
-    }
-    const beforePad = parseFloat(getComputedStyle(col).paddingTop) || 0;
-    const beforeOffset = readTranslateOffset(col, 'y');
-    const beforeVisual = beforePad + beforeOffset;
-    cancelTransformSlide(col);
-    col.style.paddingTop = '';
-    col.style.transform = '';
-    col.style.willChange = '';
-    pendingFollowHeaderFlip = { col, beforePad, beforeVisual };
-  },
-  { flush: 'pre' },
-);
-
-watch(
-  () => readingNavigation?.hidden.value,
-  () => {
-    const hotPending = pendingHotTabsFlip;
-    pendingHotTabsFlip = null;
-    if (hotPending) {
-      const { el, beforeTop } = hotPending;
-      if (panelActive && props.selected && isHotTab.value && el.isConnected) {
-        const afterTop = el.getBoundingClientRect().top;
-        const deltaY = beforeTop - afterTop;
-        if (Math.abs(deltaY) >= 0.5) {
-          animateTransformSlide(el, 'y', deltaY, 0, {
-            onFinish: () => { el.style.willChange = ''; },
-            onCancel: () => { el.style.willChange = ''; },
-          });
-        }
-      } else {
-        resetHotTabsMotion(el);
-      }
-    }
-
-    const pending = pendingFollowHeaderFlip;
-    pendingFollowHeaderFlip = null;
-    if (!pending) return;
-    const { col, beforePad, beforeVisual } = pending;
-    if (!panelActive || !props.selected || !isFollowingTab.value || !col.isConnected) {
-      resetFollowColumnMotion(col);
-      return;
-    }
-    const targetPad = parseFloat(getComputedStyle(col).paddingTop) || 0;
-    const basePad = beforeVisual >= targetPad ? targetPad : Math.min(beforePad, targetPad);
-    const fromY = beforeVisual - basePad;
-    const toY = targetPad - basePad;
-    if (Math.abs(fromY - toY) < 0.5) {
-      resetFollowColumnMotion(col);
-      return;
-    }
-    if (basePad !== targetPad) {
-      col.style.paddingTop = `${basePad}px`;
-    }
-    col.style.willChange = 'transform';
-    if (toY !== 0) {
-      col.style.transform = `translate3d(0, ${toY}px, 0)`;
-    }
-    const anim = animateTransformSlide(col, 'y', fromY, toY, {
-      onFinish: () => resetFollowColumnMotion(col),
-      onCancel: () => {
-        col.style.willChange = '';
-      },
-    });
-    if (!anim) {
-      resetFollowColumnMotion(col);
-    }
-  },
-  { flush: 'post' },
-);
-
 const settingsStore = useSettingsStore();
+const homeBlockedNodes = useHomeBlockedNodesStore();
+const route = useRoute();
+const router = useRouter();
 
 const feedLayout = computed<FeedLayout>({
   get: () => settingsStore.settings.feedLayout,
   set: (value) => { settingsStore.settings.feedLayout = value; },
 });
-const homeBlockedNodes = useHomeBlockedNodesStore();
-const visibleFeeds = computed(() => filterCloudBlockedFeeds(isHeadlineTab.value || isHotTab.value
-  ? feeds.value.filter(item => !homeBlockedNodes.shouldHide(item))
-  : feeds.value));
-const feedEntries = computed(() => visibleFeeds.value.map((item, index) => ({ item, index })));
-// 固定左右归属，追加动态或图片高度变化时只更新本列，不重新平衡已有卡片。
-const feedColumns = computed(() => [feedEntries.value.filter(entry => entry.index % 2 === 0), feedEntries.value.filter(entry => entry.index % 2 === 1)]);
 
-const route = useRoute();
-const router = useRouter();
 const activeTab = ref('');
 let isInitializingHome = true;
-const page = ref(1);
-const feeds = ref<any[]>([]);
-// 单独保存官方横向卡片，避免被动态过滤丢弃或重复渲染。
-const followingUpdateFeeds = ref<any[]>([]);
-const updatedFollowUsers = ref<InstanceType<typeof UpdatedFollowUsers> | null>(null);
-const pageEntities = ref<DiscoveryEntity[]>([]);
-const pageEntityCursor = reactive({ firstItem: '', lastItem: '', pageContext: '' });
-const feedCursor = reactive({ firstItem: '', lastItem: '', pageContext: '' });
-const feedScrollContainer = ref<HTMLElement | null>(null);
-const subChannelsContainer = ref<HTMLElement | null>(null);
-const followSubChannelsContainer = ref<HTMLElement | null>(null);
-const loading = ref(false);
-let feedRequestSequence = 0;
-const homeTabSwipeThreshold = 56;
-let feedPointerStart: { pointerId: number; x: number; y: number } | null = null;
-let wheelGestureDelta = 0;
-let wheelGestureHandled = false;
-let wheelGestureIdleTimer: ReturnType<typeof setTimeout> | null = null;
-let suppressNextFeedClick = false;
-
-function handleSubChannelsWheel(e: WheelEvent) {
-  if (subChannelsContainer.value && Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
-    subChannelsContainer.value.scrollLeft += e.deltaY;
-  }
-}
-
-function handleFollowSubChannelsWheel(e: WheelEvent) {
-  if (followSubChannelsContainer.value && Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
-    followSubChannelsContainer.value.scrollLeft += e.deltaY;
-  }
-}
-
-function isInsideHorizontalScroller(target: EventTarget | null): boolean {
-  const feedContainer = feedScrollContainer.value;
-  let element = target instanceof Element ? target as HTMLElement : null;
-  while (element && element !== feedContainer) {
-    const overflowX = window.getComputedStyle(element).overflowX;
-    if ((overflowX === 'auto' || overflowX === 'scroll') && element.scrollWidth > element.clientWidth + 1) {
-      return true;
-    }
-    element = element.parentElement;
-  }
-  return false;
-}
-
-function activateAdjacentHomeTab(direction: -1 | 1): boolean {
-  const tabs = orderedDynamicTabs.value;
-  const currentIndex = tabs.findIndex((tab) => getTabKey(tab) === activeTab.value);
-  const nextTab = tabs[currentIndex + direction];
-  if (!nextTab) return false;
-  activeTab.value = getTabKey(nextTab);
-  return true;
-}
-
-function handleFeedHorizontalWheel(event: WheelEvent) {
-  if (props.embedded) return;
-  if (Math.abs(event.deltaX) <= Math.abs(event.deltaY) || isInsideHorizontalScroller(event.target)) return;
-
-  wheelGestureDelta += event.deltaX;
-  if (!wheelGestureHandled && Math.abs(wheelGestureDelta) >= homeTabSwipeThreshold) {
-    const changed = activateAdjacentHomeTab(wheelGestureDelta > 0 ? 1 : -1);
-    wheelGestureHandled = changed;
-    wheelGestureDelta = 0;
-    if (changed) event.preventDefault();
-  }
-
-  if (wheelGestureIdleTimer) clearTimeout(wheelGestureIdleTimer);
-  wheelGestureIdleTimer = setTimeout(() => {
-    wheelGestureDelta = 0;
-    wheelGestureHandled = false;
-    wheelGestureIdleTimer = null;
-  }, 260);
-}
-
-function handleFeedPointerDown(event: PointerEvent) {
-  if (props.embedded) return;
-  if (!event.isPrimary || event.pointerType === 'mouse' || isInsideHorizontalScroller(event.target)) return;
-  if (event.target instanceof Element && event.target.closest('input, textarea, select, [contenteditable="true"]')) return;
-  feedPointerStart = { pointerId: event.pointerId, x: event.clientX, y: event.clientY };
-}
-
-function handleFeedPointerUp(event: PointerEvent) {
-  const start = feedPointerStart;
-  if (!start || event.pointerId !== start.pointerId) return;
-  feedPointerStart = null;
-
-  const deltaX = event.clientX - start.x;
-  const deltaY = event.clientY - start.y;
-  if (Math.abs(deltaX) < homeTabSwipeThreshold || Math.abs(deltaX) < Math.abs(deltaY) * 1.25) return;
-  if (activateAdjacentHomeTab(deltaX < 0 ? 1 : -1)) {
-    suppressNextFeedClick = true;
-    window.setTimeout(() => { suppressNextFeedClick = false; }, 0);
-    event.preventDefault();
-  }
-}
-
-function handleFeedPointerCancel(event: PointerEvent) {
-  if (feedPointerStart?.pointerId === event.pointerId) feedPointerStart = null;
-}
-
-function handleFeedClickCapture(event: MouseEvent) {
-  if (!suppressNextFeedClick) return;
-  suppressNextFeedClick = false;
-  event.preventDefault();
-  event.stopPropagation();
-}
-
-function resetHomeTabSwipeState() {
-  feedPointerStart = null;
-  suppressNextFeedClick = false;
-  wheelGestureDelta = 0;
-  wheelGestureHandled = false;
-  if (wheelGestureIdleTimer) {
-    clearTimeout(wheelGestureIdleTimer);
-    wheelGestureIdleTimer = null;
-  }
-}
-const loadingMore = ref(false);
-const noMore = ref(false);
-const error = ref('');
-const errorTitle = ref('');
-const headlineCursor = reactive({ firstItem: '', lastItem: '' });
-const headlinePageContext = ref('');
-const headlineResolvedUrl = ref('');
-const selectedHeadlineSubChannelUrl = ref('');
-const failedHeadlineSubChannelLogos = reactive(new Set<string>());
-const headlineQuickLinks = ref<any[]>([]);
-const headlineGridConfig = ref({ column: 0, row: 0, pagination: false });
-const headlinePage = ref(0);
-// APK 非分页时根据入口数量使用 3/4/5 列；分页时遵循服务端 row、column。
-const headlineGridColumns = computed(() => {
-  if (headlineGridConfig.value.column > 0) return headlineGridConfig.value.column;
-  if (headlineGridConfig.value.pagination) return 5;
-  const count = headlineSubChannels.value.length;
-  return count > 0 && count % 3 === 0 ? 3 : count > 0 && count % 4 === 0 ? 4 : 5;
-});
-const headlineGridPages = computed(() => {
-  const channels = headlineSubChannels.value;
-  if (!headlineGridConfig.value.pagination) return [channels];
-  const { column, row } = headlineGridConfig.value;
-  const size = column > 0 && row > 0 ? column * row : 10;
-  return Array.from({ length: Math.ceil(channels.length / size) }, (_, index) => channels.slice(index * size, (index + 1) * size));
-});
-function updateHeadlinePage() {
-  const element = subChannelsContainer.value;
-  if (element?.clientWidth) headlinePage.value = Math.max(0, Math.min(headlineGridPages.value.length - 1, Math.round(element.scrollLeft / element.clientWidth)));
-}
-function scrollHeadlinePage(index: number) {
-  const element = subChannelsContainer.value;
-  element?.scrollTo({ left: index * element.clientWidth, behavior: 'smooth' });
-}
-
-const headlineDiscoveryItems = ref<any[]>([]);
-const headlineUserItems = ref<any[]>([]);
-const headlineNestedSubChannels = ref<Array<{ key: string; title: string; url: string }>>([]);
-const selectedHeadlineNestedSubChannelUrl = ref('');
-const headlineRankingRows = computed(() => Math.max(1, Math.ceil(headlineUserItems.value.length / 2)));
 
 // 动态服务端下发的 Tab 列表（完全对齐 APK ConfigPage 结构）
 const serverTabs = ref<ConfigPageTab[]>([]);
-const selectedFollowSubChannelKey = ref('');
-const pendingFollowSubChannelKey = ref('');
 const visibleServerTabs = computed<ConfigPageTab[]>(() => serverTabs.value.filter((tab) => !isHiddenHomeConfigTab(tab)));
 
 const orderedDynamicTabs = computed<ConfigPageTab[]>(() => {
@@ -793,10 +515,6 @@ const isPageEntityTab = computed(() => isTopicPageTab.value || isNewDevicePageTa
 // APK 的 HomeFollowV15Fragment 使用关注动态专用列表接口，不能按普通栏目处理。
 const isFollowingTab = computed(() => isFollowingHomeTab(currentActiveTabObj.value, activeTab.value));
 
-const followSubChannels = computed(() => getHomeSubChannels(currentActiveTabObj.value));
-const selectedFollowSubChannel = computed(() => followSubChannels.value.find((channel) => channel.key === selectedFollowSubChannelKey.value));
-const activeFollowSubChannelKey = computed(() => selectedFollowSubChannel.value?.key || followSubChannels.value[0]?.key || '');
-
 // APK 的 DataListFragment 对 ConfigPage 使用 /page/dataList 分页，并携带 lastItem/pageContext。
 // 视频栏目就是这类页面，但它仍然渲染成动态流，不能复用普通 getBoardFeeds 的页码分页。
 const isCursorFeedTab = computed(() => {
@@ -814,184 +532,179 @@ const isQuestionTab = computed(() => {
 
 const isDoubleColumn = computed(() => feedLayout.value === 'double' && !isDyhTab.value);
 
-const headlineSubChannels = computed(() => {
-  const tab = currentActiveTabObj.value;
-  const configuredEntities = Array.isArray(tab?.entities)
-    ? tab.entities
-    : Array.isArray(tab?.rawEntities)
-      ? tab.rawEntities
-      : Array.isArray(tab?.raw_entities)
-        ? tab.raw_entities
-      : [];
-  const entities = headlineQuickLinks.value.length > 0
-    ? headlineQuickLinks.value
-    : configuredEntities;
-  return entities
-    .map((entity, index) => {
-      const title = String(entity.title || '').trim();
-      const url = String(entity.url || '').trim();
-      if (!title || !url || isCoolapkNativeAdClickUrl(url)) return null;
-      return {
-        key: String(entity.entityId ?? entity.entity_id ?? entity.id ?? url ?? index),
-        title,
-        url,
-        subTitle: String(entity.subTitle || '').trim(),
-        logo: String(entity.logo || entity.pic || '').trim(),
-        icon: resolveHeadlineSubChannelIcon(entity),
-      };
-    })
-    .filter((channel): channel is {
-      key: string;
-      title: string;
-      url: string;
-      subTitle: string;
-      logo: string;
-      icon: string;
-    } => Boolean(channel));
+function quickSearch(kw: string) {
+  router.push({ path: '/search', query: { q: kw } });
+}
+
+function openPageEntity(entity: DiscoveryEntity) {
+  openHomePageEntity(router, entity, settingsStore.settings.externalLinkMode);
+}
+
+function openDyh(dyhId: any) {
+  if (dyhId) router.push(`/dyh/${String(dyhId)}`);
+}
+
+const subChannels = useHomeSubChannels({
+  router,
+  activeTab,
+  currentActiveTabObj,
+  isHeadlineTab,
+  subChannelsContainer,
+  externalLinkMode: () => settingsStore.settings.externalLinkMode,
+  getFeedRequestSequence: () => feedLoader.getFeedRequestSequence(),
+  bumpFeedRequestSequence: () => feedLoader.bumpFeedRequestSequence(),
+  clearLoadingFlags: () => feedLoader.clearLoadingFlags(),
+  resetFeedScroll: () => feedLoader.resetFeedScroll(),
+  resetFeedsForNestedSwitch: () => feedLoader.resetFeedsForNestedSwitch(),
+  loadFeeds: (isRefresh) => feedLoader.loadFeeds(isRefresh),
+  openPageEntity,
+  quickSearch,
 });
 
-const isProductSelectorActive = computed(() => {
-  if (!isHeadlineTab.value) return false;
-  const current = selectedHeadlineSubChannelUrl.value;
-  if (!current) return false;
-  const channel = headlineSubChannels.value.find(isSubChannelSelected);
-  return Boolean(
-    channel && (
-      channel.title.includes('选机')
-      || channel.url.includes('productSelector')
-      || channel.url.includes('filter')
-      || channel.url.includes('/product/filter')
-    )
-  );
+const {
+  headlineCursor,
+  selectedHeadlineSubChannelUrl,
+  failedHeadlineSubChannelLogos,
+  headlinePage,
+  headlineDiscoveryItems,
+  headlineUserItems,
+  headlineNestedSubChannels,
+  selectedHeadlineNestedSubChannelUrl,
+  headlineRankingRows,
+  selectedFollowSubChannelKey,
+  pendingFollowSubChannelKey,
+  followSubChannels,
+  selectedFollowSubChannel,
+  activeFollowSubChannelKey,
+  headlineSubChannels,
+  headlineGridColumns,
+  headlineGridPages,
+  isProductSelectorActive,
+  hotRanks,
+  hotTopicCards,
+  hotSearches,
+  hotChannels,
+  hotChannelsFixed,
+  selectedHotChannelUrl,
+  updateHeadlinePage,
+  scrollHeadlinePage,
+  isSubChannelSelected,
+  updateHeadlineQuickLinks,
+  markHeadlineSubChannelLogoFailed,
+  updateHotNavigation,
+  openHotHeaderEntity,
+  resetHeadlineCursor,
+  updateHeadlineCursor,
+  getHeadlineSubChannelData,
+  selectHotChannel,
+  isDefaultFollowSubChannel,
+  isFollowSubChannelSelected,
+  selectFollowSubChannel,
+  handleHomeSubChannelSelected,
+  openHeadlineSubChannel,
+  openHeadlineNestedSubChannel,
+  openHeadlineUser,
+} = subChannels;
+
+const { setPanelActive, resetFollowColumnMotion } = useHomeReadingMotion({
+  readingNavigation,
+  selected: () => props.selected,
+  isHotTab,
+  hotChannelsFixed,
+  isFollowingTab,
+  followSubChannelsLength: () => followSubChannels.value.length,
+  mainFeedColumnRef,
+  hotChannelTabsRef,
 });
 
-function updateHeadlineQuickLinks(items: any[]) {
-  const card = items.find((item) =>
-    item?.entityTemplate === 'iconLinkGridCard'
-    || item?.entity_template === 'iconLinkGridCard'
-  );
-  const entities = Array.isArray(card?.entities) ? card.entities : [];
-  if (entities.length > 0) {
-    // APK 从 Entity.extraData 中读取网格配置，接口可能返回 JSON 字符串或对象。
-    let extra = card.extraData ?? card.extra_data;
-    if (typeof extra === 'string') {
-      try { extra = JSON.parse(extra); } catch { extra = null; }
-    }
-    const config = extra && typeof extra === 'object' && !Array.isArray(extra) ? { ...card, ...extra } : card;
-    headlineGridConfig.value = {
-      column: Math.max(0, Math.floor(Number(config.column) || 0)),
-      row: Math.max(0, Math.floor(Number(config.row) || 0)),
-      pagination: String(config.pagination) === 'true',
-    };
-    headlinePage.value = 0;
-    if (subChannelsContainer.value) subChannelsContainer.value.scrollLeft = 0;
-    headlineQuickLinks.value = entities;
-    failedHeadlineSubChannelLogos.clear();
-  }
-}
+const feedLoader = useHomeFeedLoader({
+  selected: () => props.selected,
+  embedded: () => props.embedded,
+  routePath: () => route.path,
+  pagerMoving,
+  settings: () => settingsStore.settings,
+  activeTab,
+  serverTabs,
+  orderedDynamicTabs,
+  isHeadlineTab,
+  isHotTab,
+  isFollowingTab,
+  isPageEntityTab,
+  isCursorFeedTab,
+  isDoubleColumn,
+  feedScrollContainer,
+  headlineSubChannels,
+  isSubChannelSelected,
+  selectedHeadlineSubChannelUrl,
+  selectedHeadlineNestedSubChannelUrl,
+  headlineCursor,
+  headlineDiscoveryItems,
+  headlineUserItems,
+  resetHeadlineCursor,
+  updateHeadlineCursor,
+  updateHeadlineQuickLinks,
+  getHeadlineSubChannelData,
+  hotChannels,
+  selectedHotChannelUrl,
+  updateHotNavigation,
+  selectedFollowSubChannel,
+  isDefaultFollowSubChannel,
+  getVisibleFeeds: () => visibleFeeds.value,
+});
 
-function resolveHeadlineSubChannelIcon(entity: any): string {
-  const explicitIcon = String(entity.icon || '').trim();
-  if (explicitIcon.startsWith('fa-')) return `fas ${explicitIcon}`;
-  const value = `${entity.title || ''} ${entity.url || ''}`.toLowerCase();
-  if (value.includes('ai') || value.includes('人工智能')) return 'fas fa-robot';
-  if (value.includes('活动') || value.includes('gift')) return 'fas fa-gift';
-  if (value.includes('摄影') || value.includes('picture') || value.includes('photo')) return 'fas fa-camera';
-  if (value.includes('热') || value.includes('hot')) return 'fas fa-newspaper';
-  if (value.includes('值得') || value.includes('recommend')) return 'fas fa-check-circle';
-  return 'fas fa-layer-group';
-}
+const {
+  feeds,
+  followingUpdateFeeds,
+  pageEntities,
+  loading,
+  loadingMore,
+  noMore,
+  error,
+  errorTitle,
+  isPrefetching,
+  navIndex,
+  bumpFeedRequestSequence,
+  clearLoadingFlags,
+  fetchTabConfig,
+  loadFeeds,
+  scheduleFeedEndCheck,
+  handleScroll,
+  resetFeedScroll,
+  setCardRef,
+  onNavNext,
+  onNavPrev,
+  onNavComment,
+  onRefreshFeeds,
+  onHomeTabScrollTop,
+  onHomeTabRefresh,
+  handleFeedDeleted,
+  refreshMobilePage,
+} = feedLoader;
 
-function markHeadlineSubChannelLogoFailed(key: string) {
-  failedHeadlineSubChannelLogos.add(key);
-}
+const visibleFeeds = computed(() => filterCloudBlockedFeeds(isHeadlineTab.value || isHotTab.value
+  ? feeds.value.filter(item => !homeBlockedNodes.shouldHide(item))
+  : feeds.value));
+const feedEntries = computed(() => visibleFeeds.value.map((item, index) => ({ item, index })));
+// 固定左右归属，追加动态或图片高度变化时只更新本列，不重新平衡已有卡片。
+const feedColumns = computed(() => [feedEntries.value.filter(entry => entry.index % 2 === 0), feedEntries.value.filter(entry => entry.index % 2 === 1)]);
 
-function updateHeadlineNestedSubChannels(items: any[]) {
-  const card = items.find((item) => {
-    const template = String(item?.entityTemplate || item?.entity_template || '').trim();
-    return (template === 'iconTabLinkGridCard' || template === 'iconLinkGridCard')
-      && Array.isArray(item?.entities)
-      && item.entities.some((entity: any) => String(entity?.url || '').trim());
-  });
-  if (!card || !Array.isArray(card.entities)) return;
-
-  const channels = card.entities
-    .map((entity: any, index: number) => {
-      const title = String(entity?.title || '').trim();
-      const url = String(entity?.url || '').trim();
-      if (!title || !url || isCoolapkNativeAdClickUrl(url)) return null;
-      return {
-        key: String(entity?.entityId ?? entity?.entity_id ?? entity?.id ?? url ?? index),
-        title,
-        url,
-      };
-    })
-    .filter((channel: { key: string; title: string; url: string } | null): channel is { key: string; title: string; url: string } => Boolean(channel));
-
-  if (channels.length > 0) {
-    headlineNestedSubChannels.value = channels;
-    if (!selectedHeadlineNestedSubChannelUrl.value) {
-      selectedHeadlineNestedSubChannelUrl.value = channels[0].url;
-    }
-  }
-}
-
-const hotRanks = ref<DiscoveryEntity[]>([]);
-const hotTopicCards = ref<DiscoveryEntity[]>([]);
-const hotSearches = ref<DiscoveryEntity[]>([]);
-const hotChannels = ref<DiscoveryEntity[]>([]);
-const hotChannelsFixed = ref(false);
-const selectedHotChannelUrl = ref('');
-
-/** APK selectorLinkCard 的标题、顺序和请求地址由服务端决定，不拼接分类参数或持久化选择。 */
-function updateHotNavigation(items: DiscoveryEntity[]) {
-  const ranks = items.find(item => item.entityTemplate === 'iconLinkGridCard');
-  if (ranks?.entities) hotRanks.value = ranks.entities;
-  const topics = items.filter(item => item.entityTemplate === 'iconMiniGridCard');
-  if (topics.length) hotTopicCards.value = topics;
-  const searches = items.find(item => item.entityTemplate === 'capsuleListCard');
-  if (searches?.entities) hotSearches.value = searches.entities;
-  const selector = items.find(item => item.entityTemplate === 'selectorLinkCard');
-  if (!selector?.entities?.length) return;
-  hotChannels.value = selector.entities.filter(item => item.url && item.title);
-  let extra: Record<string, unknown> = {};
-  try { extra = selector.extraDataArr as Record<string, unknown> || (typeof selector.extraData === 'string' ? JSON.parse(selector.extraData) : selector.extraData) || {}; } catch { /* 缺失样式参数时仍显示服务端分类。 */ }
-  hotChannelsFixed.value = String(extra.cardFixedToTop) === '1';
-  if (!hotChannels.value.some(item => item.url === selectedHotChannelUrl.value)) {
-    const selected = hotChannels.value.find(item => item.title === extra.selectedTab) || hotChannels.value[0];
-    selectedHotChannelUrl.value = String(selected?.url || '');
-  }
-}
-
-function openHotHeaderEntity(entity: DiscoveryEntity) {
-  const url = String(entity.url || '');
-  if (url.startsWith('searchTab://')) {
-    const keyword = new URL(url).searchParams.get('keyword') || String(entity.title || '');
-    quickSearch(keyword);
-  } else if (/^#?\/topic\/tagList(?:\?|$)/.test(url)) {
-    void router.push({ path: '/page', query: { url, title: String(entity.title || '热点话题'), renderer: 'discovery' } });
-  } else openPageEntity(entity);
-}
-
-function getTabKey(tab: ConfigPageTab): string {
-  return tab.page_name || tab.url || String(tab.id || tab.title);
-}
-
-function isHeadlineConfigTab(tab: ConfigPageTab): boolean {
-  return tab.page_name === 'V9_HOME_TAB_HEADLINE' || tab.url === '/main/headline' || tab.title === '头条';
-}
-
-function isHeadlineFeedSubChannel(url: string): boolean {
-  return url.includes('/feed/digestList');
-}
-
-function isHotConfigTab(tab: ConfigPageTab): boolean {
-  return tab.page_name === 'V9_HOME_TAB_RANKING' || tab.url.includes('RANKING') || tab.title === '热榜';
-}
-
-function isNewsConfigTab(tab: ConfigPageTab): boolean {
-  return tab.page_name === 'V11_HOME_TAB_NEWS' || tab.url.includes('NEWS') || tab.title === '快讯';
-}
+const {
+  handleSubChannelsWheel,
+  handleFollowSubChannelsWheel,
+  handleFeedHorizontalWheel,
+  handleFeedPointerDown,
+  handleFeedPointerUp,
+  handleFeedPointerCancel,
+  handleFeedClickCapture,
+  resetHomeTabSwipeState,
+} = useHomeTabSwipe({
+  embedded: () => props.embedded,
+  feedScrollContainer,
+  subChannelsContainer,
+  followSubChannelsContainer,
+  orderedDynamicTabs,
+  activeTab,
+});
 
 function resolveInitialTab(): string {
   return resolvePreferredHomeTab(orderedDynamicTabs.value, settingsStore.settings.defaultHomeTab);
@@ -1003,575 +716,6 @@ function syncTabFromRoute() {
   }
 }
 
-function getFeedEntityId(item: any): string {
-  return String(item?.entityId ?? item?.entity_id ?? item?.id ?? '').trim();
-}
-
-function resetHeadlineCursor(options: { preserveNested?: boolean } = {}) {
-  const preserveNested = options.preserveNested === true;
-  headlineCursor.firstItem = '';
-  headlineCursor.lastItem = '';
-  headlinePageContext.value = '';
-  if (!preserveNested) headlineResolvedUrl.value = '';
-  headlineDiscoveryItems.value = [];
-  headlineUserItems.value = [];
-  if (!preserveNested) {
-    headlineNestedSubChannels.value = [];
-    selectedHeadlineNestedSubChannelUrl.value = '';
-  }
-}
-
-function extractHeadlineUserItems(items: any[]): any[] {
-  const users: any[] = [];
-  const addUser = (item: any) => {
-    const type = String(item?.entityType || item?.entity_type || item?.type || '').toLowerCase();
-    // 动态实体也会带 uid；只有服务端明确标记为 user 的实体才进入排行榜，
-    // 否则“值得看/热闻”等动态栏目会被误渲染成作者排行榜。
-    if (!type.includes('user')) return;
-    const uid = String(item?.uid || item?.userId || item?.user_id || '').trim();
-    if (!item) return;
-    if (!uid && !item.username) return;
-    const sourceUrl = String(item.url || '').trim();
-    const userUrl = /^#?\/u\/(\d+)/i.test(sourceUrl)
-      ? `#/user/${sourceUrl.match(/^#?\/u\/(\d+)/i)?.[1]}`
-      : sourceUrl || (uid ? `#/user/${encodeURIComponent(uid)}` : '');
-    users.push({
-      ...item,
-      uid: uid || item.uid,
-      url: userUrl,
-    });
-  };
-
-  for (const item of items) {
-    addUser(item);
-    if (Array.isArray(item?.entities)) {
-      for (const child of item.entities) addUser(child);
-    }
-  }
-  return users;
-}
-
-function updateHeadlineCursor(items: any[], isFirstPage: boolean) {
-  const ids = items.map(getFeedEntityId).filter(Boolean);
-  if (!ids.length) return;
-  // 第一页返回后更新刷新锚点；加载更多不能改变列表首条。
-  if (isFirstPage || !headlineCursor.firstItem) headlineCursor.firstItem = ids[0];
-  headlineCursor.lastItem = ids[ids.length - 1];
-  const lastItem = items[items.length - 1];
-  headlinePageContext.value = String(
-    lastItem?.pageContext
-      ?? lastItem?.page_context
-      ?? lastItem?.extraData?.pageContext
-      ?? lastItem?.extra_data?.pageContext
-      ?? ''
-  ).trim();
-}
-
-function normalizeHeadlinePageUrl(url: string): string {
-  let trimmed = String(url || '').trim();
-  if (!trimmed) return '';
-
-  // 1. 去除 http/https 酷安域名
-  const hostMatch = trimmed.match(/^https?:\/\/(?:[a-zA-Z0-9-]+\.)*coolapk\.com(\/.*)?$/i);
-  if (hostMatch) {
-    trimmed = hostMatch[1] || '/';
-  }
-
-  // 2. 解析 /page?url=
-  if (trimmed.startsWith('/page?url=')) {
-    const encodedAction = trimmed.slice('/page?url='.length).split('&')[0];
-    try {
-      trimmed = decodeURIComponent(encodedAction);
-    } catch {
-      trimmed = encodedAction;
-    }
-  }
-
-  // 3. 去除可能残留的协议头或首尾空白
-  trimmed = trimmed.replace(/^https?:\/\/[^/]+/i, '');
-  return trimmed || url;
-}
-
-function findDefaultHeadlineSubPage(items: any[]): string {
-  const card = items.find((item) => {
-    const template = String(item?.entityTemplate || item?.entity_template || '');
-    return (template === 'iconTabLinkGridCard' || template === 'iconLinkGridCard')
-      && Array.isArray(item?.entities)
-      && item.entities.some((entity: any) => String(entity?.url || '').trim());
-  });
-  if (!card) return '';
-  const entities = card.entities as any[];
-  const preferred = entities.find((entity) => String(entity?.title || '').trim() === '全部')
-    || entities.find((entity) => String(entity?.url || '').trim());
-  return String(preferred?.url || '').trim();
-}
-
-async function getHeadlineSubChannelData(
-  url: string,
-  title: string,
-  subTitle: string,
-  page: number,
-) {
-  const sequence = feedRequestSequence;
-  const targetUrl = normalizeHeadlinePageUrl(headlineResolvedUrl.value || url);
-  const isProductSelector = targetUrl.includes('filter') || targetUrl.includes('product') || title.includes('选机');
-
-  // 1. 如果是选机中心入口，优先请求酷安官方数码分类/选机数据
-  if (isProductSelector) {
-    try {
-      const productPageRes: any = await CoolapkTauriAPI.getDiscoveryPageData({
-        url: targetUrl.startsWith('#') ? targetUrl : '#/product/categoryList',
-        title: title || '选机中心',
-        subTitle: subTitle || '数码库',
-        page,
-        firstItem: headlineCursor.firstItem,
-        lastItem: headlineCursor.lastItem,
-        pageContext: headlinePageContext.value,
-      });
-      if (sequence !== feedRequestSequence) return;
-      if (productPageRes && productPageRes.data && Array.isArray(productPageRes.data) && productPageRes.data.length > 0) {
-        if (page === 1) updateHeadlineNestedSubChannels(productPageRes.data);
-        return productPageRes;
-      }
-    } catch (e) {
-      console.warn('选机中心 discovery 请求重定向:', e);
-    }
-
-    try {
-      const catRes: any = await CoolapkTauriAPI.getProductCategoryList();
-      if (catRes && catRes.data && Array.isArray(catRes.data) && catRes.data.length > 0) {
-        return catRes;
-      }
-    } catch (e) {
-      console.warn('getProductCategoryList 失败:', e);
-    }
-  }
-
-  // 2. 通用发现页请求
-  try {
-    const res: any = await CoolapkTauriAPI.getDiscoveryPageData({
-      url: targetUrl,
-      title,
-      subTitle,
-      page,
-      firstItem: headlineCursor.firstItem,
-      lastItem: headlineCursor.lastItem,
-      pageContext: headlinePageContext.value,
-    });
-    // 关闭快捷入口后，迟到的响应不能恢复子栏目或触发下一次请求。
-    if (sequence !== feedRequestSequence) return;
-    if (res && res.data && Array.isArray(res.data) && res.data.length > 0) {
-      const items = res.data;
-      if (page === 1) updateHeadlineNestedSubChannels(items);
-      const nextUrl = page === 1 ? findDefaultHeadlineSubPage(items) : '';
-      if (nextUrl && targetUrl !== normalizeHeadlinePageUrl(nextUrl)) {
-        headlineResolvedUrl.value = normalizeHeadlinePageUrl(nextUrl);
-        // 自动拉取默认子 Tab（如优质酷友）的榜单/动态数据
-        try {
-          const subRes: any = await CoolapkTauriAPI.getDiscoveryPageData({
-            url: headlineResolvedUrl.value,
-            title,
-            subTitle,
-            page,
-            firstItem: headlineCursor.firstItem,
-            lastItem: headlineCursor.lastItem,
-            pageContext: headlinePageContext.value,
-          });
-          if (subRes && subRes.data && Array.isArray(subRes.data) && subRes.data.length > 0) {
-            return subRes;
-          }
-        } catch (e) {
-          console.warn('子 Tab 自动拉取异常:', e);
-        }
-      } else {
-        headlineResolvedUrl.value = targetUrl;
-      }
-      return res;
-    }
-  } catch (err) {
-    console.warn('getDiscoveryPageData 请求异常，尝试降级:', err);
-  }
-
-  // 3. 降级 1: 若涉及产品库，调用 getProductList
-  if (targetUrl.includes('product')) {
-    try {
-      const productRes: any = await CoolapkTauriAPI.getProductList(targetUrl, title, subTitle, page);
-      if (productRes && productRes.data && Array.isArray(productRes.data) && productRes.data.length > 0) {
-        return productRes;
-      }
-    } catch (e) {
-      console.warn('getProductList 降级失败:', e);
-    }
-  }
-
-  // 4. 降级 2: 通用板块数据流 getBoardFeeds
-  return await CoolapkTauriAPI.getBoardFeeds(targetUrl, page);
-}
-
-const prefetchBuffer = ref<any[]>([]);
-const prefetchPage = ref(2);
-const isPrefetching = ref(false);
-
-/** 动态从 GET /v6/main/init 获取全量 Tab 配置（完全对齐 APK dt8.m45234 / Card 2） */
-async function fetchTabConfig() {
-  try {
-    const res: any = await CoolapkTauriAPI.getTabConfig();
-    const data = res?.data || [];
-    // 官方 Card 2 首页配置实体（entityId: 6390 / entityTemplate: configCard / title: 首页）
-    const configCard = data.find(
-      (item: any) => item.entityId === '6390' || (item.entityTemplate === 'configCard' && (item.title === '首页' || (item.title || '').includes('TAB配置')))
-    );
-
-    if (configCard && configCard.entities && Array.isArray(configCard.entities)) {
-      serverTabs.value = configCard.entities;
-
-    }
-  } catch (err) {
-    console.warn('获取 Tab 配置失败', err);
-  }
-}
-
-/** 动态依据 Tab 的 url / page_name 请求数据流 */
-async function fetchTabApi(tabKey: string, p: number, background = false) {
-  const matchedTab = orderedDynamicTabs.value.find(
-    t => (t.page_name || t.url || String(t.id || t.title)) === tabKey
-  );
-
-  if (matchedTab ? isHeadlineConfigTab(matchedTab) : tabKey === 'digest' || tabKey === 'V9_HOME_TAB_HEADLINE' || tabKey === '/main/headline') {
-    const selectedSubChannel = headlineSubChannels.value.find(
-      channel => isSubChannelSelected(channel)
-    );
-    if (selectedSubChannel) {
-      const selectedUrl = normalizeSubChannelUrl(selectedSubChannel.url);
-      if (selectedUrl.startsWith('/t/')) {
-        const tag = decodeURIComponent(selectedUrl.slice(3).split('?')[0]).trim();
-        if (tag) {
-          return await CoolapkTauriAPI.getTopicFeeds(tag, p);
-        }
-      }
-      // 投票入口直接指向 feed/digestList；APK 返回的是带 vote.options 的动态列表，
-      // 不经过 discovery page 的卡片解析，否则会被误识别成普通排行榜实体。
-      if (isHeadlineFeedSubChannel(selectedUrl)) {
-        return await CoolapkTauriAPI.getBoardFeeds(selectedUrl, p);
-      }
-      return await getHeadlineSubChannelData(
-        selectedUrl,
-        selectedSubChannel.title,
-        selectedSubChannel.subTitle,
-        p,
-      );
-    }
-    return await CoolapkTauriAPI.getIndexV8EntitiesPaged({
-      page: p,
-      // 对齐 APK：刷新传首条，加载更多传末条，避免刷新退回无游标的旧推荐。
-      firstItem: p === 1 ? headlineCursor.firstItem : '',
-      lastItem: p > 1 ? headlineCursor.lastItem : '',
-    });
-  }
-
-  if (matchedTab ? isHotConfigTab(matchedTab) : isHotTab.value) {
-    // 首次读取官方热榜首页及默认今日热门，后续沿用选中实体的完整 URL 与分页游标。
-    return await CoolapkTauriAPI.getDiscoveryPageData({ url: selectedHotChannelUrl.value || matchedTab?.page_name || matchedTab?.url || 'V9_HOME_TAB_RANKING', title: hotChannels.value.find(item => item.url === selectedHotChannelUrl.value)?.title || matchedTab?.title || '热榜', page: p, firstItem: '', lastItem: p > 1 ? feedCursor.lastItem : '', pageContext: p > 1 ? feedCursor.pageContext : '' });
-  }
-
-  const targetUrl = matchedTab ? (matchedTab.url || matchedTab.page_name || '') : tabKey;
-
-  if (isFollowingTab.value) {
-    const subChannel = selectedFollowSubChannel.value;
-    if (!subChannel || isDefaultFollowSubChannel(subChannel)) {
-      return await CoolapkTauriAPI.getFollowingFeeds(p);
-    }
-    return await CoolapkTauriAPI.getDiscoveryPageData({
-      url: normalizeSubChannelUrl(subChannel.url) || targetUrl,
-      title: subChannel.title || matchedTab?.title || '',
-      subTitle: subChannel.subTitle || matchedTab?.subTitle || '',
-      page: p,
-      requestArgs: subChannel.requestArgs,
-    });
-  }
-
-  if (isPageEntityTab.value) {
-    return await CoolapkTauriAPI.getDiscoveryPageData({
-      url: targetUrl,
-      title: matchedTab?.title || '',
-      subTitle: matchedTab?.subTitle || '',
-      page: p,
-      firstItem: p <= 1 ? pageEntityCursor.firstItem : '',
-      lastItem: p <= 1 ? '' : pageEntityCursor.lastItem,
-      pageContext: p <= 1 ? '' : pageEntityCursor.pageContext,
-    });
-  }
-
-  if (isCursorFeedTab.value) {
-    return await CoolapkTauriAPI.getDiscoveryPageData({
-      url: targetUrl,
-      title: matchedTab?.title || '',
-      subTitle: matchedTab?.subTitle || '',
-      page: p,
-      // 官方 DataListFragment 的加载更多分支只传 lastItem/pageContext，firstItem 保持为空。
-      firstItem: '',
-      lastItem: p <= 1 ? '' : feedCursor.lastItem,
-      pageContext: p <= 1 ? '' : feedCursor.pageContext,
-    });
-  }
-
-  // 1. 如果匹配到具体 URL，调用通用板块/页面数据流
-  if (targetUrl) {
-    return await CoolapkTauriAPI.getBoardFeeds(targetUrl, p, background);
-  }
-
-  // 2. 默认保底请求
-  return await CoolapkTauriAPI.getHeadlineFeeds(p);
-}
-
-async function prefetchNextPage() {
-  if (isHeadlineTab.value || isPageEntityTab.value || isCursorFeedTab.value || isPrefetching.value || noMore.value) return;
-  isPrefetching.value = true;
-  const sequence = feedRequestSequence;
-  try {
-    const nextP = page.value;
-    const res: any = await fetchTabApi(activeTab.value, nextP, true);
-    if (sequence !== feedRequestSequence) return;
-    if (res && res.data && Array.isArray(res.data)) {
-      const validItems = res.data.filter((item: any) => !isFollowUpdateCard(item) && hasFeedRenderableContent(item) && !shouldHideFeed(item, settingsStore.settings));
-      if (validItems.length > 0) {
-        prefetchBuffer.value = validItems;
-        prefetchPage.value = nextP + 1;
-      }
-    }
-  } catch (e) {
-    console.warn('首页静默预取下一页异常:', e);
-  } finally {
-    isPrefetching.value = false;
-  }
-}
-
-async function loadFeeds(isRefresh: boolean = false) {
-  if (loading.value || (loadingMore.value && !isRefresh)) return;
-  if (!isRefresh && noMore.value) return;
-  const sequence = ++feedRequestSequence;
-
-  if (isRefresh) {
-    // 清空列表前保留默认头条的刷新锚点，子栏目继续使用各自的重置逻辑。
-    const headlineRefreshAnchor = isHeadlineTab.value && !selectedHeadlineSubChannelUrl.value ? headlineCursor.firstItem : '';
-    page.value = 1;
-    noMore.value = false;
-    feeds.value = [];
-    followingUpdateFeeds.value = [];
-    pageEntities.value = [];
-    pageEntityCursor.firstItem = '';
-    pageEntityCursor.lastItem = '';
-    pageEntityCursor.pageContext = '';
-    feedCursor.firstItem = '';
-    feedCursor.lastItem = '';
-    feedCursor.pageContext = '';
-    prefetchBuffer.value = [];
-    if (isHeadlineTab.value) {
-      resetHeadlineCursor({ preserveNested: Boolean(selectedHeadlineNestedSubChannelUrl.value) });
-      headlineCursor.firstItem = headlineRefreshAnchor;
-    }
-    loading.value = true;
-  } else {
-    if (noMore.value) return;
-    loadingMore.value = true;
-  }
-  error.value = '';
-  errorTitle.value = '';
-
-  try {
-    let validItems: any[] = [];
-    let rawItems: any[] = [];
-
-    if (isPageEntityTab.value) {
-      const res: any = await fetchTabApi(activeTab.value, page.value);
-      if (sequence !== feedRequestSequence) return;
-      const parsed = parseDiscoveryPage(res, page.value);
-      const incoming = parsed.items;
-      if (isRefresh) {
-        pageEntities.value = incoming;
-      } else {
-        // 去重只对有稳定键（entityId/id/url）的实体生效：getEntityKey 无稳定键时
-        // 回退 entityTemplate-index，而两侧索引基数不同（0..n-1 vs n..）永远不相等，
-        // 混入索引键既挡不住重复也可能误伤，因此无稳定键的实体直接放行不去重。
-        const entityStableKey = (item: any): string => {
-          const key = (item?.entityId ?? item?.id ?? item?.url);
-          return key === undefined || key === null ? '' : String(key);
-        };
-        const existingKeys = new Set(pageEntities.value.map(entityStableKey).filter(Boolean));
-        pageEntities.value = [
-          ...pageEntities.value,
-          ...incoming.filter((item: any) => {
-            const key = entityStableKey(item);
-            if (!key) return true;
-            if (existingKeys.has(key)) return false;
-            existingKeys.add(key);
-            return true;
-          }),
-        ];
-      }
-      pageEntityCursor.firstItem = parsed.firstItem;
-      pageEntityCursor.lastItem = parsed.lastItem;
-      pageEntityCursor.pageContext = parsed.pageContext || '';
-      page.value += 1;
-      noMore.value = incoming.length === 0 || !parsed.hasMore;
-      return;
-    }
-
-    // 预取缓冲区里存的是过滤后的条目，服务端原始条数已不可知；
-    // 该路径不能参与 noMore 判定，终止与否交给下一次真实请求收敛。
-    let fromPrefetchBuffer = false;
-    if (!isRefresh && !isHeadlineTab.value && prefetchBuffer.value.length > 0) {
-      validItems = prefetchBuffer.value;
-      prefetchBuffer.value = [];
-      page.value = prefetchPage.value;
-      fromPrefetchBuffer = true;
-    } else {
-      const res: any = await fetchTabApi(activeTab.value, page.value);
-      if (sequence !== feedRequestSequence) return;
-      if (isCursorFeedTab.value) {
-        const parsed = parseDiscoveryPage(res, page.value);
-        feedCursor.firstItem = parsed.firstItem;
-        feedCursor.lastItem = parsed.lastItem;
-        feedCursor.pageContext = parsed.pageContext || '';
-      }
-      if (res && res.data && Array.isArray(res.data)) {
-        rawItems = res.data;
-        if (isHotTab.value) updateHotNavigation(rawItems);
-        if (isFollowingTab.value && rawItems.some(isFollowUpdateCard)) followingUpdateFeeds.value = rawItems.filter(isFollowUpdateCard);
-        if (isHeadlineTab.value && !selectedHeadlineSubChannelUrl.value && page.value === 1) updateHeadlineQuickLinks(rawItems);
-        validItems = rawItems.filter((item: any) => !isFollowUpdateCard(item) && hasFeedRenderableContent(item) && !shouldHideFeed(item, settingsStore.settings));
-        if (
-          isHeadlineTab.value
-          && selectedHeadlineSubChannelUrl.value
-          && !isHeadlineFeedSubChannel(selectedHeadlineSubChannelUrl.value)
-        ) {
-          const incomingUsers = extractHeadlineUserItems(rawItems);
-          const incomingDiscoveryItems = rawItems.filter((item: any) => {
-            if (!item || typeof item !== 'object') return false;
-            const template = String(item?.entityTemplate || item?.entity_template || '').trim();
-            const entityType = String(item?.entityType || item?.entity_type || '').toLowerCase();
-            const isNavCard = template === 'iconTabLinkGridCard'
-              || template === 'iconLinkGridCard'
-              || template === 'selectorLinkGridCard'
-              || (Array.isArray(item?.entities) && item.entities.length > 0 && template.toLowerCase().includes('linkgrid'));
-            return template !== 'configCard' && !isNavCard && !entityType.includes('user');
-          });
-          if (isRefresh) {
-            headlineUserItems.value = incomingUsers;
-            headlineDiscoveryItems.value = incomingDiscoveryItems;
-          } else {
-            const existingUsers = new Set(headlineUserItems.value.map((item) => String(item.uid || item.entityId || item.id)));
-            headlineUserItems.value.push(...incomingUsers.filter((item) => !existingUsers.has(String(item.uid || item.entityId || item.id))));
-            const existingDiscovery = new Set(headlineDiscoveryItems.value.map((item) => String(item.entityId || item.id || item.url)));
-            headlineDiscoveryItems.value.push(...incomingDiscoveryItems.filter((item) => !existingDiscovery.has(String(item.entityId || item.id || item.url))));
-          }
-          if (headlineDiscoveryItems.value.length === 0 && headlineUserItems.value.length === 0 && validItems.length > 0) {
-            if (isRefresh) feeds.value = validItems;
-            else feeds.value.push(...validItems);
-          }
-        } else if (isRefresh) {
-          feeds.value = validItems;
-        } else {
-          feeds.value.push(...validItems);
-        }
-      }
-      page.value++;
-    }
-
-    if (isHeadlineTab.value) {
-      if (rawItems.length === 0) noMore.value = true;
-      // 游标必须取服务端原始条目（rawItems）：validItems 是过滤后的展示集，
-      // 页末恰好是被隐藏动态时用它会把游标停在错误位置，加载更多会跳过或重复。
-      else updateHeadlineCursor(rawItems, page.value === 2);
-    } else if (isHotTab.value) {
-      noMore.value = !rawItems.some(hasFeedRenderableContent);
-    } else if (!fromPrefetchBuffer && rawItems.length === 0) {
-      // 终止条件只依据服务端原始条数：展示侧过滤后剩 1-2 条不代表服务端没有下一页，
-      // 用 validItems 计数会把「过滤掉了几条」误判成「没有更多内容了」。
-      noMore.value = true;
-    }
-
-    if (isRefresh) {
-      feeds.value = validItems;
-    } else {
-      const existingIds = new Set(feeds.value.map(i => i.id));
-      const uniqueNew = validItems.filter(i => !existingIds.has(i.id));
-      feeds.value.push(...uniqueNew);
-    }
-
-    if (!isHeadlineTab.value && !isCursorFeedTab.value) {
-      setTimeout(() => {
-        prefetchNextPage();
-      }, 200);
-    }
-
-  } catch (err: any) {
-    if (sequence === feedRequestSequence) {
-      // 403 风控、限流、验证码等失败形态都翻译成用户能看懂并照做的提示。
-      const described = describeApiError(err, '加载动态失败');
-      errorTitle.value = described.title;
-      error.value = described.message;
-    }
-  } finally {
-    if (sequence === feedRequestSequence) { loading.value = false; loadingMore.value = false; }
-  }
-  // 追加数据后重新检查短列，首屏不足或两列高度差较大时不必再滚动一次。
-  if (sequence === feedRequestSequence && !error.value) scheduleFeedEndCheck();
-}
-
-function loadNearFeedEnd(el: HTMLElement) {
-  if (!props.selected || pagerMoving.value || loading.value || loadingMore.value || noMore.value) return;
-  let remaining = 0;
-  let threshold = 250;
-  const columns = isDoubleColumn.value ? Array.from(el.querySelectorAll<HTMLElement>('.feed-waterfall-column')) : [];
-  // 单列布局中的容器使用 display: contents，只有实际双列才按较短一列提前一个可视屏加载。
-  if (columns.length === 2 && columns.every(column => getComputedStyle(column).display === 'flex')) {
-    const clientHeight = el.clientHeight;
-    const viewportBottom = el.getBoundingClientRect().top + el.clientTop + clientHeight;
-    remaining = Math.min(...columns.map(column => column.getBoundingClientRect().bottom)) - viewportBottom;
-    threshold = Math.max(480, clientHeight);
-  } else {
-    remaining = el.scrollHeight - el.scrollTop - el.clientHeight;
-  }
-  if (remaining < threshold) void loadFeeds(false);
-}
-
-let pendingFeedEndCheck = false;
-
-function scheduleFeedEndCheck() {
-  if (pendingFeedEndCheck || !props.selected || pagerMoving.value || loading.value || loadingMore.value || noMore.value || error.value) return;
-  pendingFeedEndCheck = true;
-  void nextTick(() => {
-    pendingFeedEndCheck = false;
-    const el = feedScrollContainer.value;
-    if (!error.value && el && el.clientHeight > 0) loadNearFeedEnd(el);
-  });
-}
-
-function handleScroll(e: Event) { loadNearFeedEnd(e.currentTarget as HTMLElement); }
-
-watch([() => props.selected, feedLayout], scheduleFeedEndCheck);
-
-function resetFeedScroll() {
-  if (!feedScrollContainer.value) return;
-  feedScrollContainer.value.scrollTop = 0;
-  feedScrollContainer.value.scrollLeft = 0;
-}
-
-function quickSearch(kw: string) {
-  router.push({ path: '/search', query: { q: kw } });
-}
-
-function selectHotChannel(channel: DiscoveryEntity) {
-  if (!channel.url || selectedHotChannelUrl.value === channel.url) return;
-  selectedHotChannelUrl.value = channel.url;
-  // 连续切换时允许立即发起新分类，迟到的旧结果不能覆盖当前选择。
-  feedRequestSequence += 1;
-  loading.value = loadingMore.value = false;
-  resetFeedScroll();
-  void loadFeeds(true);
-}
-
 function handleTabOrderUpdated() {
   serverTabs.value = [...serverTabs.value];
   if (!orderedDynamicTabs.value.some((tab) => getTabKey(tab) === activeTab.value)) {
@@ -1579,124 +723,12 @@ function handleTabOrderUpdated() {
   }
 }
 
-function isDefaultFollowSubChannel(channel: HomeSubChannel): boolean {
-  if (Object.keys(channel.requestArgs).length > 0) return false;
-  const firstChannel = followSubChannels.value[0];
-  if (firstChannel?.key === channel.key) return true;
-  const channelUrl = normalizeSubChannelUrl(channel.url).replace(/^#/, '');
-  const parentUrl = normalizeSubChannelUrl(currentActiveTabObj.value?.url || activeTab.value).replace(/^#/, '');
-  return !channelUrl
-    || channelUrl === parentUrl
-    || /\/user\/followFeedList(?:\?|$)/i.test(channelUrl);
-}
-
-function isFollowSubChannelSelected(channel: HomeSubChannel): boolean {
-  return activeFollowSubChannelKey.value === channel.key;
-}
-
-function selectFollowSubChannel(channel: HomeSubChannel) {
-  if (selectedFollowSubChannelKey.value === channel.key) return;
-  selectedFollowSubChannelKey.value = channel.key;
-  resetFeedScroll();
-  void loadFeeds(true);
-}
-
-function handleHomeSubChannelSelected(selection: HomeSubChannelSelection) {
-  pendingFollowSubChannelKey.value = selection.subChannel.key;
-  if (activeTab.value !== selection.parentKey) {
-    activeTab.value = selection.parentKey;
-    return;
-  }
-  selectedFollowSubChannelKey.value = selection.subChannel.key;
-  pendingFollowSubChannelKey.value = '';
-  resetFeedScroll();
-  void loadFeeds(true);
-}
-
-function normalizeSubChannelUrl(rawUrl: string): string {
-  let url = String(rawUrl || '').trim();
-  if (!url) return '';
-  // 如果是 coolapk 站内 http/https 链接，去掉域名部分，转换为站内 API 相对路径
-  const match = url.match(/^https?:\/\/(?:[a-zA-Z0-9-]+\.)*coolapk\.com(\/.*)?$/i);
-  if (match) {
-    url = match[1] || '/';
-  }
-  return url;
-}
-
-function isSubChannelSelected(channel: { url: string }): boolean {
-  const current = selectedHeadlineSubChannelUrl.value;
-  if (!current) return false;
-  const channelUrl = normalizeSubChannelUrl(channel.url);
-  return current === channelUrl || current === channel.url.trim();
-}
-
-function openHeadlineSubChannel(channel: { title: string; url: string; subTitle: string }) {
-  let url = normalizeSubChannelUrl(channel.url);
-  if (!url) return;
-
-  // 如果非酷安内部地址的纯外链，才调用外部浏览器
-  if (/^https?:\/\//i.test(url)) {
-    void CoolapkTauriAPI.openUrl(url, settingsStore.settings.externalLinkMode);
-    return;
-  }
-
-  // 如果再次点击已选中的子栏目，则取消选中切回默认全部头条流
-  if (isSubChannelSelected(channel)) {
-    selectedHeadlineSubChannelUrl.value = '';
-    headlineDiscoveryItems.value = [];
-    headlineUserItems.value = [];
-    headlineResolvedUrl.value = '';
-    selectedHeadlineNestedSubChannelUrl.value = '';
-    resetHeadlineCursor();
-    void loadFeeds(true);
-  } else {
-    selectedHeadlineSubChannelUrl.value = url;
-    headlineDiscoveryItems.value = [];
-    headlineUserItems.value = [];
-    headlineResolvedUrl.value = '';
-    selectedHeadlineNestedSubChannelUrl.value = '';
-    resetHeadlineCursor();
-    if (!isProductSelectorActive.value) {
-      void loadFeeds(true);
-    }
-  }
-}
-
-function openHeadlineNestedSubChannel(channel: { title: string; url: string }) {
-  const url = channel.url.trim();
-  if (!url) return;
-  selectedHeadlineNestedSubChannelUrl.value = url;
-  headlineResolvedUrl.value = normalizeHeadlinePageUrl(url);
-  headlineCursor.firstItem = '';
-  headlineCursor.lastItem = '';
-  headlinePageContext.value = '';
-  headlineDiscoveryItems.value = [];
-  headlineUserItems.value = [];
-  feeds.value = [];
-  page.value = 1;
-  noMore.value = false;
-  void loadFeeds(true);
-}
-
-function getHeadlineUserName(item: any): string {
-  return String(item?.displayUsername || item?.username || item?.userInfo?.username || '酷友').trim();
-}
-
-function getHeadlineUserVerify(item: any): string {
-  const label = String(item?.verify_label || item?.verify_title || '').trim();
-  return label.replace(/^酷安认证[:：]\s*/, '');
-}
-
-function openHeadlineUser(item: any) {
-  const uid = String(item?.uid || item?.entityId || '').trim();
-  if (uid) void router.push(`/user/${encodeURIComponent(uid)}`);
-}
+watch([() => props.selected, feedLayout], scheduleFeedEndCheck);
 
 watch(activeTab, (nextTab, previousTab) => {
   if (nextTab !== previousTab) {
     // 首次初始化已在请求列表；只有真正离开一个栏目时才取消旧请求。
-    if (previousTab) { feedRequestSequence += 1; loading.value = loadingMore.value = false; }
+    if (previousTab) { bumpFeedRequestSequence(); clearLoadingFlags(); }
     // 切换主栏目后重新初始化，避免携带上一栏目留下的头条刷新锚点。
     resetHeadlineCursor();
     selectedHeadlineSubChannelUrl.value = '';
@@ -1712,143 +744,6 @@ watch(activeTab, (nextTab, previousTab) => {
   resetFeedScroll();
   loadFeeds(true);
 });
-
-const navIndex = ref(-1);
-const cardEls: (HTMLElement | null)[] = [];
-const cardInstances: any[] = [];
-
-function setCardRef(el: unknown, idx: number) {
-  cardInstances[idx] = el;
-  const candidate = el as any;
-  const element = candidate?.$el instanceof HTMLElement ? candidate.$el : candidate;
-  cardEls[idx] = element instanceof HTMLElement ? element : null;
-}
-
-function isAnswerHomeItem(item: unknown): boolean {
-  if (!item || typeof item !== 'object' || Array.isArray(item)) return false;
-  const source = item as Record<string, unknown>;
-  const explicitMarkers = [
-    source.feedType,
-    source.feed_type,
-    source.entityType,
-    source.entity_type,
-    source.type,
-    source.answerType,
-    source.answer_type,
-  ].map((value) => String(value ?? '').trim().toLowerCase());
-  // 首页问答频道中的普通问题有时还会携带 answerId/回答统计字段，
-  // 只有服务端明确把实体标成 answer 时才使用回答卡，避免把问题误画成“回答”。
-  return explicitMarkers.some((value) => value === 'answer' || value === 'feed_answer' || value === 'question_answer')
-    && isAnswerSearchEntity(source as any);
-}
-
-function isQuestionHomeItem(item: unknown): boolean {
-  return isQuestionFeedEntity(item);
-}
-
-function isRatingHomeItem(item: unknown): boolean {
-  return isRatingFeedEntity(item);
-}
-
-function handleFeedNav(delta: number) {
-  if (visibleFeeds.value.length === 0) return;
-  let next = navIndex.value + delta;
-  if (next < 0) next = 0;
-  if (next >= visibleFeeds.value.length) next = visibleFeeds.value.length - 1;
-  if (next === navIndex.value && delta > 0) return;
-  navIndex.value = next;
-  const el = cardEls[next];
-  if (el) {
-    el.scrollIntoView({ behavior: settingsStore.settings.reduceMotion ? 'auto' : 'smooth', block: 'center' });
-  }
-}
-
-const onNavNext = () => handleFeedNav(1);
-const onNavPrev = () => handleFeedNav(-1);
-const onNavComment = () => {
-  if (visibleFeeds.value.length === 0) return;
-  if (navIndex.value < 0 || navIndex.value >= visibleFeeds.value.length) {
-    navIndex.value = 0;
-  }
-  const inst = cardInstances[navIndex.value];
-  if (inst && typeof inst.toggleComments === 'function') {
-    void inst.toggleComments();
-    return;
-  }
-  const el = cardEls[navIndex.value];
-  if (el) {
-    const commentBtn = el.querySelector('button[title="评论"], .action-btn[aria-label*="评论"], .btn-action-comment');
-    if (commentBtn instanceof HTMLElement) commentBtn.click();
-  }
-};
-const onRefreshFeeds = () => {
-  if (!loading.value && !loadingMore.value) loadFeeds(true);
-};
-
-/** 单击「首页」：回到列表顶部。 */
-const onHomeTabScrollTop = () => resetFeedScroll();
-
-/**
- * 双击「首页」：回到顶部后按当前栏目重新拉取第一页。
- *
- * 直接复用栏目切换那条链路（resetFeedScroll + loadFeeds(true)），所以刷新拿到的是
- * 当前选中栏目（关注 / 热榜 / 快讯 / 服务端下发的任意频道）的最新内容，不会串到别的栏目。
- */
-const onHomeTabRefresh = () => {
-  if (props.embedded && (!props.selected || route.path !== '/')) return;
-  if (loading.value || loadingMore.value) return;
-  resetFeedScroll();
-  onRefreshFeeds();
-};
-
-function handleFeedDeleted(id: string | number) {
-  feeds.value = feeds.value.filter((f: any) => String(f.id) !== String(id));
-}
-
-function formatDyhCount(n: any): string {
-  const num = Number(n) || 0;
-  if (num >= 10000) return (num / 10000).toFixed(1) + '万';
-  return String(num);
-}
-
-function openDyh(dyhId: any) {
-  if (dyhId) router.push(`/dyh/${String(dyhId)}`);
-}
-
-function navigatePageEntity(target: string, title: string) {
-  const clean = target.replace(/^#/, '');
-  const secondHand = clean.match(/^\/feed\/ershouList(?:\?|$)/i);
-  const user = clean.match(/^\/user\/([^/?#]+)/i);
-  const feed = clean.match(/^\/feed\/([^/?#]+)/i);
-  const app = clean.match(/^\/(?:app|apk)\/([^/?#]+)/i);
-  // 产品列表接口也使用 /product/ 前缀，只有数字 ID 才能跳转产品详情。
-  const product = clean.match(/^\/product\/(\d+)(?=[/?#]|$)/i);
-  const topic = clean.match(/^\/topic\/([^/?#]+)/i);
-  const dyh = clean.match(/^\/dyh\/([^/?#]+)/i);
-  const live = clean.match(/^\/live\/([^/?#]+)/i);
-  if (secondHand) {
-    const localRoute = normalizeCoolapkRoute(clean);
-    if (localRoute) void router.push(localRoute);
-    else void router.push({ path: '/page', query: { url: target, title, renderer: 'discovery' } });
-  } else if (user) void router.push(`/user/${user[1]}`);
-  else if (feed) void router.push(`/feed/${feed[1]}`);
-  else if (app) void router.push(`/app/${encodeURIComponent(decodeDiscoveryRouteSegment(app[1]))}`);
-  else if (product) void router.push(`/product/${product[1]}`);
-  else if (topic) void router.push(`/topic/${encodeURIComponent(decodeDiscoveryRouteSegment(topic[1]))}`);
-  else if (dyh) void router.push(`/dyh/${dyh[1]}`);
-  else if (live && !/^detail$/i.test(live[1])) void router.push(`/live/${live[1]}`);
-  else void router.push({ path: '/page', query: { url: target, title, renderer: 'discovery' } });
-}
-
-function openPageEntity(entity: DiscoveryEntity) {
-  const routeInfo = resolveDiscoveryRoute(entity);
-  if (!routeInfo) return;
-  if (routeInfo.kind === 'web') {
-    void CoolapkTauriAPI.openUrl(routeInfo.target, settingsStore.settings.externalLinkMode);
-    return;
-  }
-  navigatePageEntity(routeInfo.target, routeInfo.title || String(entity.title || ''));
-}
 
 async function initializeHome() {
   if (props.embedded) {
@@ -1898,7 +793,7 @@ function restoreHeadlineRecommendation() {
   selectedHeadlineSubChannelUrl.value = '';
   resetHeadlineCursor();
   // 退出快捷入口时立即刷新推荐流，旧请求的结果不能覆盖它。
-  loading.value = loadingMore.value = false;
+  clearLoadingFlags();
   void loadFeeds(true);
 }
 watch(() => settingsStore.settings.showHeadlineQuickLinks, (visible) => {
@@ -1917,22 +812,19 @@ watch(() => props.selected, (selected) => {
   else { resetFollowColumnMotion(); }
 });
 watch(() => props.tabs, (tabs) => { if (props.embedded && tabs) serverTabs.value = tabs; });
-onActivated(() => { panelActive = true; });
+onActivated(() => { setPanelActive(true); });
 onDeactivated(() => {
-  panelActive = false;
+  setPanelActive(false);
   resetFollowColumnMotion();
   unbindGlobalListeners();
 });
 onUnmounted(() => {
-  panelActive = false;
+  setPanelActive(false);
   resetFollowColumnMotion();
-  feedRequestSequence += 1;
+  bumpFeedRequestSequence();
   unbindGlobalListeners();
 });
 defineExpose({ handleHomeSubChannelSelected, activeFollowSubChannelKey });
-
-// 下拉仅刷新当前栏目，不切换筛选、路由或页面实例。
-async function refreshMobilePage() { await loadFeeds(true); }
 </script>
 
 <style scoped>
