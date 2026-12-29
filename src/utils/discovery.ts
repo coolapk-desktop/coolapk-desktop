@@ -177,11 +177,11 @@ export function parseDiscoveryPage(response: unknown, page: number): DiscoveryPa
   const explicitMore = root.hasMore ?? root.has_more ?? meta.hasMore ?? meta.has_more
     ?? (total > 0 ? current < total : undefined);
   const contentCount = items.reduce((count, item) => count + (Array.isArray(item.entities) ? item.entities.length : 1), 0);
-  // 二手信息流每页数量不固定，广告过滤也会减少条数，不能以不足 20 条判断结束。
-  const hasSecondHandFeed = parsedItems.some(item => String(item.feedType || item.feed_type).toLowerCase() === 'ershou' || String(item.entityTemplate).toLowerCase() === 'feedershou');
+  // 信息流（含收藏榜/热榜/二手等）每页数量不固定，广告或卡片过滤也会减少条数，不能以不足 20 条判断结束。
+  const hasFeedItems = items.some(isFeedEntity);
   const hasMore = typeof explicitMore === 'boolean'
     ? explicitMore
-    : hasSecondHandFeed || contentCount >= 20;
+    : hasFeedItems || parsedItems.length >= 20 || contentCount >= 20;
   // APK DataListFragment uses configCard.flexList to mount a separate feed list.
   const flexUrl = String(config.flexList) === '1' ? firstString(config.url) : '';
   return { items, page, hasMore, firstItem, lastItem, pageContext, flexUrl, raw: response };
