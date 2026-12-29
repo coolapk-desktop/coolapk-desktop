@@ -259,27 +259,15 @@
 </template>
 
 <script setup lang="ts">
-import { createUuid } from '../../utils/uuid';
-import { preparePublishVideo, type PublishVideo } from '../../utils/publishVideo';
-import { ref, computed, watch, nextTick, onBeforeUnmount } from 'vue';
+import type { PublishVideo } from '../../utils/publishVideo';
+import { ref, computed, onBeforeUnmount } from 'vue';
 import { useRouter } from 'vue-router';
-import { getQuestionTitle, normalizeQuestionTitle, QUESTION_TITLE_LIMIT } from '../../utils/question';
+import { normalizeQuestionTitle, QUESTION_TITLE_LIMIT } from '../../utils/question';
 import { useAppStore } from '../../stores/app';
-import { useSettingsStore } from '../../stores/settings';
 import { useAuthStore } from '../../stores/auth';
-import { isWebBuild } from '../../api/runtime';
-import { CoolapkTauriAPI } from '../../api/coolapk';
-import { renderCoolapkEmoji, getEmojiUrl } from '../../utils/coolapkEmoji';
-import { useRecentEmojis } from '../../utils/recentEmojis';
 import EmojiPanel from '../common/EmojiPanel.vue';
-import { isSystemEmoji, type EmojiPicture } from '../../utils/emojiPanel';
-import { showToast } from '../../utils/toast';
-import { requestConfirmation } from '../../utils/confirm';
 import { renderCoolapkRichText } from '../../utils/richText';
-import { extractFeedImageInputs, normalizeFeedImageItems } from '../../utils/livePhoto';
-import { listFullPublishDrafts, saveFullPublishDraft, deleteFullPublishDraft, restoreFullPublishDraft, type FullPublishDraft, type PublishDraftState } from '../../utils/publishDrafts';
-import { verifyWithCaptcha, extractCaptchaParamsFromError, extractCaptchaParamsFromResponse } from '../../utils/neteaseCaptcha';
-import { shuzilmGuideState, openShuzilmGuide, isRiskControlError, hasActiveShuzilmDeviceId } from '../../utils/shuzilmDeviceGuide';
+import { shuzilmGuideState } from '../../utils/shuzilmDeviceGuide';
 import PublishIcon from './PublishIcon.vue';
 import PublishOptionSheet from './PublishOptionSheet.vue';
 import '../../styles/publish.css';
@@ -289,11 +277,9 @@ import PublishTargetPicker from './PublishTargetPicker.vue';
 import PublishExtras from './PublishExtras.vue';
 import type { PublishMode, PublishTarget, PublishOptions, PublishVote } from '../../types/publish';
 import PublishProductOptions from './PublishProductOptions.vue';
-import { validateProductPublish } from '../../utils/publishProduct';
-import { preparePublishImage, resolveUploadedUrl, originalLiveCompanions, movePublishImage, type PublishImage } from '../../utils/publishMedia';
-import PublishMentionPicker, { type MentionUser } from './PublishMentionPicker.vue';
+import type { PublishImage } from '../../utils/publishMedia';
+import PublishMentionPicker from './PublishMentionPicker.vue';
 import PublishTopicRecommendations from './PublishTopicRecommendations.vue';
-import type { PublishTopic } from '../../utils/publishTopics';
 import AppDialog from '../common/AppDialog.vue';
 import AppButton from '../common/AppButton.vue';
 import AppImage from '../common/AppImage.vue';
@@ -301,15 +287,26 @@ import PublishArticleComposer from './PublishArticleComposer.vue';
 import PublishVoteComposer from './PublishVoteComposer.vue';
 import PublishSecondHandComposer from './PublishSecondHandComposer.vue';
 import { emptySecondHand, extractSecondHandUrl, isValidSecondHandPrice } from '../../utils/secondHandPublish';
-import { htmlToPlainText } from '../../utils/htmlText';
-import { buildArticlePreflightMessage, buildPublishArticleMessage, hasPublishableArticleText, parsePublishArticleMessage, type PublishArticleState } from '../../utils/publishArticle';
+import { hasPublishableArticleText, type PublishArticleState } from '../../utils/publishArticle';
 import { renderPublishArticlePreview } from '../../utils/publishArticleMarkdown';
+import { emojiCount, usePublishRichEditor } from './publish/usePublishRichEditor';
+import { usePublishMediaManager } from './publish/usePublishMediaManager';
+import {
+  PUBLISH_MODE_LABELS,
+  VISIBILITY_CHOICES,
+  draftImageCount,
+  emptyArticle,
+  emptyVote,
+  questionLocation,
+  usePublishDraftManager,
+  type PublishSessionState,
+} from './publish/usePublishDraftManager';
+import { usePublishSubmission } from './publish/usePublishSubmission';
 
 const appStore = useAppStore();
 const router = useRouter();
-const settingsStore = useSettingsStore();
 const authStore = useAuthStore();
-const MAX_IMAGES = 9;
+
 const message = ref('');
 const images = ref<PublishImage[]>([]);
 const videoAttachment = ref<PublishVideo>();
@@ -326,12 +323,8 @@ const canPublishSecondHand = computed(() => {
     && (listing.dealType === 1 && !listing.link.trim() || !!extractSecondHandUrl(listing.link))
     && isValidSecondHandPrice(listing.price, listing.priceType);
 });
-const publishModeLabels: Record<PublishMode, string> = { feed: '动态', article: '图文', question: '提问', vote: '投票', secondHand: '二手' };
+const publishModeLabels = PUBLISH_MODE_LABELS;
 const publishModeLabel = computed(() => publishModeLabels[publishMode.value]);
-
-function emptyVote(): PublishVote {
-  return { title: '', options: ['', ''], type: 1, maxChoices: 1, duration: 604800, showAuthor: true };
-}
 
 const voteComposer = ref<InstanceType<typeof PublishVoteComposer> | null>(null);
 const voteDraft = ref<PublishVote>(emptyVote());
@@ -347,44 +340,12 @@ const canPublishVote = computed(() => {
     && vote.options.every(option => option.length > 0 && option.length <= limit)
     && new Set(vote.options).size === vote.options.length;
 });
+
 const questionTitle = ref('');
 const questionTitleInput = ref<HTMLInputElement | null>(null);
 const normalizedQuestionTitle = computed(() => normalizeQuestionTitle(questionTitle.value));
 const questionTitleTooLong = computed(() => normalizedQuestionTitle.value.length > QUESTION_TITLE_LIMIT);
-const relatedQuestions = ref<{ id: string; title: string }[]>([]);
 
-function questionLocation(id: string) {
-  return { name: 'QuestionDetail', params: { questionId: id } };
-}
-
-async function viewRelatedQuestion(id: string) {
-  await closePublish();
-  if (!appStore.isPublishOpen) await router.push(questionLocation(id));
-}
-
-// 标题更新、切换草稿或关闭编辑器后，放弃旧查询的结果。
-watch([() => appStore.isPublishOpen, isQuestion, questionTitle, questionTitleTooLong], ([open, question, title, tooLong], _, onCleanup) => {
-  relatedQuestions.value = [];
-  const query = title.trim();
-  if (!open || !question || tooLong || !query) return;
-  let active = true;
-  const timer = setTimeout(async () => {
-    try {
-      const response = await CoolapkTauriAPI.getRelatedQuestions(query);
-      if (!active || !Array.isArray(response?.data)) return;
-      relatedQuestions.value = response.data.flatMap((item: { id?: string | number }) =>
-        item?.id ? [{ id: String(item.id), title: getQuestionTitle(item) }] : [],
-      ).slice(0, 5);
-    } catch {
-      // 推荐查询失败时仍可继续编辑和发布。
-    }
-  }, 350);
-  onCleanup(() => {
-    active = false;
-    clearTimeout(timer);
-  });
-});
-function emptyArticle(text = ''): PublishArticleState { return { title: '', cover: null, blocks: [{ id: createUuid(), type: 'text', text }] }; }
 const articleState = ref<PublishArticleState>(emptyArticle());
 const selectedFavoriteUrls = computed(() => (publishMode.value === 'article'
   ? articleState.value.blocks.flatMap(block => block.type === 'image' ? [block.image] : [])
@@ -407,6 +368,7 @@ const canPublish = computed(() => publishMode.value === 'article'
 const uploadableImageCount = computed(() => publishMode.value === 'article'
   ? [articleState.value.cover, ...articleState.value.blocks.filter((block) => block.type === 'image').map((block) => block.image)].filter((image) => !!image?.file && !image.url).length
   : images.value.filter((image) => !!image.file && !image.url).length);
+
 const publishTarget = ref<PublishTarget | null>(null);
 const productOptions = ref<PublishOptions>({});
 const extraOptions = ref<PublishOptions>({ originalType: 0, extraUrl: '', dyhId: '' });
@@ -421,237 +383,210 @@ const extrasPicker = ref<InstanceType<typeof PublishExtras> | null>(null);
 const showMore = ref(false);
 const visibleStatus = ref<1 | -1>(1);
 const showVisibility = ref(false);
-const visibilityChoices = [{ value: 1, title: '所有人', icon: 'fas fa-globe-asia' }, { value: -1, title: '仅自己', icon: 'fas fa-lock' }] as const;
-watch(publishTarget, () => { if (!restoringDraft) productOptions.value = {}; });
+const visibilityChoices = VISIBILITY_CHOICES;
 const largeCover = ref(false);
 const processingMedia = ref(false);
-const dragImageIndex = ref(-1);
-const videoInputRef = ref<HTMLInputElement | null>(null);
-const videoPickerHint = ref('');
 const uploadingVideo = ref(false);
-function clearVideo() { if (videoAttachment.value) URL.revokeObjectURL(videoAttachment.value.preview); videoAttachment.value = undefined; }
-function openVideoPicker() {
-  videoPickerHint.value = '';
-  if (submitting.value || processingMedia.value) return;
-  if (images.value.length) { videoPickerHint.value = '视频和图片不能同时发布，请先移除已选图片'; return; }
-  const input = videoInputRef.value;
-  if (!input) { videoPickerHint.value = '视频选择器暂不可用，请重新打开发布窗口'; return; }
-  showMore.value = false;
-  try { if (typeof input.showPicker === 'function') input.showPicker(); else input.click(); }
-  catch { input.click(); }
-}
 const uploadingImages = ref(false);
-const uploadedCount = ref(0);
-const imageUploadTotal = ref(0);
 const submitting = ref(false);
-const checkingArticle = ref(false);
 const errorMessage = ref('');
-// 图片数量超限提示贴近图片区展示，其余失败原因统一提到编辑区首行，避免长正文下必须滚到底才能看到。
-const visibleError = computed(() => errorMessage.value.startsWith('最多只能添加') ? '' : errorMessage.value);
-function dismissPublishError() { errorMessage.value = ''; }
-const restoredDraftNotice = ref(false);
-const showEmojiPanel = ref(false);
-const { addRecent } = useRecentEmojis();
-const showTopicPanel = ref(false);
-// 正文里输入「#」后就地展开联想候选，与独立的话题搜索页分开维护。
-const showTopicSuggest = ref(false);
-const topicSuggestAnchor = ref<HTMLElement | null>(null);
-const topicSuggestRef = ref<{ move: (delta: number) => void; selectActive: () => boolean } | null>(null);
-const topicSuggestMaxHeight = ref(300);
-// 每条候选 52px（含条目内外边距），可见条数完全由可用高度决定。
-const TOPIC_SUGGEST_ITEM_HEIGHT = 52;
-const topicSuggestLimit = computed(() => Math.max(3, Math.min(8, Math.floor(topicSuggestMaxHeight.value / TOPIC_SUGGEST_ITEM_HEIGHT))));
-const showMentionPanel = ref(false);
-const mentionQuery = ref('');
-const mentionTriggerStart = ref<number | null>(null);
-const mentionInsertOffset = ref(0);
-const topicQuery = ref('');
-const topicRefresh = ref(0);
-// 话题搜索页接管焦点后，仍使用切换前的完整替换范围。
-const topicTriggerRange = ref<{ start: number; end: number } | null>(null);
-const topicInsertOffset = ref(0);
 const previewMode = ref(false);
-const editLoading = ref(false);
-const editLoadError = ref('');
 const isEditMode = computed(() => !!appStore.editFeedTarget);
 const canAttachVideo = computed(() => !isEditMode.value && !isSecondHand.value && publishMode.value !== 'article');
 const messageInput = ref<HTMLDivElement | null>(null);
-const imageInputRef = ref<HTMLInputElement | null>(null);
-let restoringDraft = false;
-let openRevision = 0;
-const draftId = ref('');
-const draftList = ref<FullPublishDraft[]>([]);
-const showDrafts = ref(false);
-const savingDraft = ref(false);
-let draftAccount = '';
-let sessionIsEdit = false;
-let editBaseline = '';
-let topicDraftSeed = '';
-let draftTimer: ReturnType<typeof setTimeout> | undefined;
-let saveRevision = 0;
-let pendingDraftSave: Promise<void> | null = null;
-onBeforeUnmount(() => {
-  finishImageDrag();
-  document.removeEventListener('pointerdown', handleTopicSuggestOutside, true);
-  window.removeEventListener('resize', measureTopicSuggest);
-  // 兜底：防抖计时器还在等待时组件被卸载，也要把当前内容落盘一次。
-  const hadPendingDraftTimer = draftTimer !== undefined;
-  clearTimeout(draftTimer);
-  draftTimer = undefined;
-  ++openRevision;
-  clearVideo();
-  if (hadPendingDraftTimer) void persistCurrentDraft().catch(() => {});
+
+const session: PublishSessionState = {
+  openRevision: 0,
+  draftAccount: '',
+  draftTimer: undefined,
+};
+
+const {
+  dragImageIndex,
+  videoInputRef,
+  imageInputRef,
+  videoPickerHint,
+  clearVideo,
+  openVideoPicker,
+  triggerImageUpload,
+  handleVideoSelected,
+  handleImageSelected,
+  imageDragKey,
+  beginImageDrag,
+  finishImageDrag,
+  removeImage,
+} = usePublishMediaManager({
+  isPublishOpen: () => appStore.isPublishOpen,
+  getOpenRevision: () => session.openRevision,
+  publishMode,
+  isEditMode,
+  canAttachVideo,
+  images,
+  videoAttachment,
+  submitting,
+  processingMedia,
+  showMore,
+  errorMessage,
+  articleComposer,
 });
 
-async function closePublish() {
-  if (submitting.value || processingMedia.value) return;
-  finishImageDrag();
-  // 编辑模式不落草稿：有关键改动时关闭前必须二次确认，无改动则直接关闭。
-  if (sessionIsEdit && editBaseline && !editLoading.value && !editLoadError.value && JSON.stringify(draftSnapshot()) !== editBaseline) {
-    const confirmed = await requestConfirmation({ title: '放弃修改？', message: '当前编辑内容尚未保存，关闭后将丢失这些修改。', confirmText: '放弃修改', danger: true });
-    if (!confirmed) return;
-  }
-  try {
-    // 正在进行的保存先结束，避免关闭瞬间用旧快照覆盖新草稿。
-    if (pendingDraftSave) await pendingDraftSave.catch(() => {});
-    await persistCurrentDraft(); appStore.closePublish();
-  }
-  catch (failure) { errorMessage.value = `保存草稿失败：${failure instanceof Error ? failure.message : String(failure)}`; }
-}
+const {
+  showEmojiPanel,
+  showTopicPanel,
+  showTopicSuggest,
+  topicSuggestAnchor,
+  topicSuggestRef,
+  topicSuggestMaxHeight,
+  topicSuggestLimit,
+  showMentionPanel,
+  mentionQuery,
+  mentionTriggerStart,
+  topicQuery,
+  topicRefresh,
+  topicInsertOffset,
+  renderEditor,
+  syncEditor,
+  closeTopicPanels,
+  cleanupTopicSuggestListeners,
+  handleEditorInput,
+  openFullTopicPicker,
+  syncTopicTriggerOnCaret,
+  handleEditorKeydown,
+  handleEditorPaste,
+  handleEditorCopy,
+  handleEditorCut,
+  insertEmoji,
+  selectFavoritePicture,
+  insertRecommendedTopic,
+  selectPublishTopic,
+  insertAtMention,
+  selectMentionUsers,
+  toggleEmojiPanel,
+  toggleTopicPanel,
+  toggleMorePanel,
+} = usePublishRichEditor({
+  isPublishOpen: () => appStore.isPublishOpen,
+  publishMode,
+  message,
+  images,
+  videoAttachment,
+  selectedFavoriteUrls,
+  previewMode,
+  showMore,
+  submitting,
+  processingMedia,
+  errorMessage,
+  messageInput,
+  articleComposer,
+});
 
-function hasVoteDraftContent() {
-  return !!voteDraft.value.title.trim() || voteDraft.value.options.some(option => option.trim());
-}
+const {
+  relatedQuestions,
+  restoredDraftNotice,
+  editLoading,
+  editLoadError,
+  draftId,
+  draftList,
+  showDrafts,
+  savingDraft,
+  closePublish,
+  viewRelatedQuestion,
+  switchDraft,
+  newDraft,
+  removeDraft,
+  currentDraftAccount,
+  setPublishMode,
+  cleanupDraftOnUnmount,
+} = usePublishDraftManager({
+  router,
+  session,
+  publishMode,
+  isQuestion,
+  isVote,
+  isSecondHand,
+  isEditMode,
+  questionTitle,
+  questionTitleTooLong,
+  voteDraft,
+  secondHandDraft,
+  articleState,
+  message,
+  images,
+  videoAttachment,
+  topicSeedText,
+  publishTarget,
+  productOptions,
+  visibleStatus,
+  largeCover,
+  extraOptions,
+  defaultIncludeDeviceModel,
+  attachmentTitle,
+  showMore,
+  showVisibility,
+  previewMode,
+  submitting,
+  processingMedia,
+  uploadingImages,
+  uploadingVideo,
+  errorMessage,
+  videoPickerHint,
+  showEmojiPanel,
+  showMentionPanel,
+  mentionTriggerStart,
+  messageInput,
+  questionTitleInput,
+  voteComposer,
+  secondHandComposer,
+  renderEditor,
+  closeTopicPanels,
+  cleanupTopicSuggestListeners,
+  clearVideo,
+  finishImageDrag,
+});
 
-function secondHandDraftSnapshot() {
-  const { title, categoryId, price, priceType, dealType, storeType, link, product } = secondHandDraft.value;
-  if (!title.trim() && !categoryId && !price.trim() && !link.trim() && !product) return undefined;
-  // 草稿保存交易表单，当前位置只用于本次发布。
-  return { ...emptySecondHand(), title, categoryId, price, priceType, dealType, storeType, link, product };
-}
-
-function draftSnapshot(): PublishDraftState {
-  return { mode: publishMode.value, secondHand: secondHandDraftSnapshot(), ...(questionTitle.value ? { questionTitle: questionTitle.value } : {}), ...(hasVoteDraftContent() ? { vote: { ...voteDraft.value, options: [...voteDraft.value.options] } } : {}), article: { title: articleState.value.title, cover: articleState.value.cover ? { ...articleState.value.cover } : null, blocks: articleState.value.blocks.map((block) => block.type === 'image' ? { ...block, image: { ...block.image } } : { ...block }) }, text: message.value, images: images.value.map((image) => ({ ...image })), target: publishTarget.value ? JSON.parse(JSON.stringify(publishTarget.value)) : null, productOptions: { ...productOptions.value }, visibleStatus: visibleStatus.value, largeCover: largeCover.value, extraOptions: { ...extraOptions.value }, attachmentTitle: attachmentTitle.value, video: videoAttachment.value ? { ...videoAttachment.value } : undefined };
-}
-async function persistCurrentDraft() {
-  clearTimeout(draftTimer);
-  draftTimer = undefined;
-  if (sessionIsEdit || !draftId.value || !draftAccount) return;
-  // 串行化写入：上一次保存未完成时先等它结束，避免两次快照互相覆盖。
-  if (pendingDraftSave) await pendingDraftSave.catch(() => {});
-  const request = ++saveRevision;
-  const uid = draftAccount;
-  const id = draftId.value;
-  const state = draftSnapshot();
-  savingDraft.value = true;
-  const task = (async () => {
-    try {
-      const articleHasContent = !!state.article?.title.trim() || !!state.article?.cover || !!state.article?.blocks.some((block) =>
-        block.type === 'image' || block.type === 'preserved' || (block.type === 'text' && block.text.trim()),
-      );
-      const hasContent = state.questionTitle?.trim() || state.vote || state.secondHand || state.text.trim() || state.images.length || state.video || articleHasContent || state.target || state.extraOptions.extraUrl || state.extraOptions.dyhId || state.extraOptions.originalType || state.visibleStatus !== 1 || state.largeCover;
-      if (hasContent && (!topicDraftSeed || JSON.stringify(state) !== topicDraftSeed)) await saveFullPublishDraft(uid, id, state);
-      else await deleteFullPublishDraft(uid, id);
-      if (uid === draftAccount) draftList.value = await listFullPublishDrafts(uid);
-    } finally { if (request === saveRevision) savingDraft.value = false; }
-  })();
-  pendingDraftSave = task;
-  try { await task; } finally { if (pendingDraftSave === task) pendingDraftSave = null; }
-}
-async function applyDraftState(state: PublishDraftState, id: string) {
-  // 切换/删除草稿必须使仍在途的图片解析失效，否则慢解析结果会落进切换后的草稿。
-  ++openRevision;
-  restoringDraft = true;
-  restoredDraftNotice.value = false;
-  clearTimeout(draftTimer);
-  draftId.value = id;
-  topicDraftSeed = '';
-  topicSeedText.value = '';
-  publishMode.value = state.mode || 'feed';
-  questionTitle.value = state.questionTitle || '';
-  voteDraft.value = state.vote || emptyVote();
-  secondHandDraft.value = state.secondHand || emptySecondHand();
-  articleState.value = state.article || emptyArticle();
-  message.value = state.text;
-  images.value = state.images;
-  clearVideo(); videoAttachment.value = state.video;
-  publishTarget.value = state.target;
-  productOptions.value = state.productOptions;
-  visibleStatus.value = state.visibleStatus;
-  largeCover.value = state.largeCover;
-  extraOptions.value = state.extraOptions;
-  attachmentTitle.value = state.attachmentTitle;
-  closeTopicPanels();
-  showMentionPanel.value = false;
-  previewMode.value = false;
-  await nextTick();
-  renderEditor();
-  restoringDraft = false;
-}
-async function switchDraft(draft: FullPublishDraft) {
-  try { await persistCurrentDraft(); await applyDraftState(restoreFullPublishDraft(draft), draft.id); showDrafts.value = false; }
-  catch (failure) {
-    const reason = failure instanceof Error ? failure.message : String(failure);
-    errorMessage.value = `读取草稿失败：${reason}`;
-    // 媒体彻底损坏的草稿要有出路：确认后允许删除，避免每次点开都失败。
-    const confirmed = await requestConfirmation({ title: '草稿读取失败', message: `这份草稿的媒体数据已损坏（${reason}）。是否删除这份草稿？`, confirmText: '删除草稿', danger: true });
-    if (confirmed) await removeDraft(draft.id);
-  }
-}
-async function newDraft() {
-  try {
-    await persistCurrentDraft();
-    await applyDraftState({ mode: 'feed', article: emptyArticle(), text: '', images: [], target: null, productOptions: {}, visibleStatus: 1, largeCover: false, extraOptions: {}, attachmentTitle: '' }, createUuid());
-    showDrafts.value = false;
-  } catch (failure) { errorMessage.value = `保存草稿失败：${failure instanceof Error ? failure.message : String(failure)}`; }
-}
-async function removeDraft(id: string) {
-  try {
-    clearTimeout(draftTimer);
-    await deleteFullPublishDraft(draftAccount, id);
-    if (id === draftId.value) await applyDraftState({ mode: 'feed', article: emptyArticle(), text: '', images: [], target: null, productOptions: {}, visibleStatus: 1, largeCover: false, extraOptions: {}, attachmentTitle: '' }, createUuid());
-    draftList.value = await listFullPublishDrafts(draftAccount);
-  } catch (failure) { errorMessage.value = `删除草稿失败：${failure instanceof Error ? failure.message : String(failure)}`; }
-}
-
-function currentDraftAccount(): string {
-  return appStore.isPublishOpen && draftAccount ? draftAccount : String(authStore.user?.uid || 'guest');
-}
-
-async function setPublishMode(mode: PublishMode) {
-  if (isEditMode.value || submitting.value || publishMode.value === mode) return;
-  if (mode === 'secondHand' && videoAttachment.value) {
-    const confirmed = await requestConfirmation({ title: '移除已选视频？', message: '二手商品需要图片。移除视频后可继续编辑商品。', confirmText: '移除视频' });
-    if (!confirmed || !appStore.isPublishOpen) return;
-    clearVideo();
-  }
-  publishMode.value = mode;
-  previewMode.value = false;
-  showEmojiPanel.value = false;
-  closeTopicPanels();
-  showMentionPanel.value = false;
-  showMore.value = false;
-  errorMessage.value = '';
-  await nextTick();
-  renderEditor();
-  if (isQuestion.value || isVote.value || isSecondHand.value) focusPublishEditor();
-}
-
-function focusPublishEditor() {
-  if (isSecondHand.value) secondHandComposer.value?.focusTitle();
-  else if (isVote.value) voteComposer.value?.focusTitle();
-  else if (isQuestion.value) questionTitleInput.value?.focus();
-  else messageInput.value?.focus();
-}
-
-function draftImageCount(draft: FullPublishDraft): number {
-  const article = draft.state.article;
-  return draft.state.mode === 'article'
-    ? (article?.cover ? 1 : 0) + (article?.blocks.filter((block) => block.type === 'image').length || 0)
-    : draft.state.images.length;
-}
-// 账号切换时先保存原账号草稿再退出编辑，避免草稿和发布凭据跨账号混用。
-watch(() => authStore.user?.uid, () => { if (appStore.isPublishOpen && draftAccount !== String(authStore.user?.uid || 'guest')) void closePublish(); });
+const {
+  uploadedCount,
+  imageUploadTotal,
+  checkingArticle,
+  visibleError,
+  dismissPublishError,
+  handlePublish,
+} = usePublishSubmission({
+  router,
+  session,
+  publishMode,
+  publishModeLabel,
+  isEditMode,
+  isQuestion,
+  isVote,
+  isSecondHand,
+  canPublish,
+  uploadableImageCount,
+  normalizedQuestionTitle,
+  votePayload,
+  secondHandDraft,
+  articleState,
+  message,
+  images,
+  videoAttachment,
+  publishTarget,
+  productOptions,
+  extraOptions,
+  includeDeviceModel,
+  visibleStatus,
+  largeCover,
+  submitting,
+  processingMedia,
+  uploadingImages,
+  uploadingVideo,
+  editLoading,
+  editLoadError,
+  errorMessage,
+  draftId,
+  messageInput,
+  closePublish,
+  clearVideo,
+});
 
 const previewHtml = computed(() => {
   // 预览统一走安全化渲染（先 sanitize 再渲染酷安表情），
@@ -660,971 +595,7 @@ const previewHtml = computed(() => {
 });
 const articlePreviewHtml = computed(() => renderPublishArticlePreview(articleState.value));
 
-watch(() => appStore.isPublishOpen, async (open) => {
-  const revision = ++openRevision;
-  if (open) {
-    restoringDraft = true;
-    draftAccount = String(authStore.user?.uid || 'guest');
-    sessionIsEdit = isEditMode.value;
-    editBaseline = '';
-    topicDraftSeed = '';
-    topicSeedText.value = '';
-    draftId.value = createUuid();
-    showDrafts.value = false;
-    showVisibility.value = false;
-    showMore.value = false;
-    videoPickerHint.value = '';
-    clearTimeout(draftTimer);
-    message.value = '';
-    publishMode.value = 'feed';
-    questionTitle.value = '';
-    voteDraft.value = emptyVote();
-    secondHandDraft.value = emptySecondHand();
-    articleState.value = emptyArticle();
-    publishTarget.value = null;
-    productOptions.value = {};
-    visibleStatus.value = 1;
-    largeCover.value = false;
-    extraOptions.value = { originalType: 0, extraUrl: '', dyhId: '' };
-    attachmentTitle.value = '';
-    images.value = []; clearVideo();
-    uploadingImages.value = false; uploadingVideo.value = false;
-    errorMessage.value = '';
-    restoredDraftNotice.value = false;
-    previewMode.value = false;
-    showEmojiPanel.value = false;
-    closeTopicPanels();
-    showMentionPanel.value = false;
-    mentionTriggerStart.value = null;
-    editLoadError.value = '';
-    if (appStore.editFeedTarget) {
-      editLoading.value = true;
-      try {
-        const response = await CoolapkTauriAPI.getEditableFeed(String(appStore.editFeedTarget.id));
-        if (revision !== openRevision || !appStore.isPublishOpen) return;
-        const feed = response?.data;
-        if (!feed || String(feed.id) !== String(appStore.editFeedTarget.id)) throw new Error('获取可编辑动态失败');
-        const authorUid = feed.uid ?? feed.userInfo?.uid;
-        if (authorUid && String(authorUid) !== String(authStore.user?.uid)) throw new Error('只能编辑自己发布的动态');
-        const canEdit = feed.enableModify ?? feed.enable_modify;
-        if (canEdit !== undefined && Number(canEdit) !== 1) throw new Error('此动态当前不允许编辑或编辑次数已用尽');
-        const articleType = Number(feed.isHtmlArticle ?? feed.is_html_article ?? 0);
-        if (String(feed.feedType ?? feed.feed_type ?? 'feed') !== 'feed' && articleType !== 1) throw new Error('目前只支持重新编辑普通动态和图文');
-        if (Number(feed.mediaType ?? feed.media_type ?? 0) > 0 || String(feed.mediaUrl ?? feed.media_url ?? '')) throw new Error('暂不支持重新编辑视频动态');
-        const cardFeed = appStore.editFeedTarget;
-        if (articleType === 1) {
-          publishMode.value = 'article';
-          // changeDetail may put a display placeholder in `message` (for example "图文动态").
-          // The editable ArticleModel array is carried by message_raw_input/output.
-          const articleMessage = [feed.messageRawInput, feed.message_raw_input, feed.messageRawOutput, feed.message_raw_output, feed.message]
-            .find((value) => {
-              if (Array.isArray(value)) return true;
-              if (typeof value !== 'string' || !value.trim()) return false;
-              try { return Array.isArray(JSON.parse(value)); } catch { return false; }
-            });
-          articleState.value = parsePublishArticleMessage(articleMessage, {
-            title: [feed.messageTitle, feed.message_title, cardFeed.messageTitle, cardFeed.message_title, cardFeed.title]
-              .find((value) => typeof value === 'string' && value.trim().length > 0),
-            cover: [feed.messageCover, feed.message_cover, cardFeed.messageCover, cardFeed.message_cover]
-              .find((value) => typeof value === 'string' && value.trim().length > 0),
-          });
-        } else {
-          if (articleType !== 0) throw new Error('暂不支持重新编辑大封面动态');
-          message.value = [feed.messageRawInput, feed.message_raw_input, feed.message, feed.messageRawOutput, cardFeed.message, cardFeed.message_raw_output].find((value) => typeof value === 'string' && value.trim()) || '';
-          const imageInputs = extractFeedImageInputs(feed);
-          const detailItems = normalizeFeedImageItems(imageInputs.length === 1 && typeof imageInputs[0] === 'string' && imageInputs[0].includes(',') ? imageInputs[0].split(',') : imageInputs);
-          const cardItems = normalizeFeedImageItems(extractFeedImageInputs(cardFeed));
-          if (imageInputs.length > 0 && detailItems.length === 0 && cardItems.length === 0) throw new Error('无法识别原动态图片，为避免丢失图片，已停止编辑');
-          if ([...detailItems, ...cardItems].some((item) => item.isLivePhoto)) throw new Error('暂不支持重新编辑实况照片动态，以免丢失照片信息');
-          const originalPics = typeof feed.pic === 'string' ? feed.pic.split(',').filter(Boolean) : [];
-          const imageCount = Math.max(detailItems.length, cardItems.length, originalPics.length);
-          images.value = Array.from({ length: imageCount }, (_, index) => ({
-            url: originalPics.length === imageCount ? originalPics[index] : cardItems[index]?.sourceUrl || detailItems[index]?.sourceUrl || '',
-            preview: cardItems[index]?.coverUrl || detailItems[index]?.coverUrl || '',
-          }));
-          if (images.value.some((image) => !image.url || !image.preview)) throw new Error('原动态图片信息不完整，为避免丢失图片，已停止编辑');
-        }
-      } catch (error: any) {
-        if (revision === openRevision) editLoadError.value = error?.message || String(error);
-      } finally {
-        if (revision === openRevision) editLoading.value = false;
-      }
-    } else {
-      defaultIncludeDeviceModel.value = true;
-      try {
-        draftList.value = await listFullPublishDrafts(draftAccount);
-        if (revision !== openRevision || !appStore.isPublishOpen) return;
-        if (appStore.publishTopicContext) {
-          const { mode, target } = appStore.publishTopicContext;
-          const text = `#${target.title}# `;
-          publishMode.value = mode;
-          publishTarget.value = target;
-          topicSeedText.value = text;
-          message.value = text;
-          articleState.value = emptyArticle(text);
-          largeCover.value = true;
-          // 仅预填了话题的编辑器关闭时不产生空草稿。
-          topicDraftSeed = JSON.stringify(draftSnapshot());
-        } else if (appStore.publishInitialText) message.value = appStore.publishInitialText;
-        else if (draftList.value[0]) {
-          await applyDraftState(restoreFullPublishDraft(draftList.value[0]), draftList.value[0].id);
-          if (appStore.isPublishOpen) restoredDraftNotice.value = true;
-        }
-      } catch (failure) { editLoadError.value = `草稿读取失败：${failure instanceof Error ? failure.message : String(failure)}`; }
-    }
-    await nextTick();
-    renderEditor();
-    restoringDraft = false;
-    if (sessionIsEdit && !editLoadError.value) editBaseline = JSON.stringify(draftSnapshot());
-    nextTick(focusPublishEditor);
-  }
-}, { immediate: true });
-
-watch([publishMode, questionTitle, voteDraft, secondHandDraft, articleState, message, images, videoAttachment, publishTarget, productOptions, visibleStatus, largeCover, extraOptions, attachmentTitle], () => {
-  if (restoringDraft || sessionIsEdit || !appStore.isPublishOpen) return;
-  clearTimeout(draftTimer);
-  draftTimer = setTimeout(() => {
-    draftTimer = undefined;
-    void persistCurrentDraft().catch((failure) => { errorMessage.value = `保存草稿失败：${String(failure)}`; });
-  }, 600);
-}, { deep: true });
-
-// 联想面板展开时随窗口尺寸重算可用高度，点面板外部则收起。
-watch(showTopicSuggest, (open) => {
-  if (open) {
-    document.addEventListener('pointerdown', handleTopicSuggestOutside, true);
-    window.addEventListener('resize', measureTopicSuggest);
-    void nextTick(() => measureTopicSuggest());
-  } else {
-    document.removeEventListener('pointerdown', handleTopicSuggestOutside, true);
-    window.removeEventListener('resize', measureTopicSuggest);
-  }
-});
-
-watch(previewMode, async (preview) => {
-  if (!preview) { await nextTick(); renderEditor(); }
-});
-
-// 数盟设备指引弹窗关闭后发布页重新可见，补一次幂等重绘兜底：
-// 即使内容 DOM 曾被重建，也能按 message 还原正文，避免出现空编辑框。
-watch(() => shuzilmGuideState.visible, async (visible) => {
-  if (visible || !appStore.isPublishOpen) return;
-  await nextTick();
-  renderEditor();
-});
-
-function escapeEditorText(value: string): string {
-  return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-}
-
-// 编辑区显示表情图片，实际草稿和发布内容仍保留酷安使用的 [表情名] 文本。
-function editorText(node: Node | null): string {
-  if (!node) return '';
-  if (node.nodeType === Node.TEXT_NODE) return node.textContent || '';
-  if (node instanceof HTMLImageElement) return node.alt || '';
-  return Array.from(node.childNodes).map(editorText).join('');
-}
-
-function editorOffset(): number {
-  const editor = messageInput.value;
-  const selection = window.getSelection();
-  if (!editor || !selection?.rangeCount || !editor.contains(selection.anchorNode)) return message.value.length;
-  const range = selection.getRangeAt(0).cloneRange();
-  range.selectNodeContents(editor);
-  range.setEnd(selection.anchorNode!, selection.anchorOffset);
-  return editorText(range.cloneContents()).length;
-}
-
-function isTopicChip(node: Node | null): boolean {
-  return node instanceof HTMLElement && node.classList.contains('publish-topic');
-}
-
-function setEditorOffset(offset: number) {
-  const editor = messageInput.value;
-  if (!editor) return;
-  const selection = window.getSelection();
-  const range = document.createRange();
-  let remaining = offset;
-  let found = false;
-  // 话题块和表情图片都是原子节点，光标只能落在它们前后。
-  const walk = (parent: Node): boolean => {
-    for (const node of Array.from(parent.childNodes)) {
-      const atomLength = isTopicChip(node)
-        ? (node as HTMLElement).textContent?.length || 0
-        : node instanceof HTMLImageElement ? node.alt.length : -1;
-      if (atomLength >= 0) {
-        if (remaining === 0) { range.setStartBefore(node); found = true; return true; }
-        if (remaining <= atomLength) { range.setStartAfter(node); found = true; return true; }
-        remaining -= atomLength;
-      } else if (node.nodeType === Node.TEXT_NODE) {
-        const length = node.textContent?.length || 0;
-        if (remaining <= length) { range.setStart(node, remaining); found = true; return true; }
-        remaining -= length;
-      } else if (node.nodeType === Node.ELEMENT_NODE && walk(node)) {
-        return true;
-      }
-    }
-    return false;
-  };
-  walk(editor);
-  if (!found) range.selectNodeContents(editor);
-  range.collapse(!found ? false : true);
-  selection?.removeAllRanges();
-  selection?.addRange(range);
-}
-
-function renderEditor(caret?: number) {
-  const editor = messageInput.value;
-  if (!editor) return;
-  // 先按原始文本切分完整话题，再转义和渲染表情；保存、复制和发送仍使用纯文本。
-  let html = '', end = 0;
-  for (const topic of editorTopics(message.value)) {
-    html += renderCoolapkEmoji(escapeEditorText(message.value.slice(end, topic.index)));
-    // 话题渲染成不可编辑的整体块：起始井号可见，结尾井号只留在文本里、视觉上隐藏；
-    // 删除时浏览器按原子节点处理，不会留下半截纯文本。
-    html += `<span class="publish-topic" contenteditable="false">${escapeEditorText(topic.text.slice(0, -1))}<span class="publish-topic-tail" aria-hidden="true">#</span></span>`;
-    end = topic.index + topic.text.length;
-  }
-  const nextHtml = html + renderCoolapkEmoji(escapeEditorText(message.value.slice(end)));
-  // 幂等：内容未变化时不再改写 DOM，避免重复插入内容或打乱已有节点与选区。
-  if (editor.innerHTML !== nextHtml) editor.innerHTML = nextHtml;
-  if (caret !== undefined) setEditorOffset(caret);
-}
-
-function editorTopics(value: string) {
-  return Array.from(value.matchAll(/#[^#\r\n]+#/g)).filter((match) => match[0].slice(1, -1).trim()).map((match) => ({ text: match[0], index: match.index! }));
-}
-
-// 把 DOM 位置换算成纯文本偏移，供话题整块删除使用。
-function offsetAtPoint(node: Node, offset: number): number {
-  const editor = messageInput.value;
-  if (!editor) return 0;
-  const range = document.createRange();
-  range.selectNodeContents(editor);
-  try { range.setEnd(node, offset); } catch { range.collapse(true); }
-  return editorText(range.cloneContents()).length;
-}
-
-function topicChipRanges(): Array<{ chip: HTMLElement; start: number; end: number }> {
-  const editor = messageInput.value;
-  if (!editor) return [];
-  return Array.from(editor.querySelectorAll<HTMLElement>('.publish-topic')).map((chip) => {
-    const before = document.createRange();
-    before.selectNodeContents(editor);
-    before.setEndBefore(chip);
-    const start = editorText(before.cloneContents()).length;
-    return { chip, start, end: start + (chip.textContent?.length || 0) };
-  });
-}
-
-// 话题是不可分割的整体：光标紧邻、或选区部分盖住话题时，都按整块删除。
-function deleteTopicOccurrence(direction: 'backward' | 'forward'): boolean {
-  const editor = messageInput.value;
-  const selection = window.getSelection();
-  if (!editor || !selection?.rangeCount) return false;
-  const range = selection.getRangeAt(0);
-  if (!editor.contains(range.startContainer)) return false;
-  let start = offsetAtPoint(range.startContainer, range.startOffset);
-  let end = range.collapsed ? start : offsetAtPoint(range.endContainer, range.endOffset);
-  const hits = topicChipRanges().filter(item => range.collapsed
-    ? (direction === 'backward' ? item.end === start : item.start === end)
-    : range.intersectsNode(item.chip));
-  if (!hits.length) return false;
-  for (const item of hits) { start = Math.min(start, item.start); end = Math.max(end, item.end); }
-  message.value = message.value.slice(0, start) + message.value.slice(end);
-  renderEditor(start);
-  return true;
-}
-
-// 只在话题结构变化时重绘，普通输入保留原 DOM；删除井号或在话题末尾输入时清除颜色继承。
-function topicHighlightChanged(editor: HTMLElement, value: string): boolean {
-  const topics = editorTopics(value);
-  const spans = Array.from(editor.querySelectorAll('.publish-topic'));
-  if (topics.length !== spans.length) return true;
-  return spans.some((span, index) => {
-    const before = document.createRange();
-    before.selectNodeContents(editor);
-    before.setEndBefore(span);
-    return editorText(span) !== topics[index].text || editorText(before.cloneContents()).length !== topics[index].index;
-  });
-}
-
-function emojiCount(value: string): number {
-  return Array.from(value.matchAll(/\[([^\]\r\n]{1,20})\]/g)).filter((match) => !!getEmojiUrl(match[1])).length;
-}
-
-function syncEditor() {
-  const editor = messageInput.value;
-  if (!editor) return;
-  const caret = editorOffset();
-  const value = editorText(editor);
-  if (value.length > 1000) {
-    message.value = value.slice(0, 1000);
-    renderEditor(Math.min(caret, 1000));
-    return;
-  }
-  message.value = value;
-  if (editor.querySelectorAll('img.coolapk-emoji').length !== emojiCount(value) || topicHighlightChanged(editor, value)) renderEditor(caret);
-}
-
-function handleEditorInput(event: InputEvent) {
-  const editor = messageInput.value;
-  if (!editor || event.currentTarget !== editor) return;
-  if (event.isComposing) { message.value = editorText(editor); return; }
-  syncEditor();
-  // 输入或删除未闭合的话题时都刷新联想候选；粘贴整段文字不触发联想。
-  if (event.inputType !== 'insertFromPaste' && event.inputType !== 'insertFromDrop') updateTopicTrigger();
-  if (event.inputType === 'insertText') {
-    const offset = editorOffset();
-    const mention = message.value.slice(0, offset).match(/(?:^|[\s])@([^@\s]{0,40})$/);
-    if (mention) {
-      mentionTriggerStart.value = offset - mention[1].length - 1;
-      mentionInsertOffset.value = offset;
-      mentionQuery.value = mention[1];
-      showMentionPanel.value = true;
-      closeTopicPanels();
-      showEmojiPanel.value = false;
-    } else if (mentionTriggerStart.value !== null) { showMentionPanel.value = false; mentionTriggerStart.value = null; }
-  }
-}
-
-// 光标所在的未闭合话题（如「#摄」）就地展开联想候选，不再跳转到单独的话题搜索页。
-function updateTopicTrigger() {
-  if (previewMode.value || showTopicPanel.value) return;
-  const offset = editorOffset();
-  const fragment = message.value.slice(0, offset).match(/(?:^|[\s])#([^#\n]{0,80})$/);
-  if (fragment) {
-    topicTriggerRange.value = { start: offset - fragment[1].length - 1, end: offset };
-    topicInsertOffset.value = offset;
-    topicQuery.value = fragment[1];
-    openTopicSuggest();
-    return;
-  }
-  if (showTopicSuggest.value) closeTopicPanels();
-}
-
-function openTopicSuggest() {
-  if (showTopicSuggest.value) return;
-  showTopicSuggest.value = true;
-  showTopicPanel.value = false;
-  showEmojiPanel.value = false;
-  showMentionPanel.value = false;
-  showMore.value = false;
-  void nextTick(() => measureTopicSuggest());
-}
-
-function closeTopicPanels() {
-  showTopicPanel.value = false;
-  showTopicSuggest.value = false;
-  topicTriggerRange.value = null;
-  topicQuery.value = '';
-}
-
-// 候选条目数根据可用高度决定：都不需要滚动，屏幕上看到几条就是几条。
-function measureTopicSuggest() {
-  const anchor = topicSuggestAnchor.value;
-  if (!anchor) return;
-  const dialog = anchor.closest<HTMLElement>('.publish-dialog') || anchor.parentElement;
-  const bottom = anchor.getBoundingClientRect().top;
-  const top = (dialog?.getBoundingClientRect().top ?? 0) + 48;
-  topicSuggestMaxHeight.value = Math.max(150, Math.min(bottom - top - 8, Math.round(window.innerHeight * 0.45)));
-}
-function handleTopicSuggestOutside(event: PointerEvent) {
-  const target = event.target as Node | null;
-  if (!target) return;
-  if (topicSuggestAnchor.value?.contains(target) || messageInput.value?.contains(target)) return;
-  closeTopicPanels();
-}
-function openFullTopicPicker(query: string) {
-  showTopicSuggest.value = false;
-  topicQuery.value = query;
-  showTopicPanel.value = true;
-}
-function syncTopicTriggerOnCaret() {
-  topicInsertOffset.value = editorOffset();
-  if (showTopicSuggest.value) updateTopicTrigger();
-}
-
-function insertAtCursor(text: string, offset?: number) {
-  const editor = messageInput.value;
-  if (!editor) return;
-  editor.focus();
-  if (offset !== undefined) setEditorOffset(offset);
-  const selection = window.getSelection();
-  const range = selection?.rangeCount && editor.contains(selection.anchorNode) ? selection.getRangeAt(0) : document.createRange();
-  if (!editor.contains(range.startContainer)) { range.selectNodeContents(editor); range.collapse(false); }
-  range.deleteContents();
-  const node = document.createTextNode(text);
-  range.insertNode(node);
-  range.setStartAfter(node);
-  range.collapse(true);
-  selection?.removeAllRanges();
-  selection?.addRange(range);
-  syncEditor();
-}
-
-function handleEditorKeydown(event: KeyboardEvent) {
-  if (event.isComposing) return;
-  // 联想列表展开时，方向键选择、回车确认、Esc 关闭都由编辑器接管，保证焦点不离开正文。
-  if (showTopicSuggest.value) {
-    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); topicSuggestRef.value?.move(event.key === 'ArrowDown' ? 1 : -1); return; }
-    if (event.key === 'Escape') { event.preventDefault(); closeTopicPanels(); return; }
-    if (event.key === 'Enter' && topicSuggestRef.value?.selectActive()) { event.preventDefault(); return; }
-  }
-  if (event.key === 'Backspace' || event.key === 'Delete') {
-    if (deleteTopicOccurrence(event.key === 'Backspace' ? 'backward' : 'forward')) { event.preventDefault(); return; }
-  }
-  if (event.key === 'Enter' && !event.isComposing) { event.preventDefault(); insertAtCursor('\n'); }
-}
-
-function handleEditorPaste(event: ClipboardEvent) {
-  event.preventDefault();
-  insertAtCursor(event.clipboardData?.getData('text/plain') || '');
-}
-
-function handleEditorCopy(event: ClipboardEvent) {
-  const selection = window.getSelection();
-  if (!selection?.rangeCount || !messageInput.value?.contains(selection.anchorNode)) return;
-  event.preventDefault();
-  event.clipboardData?.setData('text/plain', editorText(selection.getRangeAt(0).cloneContents()));
-}
-
-function handleEditorCut(event: ClipboardEvent) {
-  handleEditorCopy(event);
-  const selection = window.getSelection();
-  if (!selection?.rangeCount) return;
-  selection.getRangeAt(0).deleteContents();
-  syncEditor();
-}
-
-function insertEmoji(name: string) {
-  addRecent(name);
-  insertPublishText(isSystemEmoji(name) ? name : `[${name}]`);
-}
-
-function selectFavoritePicture(picture: EmojiPicture) {
-  if (submitting.value || processingMedia.value || videoAttachment.value) return;
-  if (selectedFavoriteUrls.value.includes(picture.url)) { showToast('已经添加了', 'info'); return; }
-  if (publishMode.value !== 'article' && images.value.length >= MAX_IMAGES) {
-    errorMessage.value = `最多只能添加 ${MAX_IMAGES} 张图片`;
-    return;
-  }
-  const image: PublishImage = { url: picture.url, preview: picture.url };
-  if (publishMode.value === 'article') articleComposer.value?.insertPreparedPicture(image);
-  else images.value.push(image);
-}
-
-function insertRecommendedTopic(title: string) {
-  closeTopicPanels();
-  insertPublishText(`#${title}# `);
-  if (publishMode.value !== 'article') topicInsertOffset.value = editorOffset();
-}
-
-function selectPublishTopic(topic: PublishTopic) {
-  topicRefresh.value++;
-  const range = topicTriggerRange.value;
-  closeTopicPanels();
-  if (publishMode.value === 'article') {
-    articleComposer.value?.insertTextAtCaret(`#${topic.title}# `);
-    return;
-  }
-  if (range) {
-    message.value = message.value.slice(0, range.start) + message.value.slice(range.end);
-    renderEditor(range.start);
-  }
-  insertAtCursor(`#${topic.title}# `, range?.start ?? topicInsertOffset.value);
-}
-
-async function insertAtMention() {
-  if (publishMode.value === 'article') {
-    mentionTriggerStart.value = null;
-    mentionQuery.value = '';
-    showMentionPanel.value = !showMentionPanel.value;
-    if (showMentionPanel.value) { closeTopicPanels(); showEmojiPanel.value = false; showMore.value = false; }
-    return;
-  }
-  if (previewMode.value) { previewMode.value = false; await nextTick(); renderEditor(); }
-  mentionInsertOffset.value = editorOffset();
-  mentionTriggerStart.value = null;
-  mentionQuery.value = '';
-  showMentionPanel.value = !showMentionPanel.value;
-  if (showMentionPanel.value) { closeTopicPanels(); showEmojiPanel.value = false; showMore.value = false; }
-}
-
-function selectMentionUsers(users: MentionUser[]) {
-  if (publishMode.value === 'article') {
-    articleComposer.value?.insertTextAtCaret(users.map((user) => `@${user.username} `).join(''));
-    showMentionPanel.value = false;
-    return;
-  }
-  const start = mentionTriggerStart.value;
-  if (start !== null) {
-    message.value = message.value.slice(0, start) + message.value.slice(mentionInsertOffset.value);
-    renderEditor(start);
-  }
-  insertAtCursor(users.map((user) => `@${user.username} `).join(''), start ?? mentionInsertOffset.value);
-  showMentionPanel.value = false;
-  mentionTriggerStart.value = null;
-}
-
-function insertPublishText(text: string) {
-  if (publishMode.value === 'article') articleComposer.value?.insertTextAtCaret(text);
-  else insertAtCursor(text);
-}
-
-function toggleEmojiPanel() {
-  showEmojiPanel.value = !showEmojiPanel.value;
-  if (showEmojiPanel.value) { closeTopicPanels(); showMentionPanel.value = false; showMore.value = false; }
-}
-
-async function toggleTopicPanel() {
-  const open = !showTopicPanel.value;
-  closeTopicPanels();
-  if (!open) return;
-  if (publishMode.value !== 'article') {
-    if (previewMode.value) { previewMode.value = false; await nextTick(); renderEditor(); }
-    topicInsertOffset.value = editorOffset();
-  }
-  showTopicPanel.value = true;
-  showEmojiPanel.value = false;
-  showMentionPanel.value = false;
-  showMore.value = false;
-}
-
-function toggleMorePanel() {
-  showMore.value = !showMore.value;
-  if (showMore.value) { showEmojiPanel.value = false; closeTopicPanels(); showMentionPanel.value = false; }
-}
-
-function triggerImageUpload() {
-  if (publishMode.value === 'article') {
-    articleComposer.value?.openImagePicker();
-    return;
-  }
-  if (images.value.length >= MAX_IMAGES) {
-    errorMessage.value = `最多只能添加 ${MAX_IMAGES} 张图片`;
-    return;
-  }
-  imageInputRef.value?.click();
-}
-
-// 图片入口也接受视频：选中视频时按视频动态处理，避免系统相册「图片与视频」入口选到视频后被拒绝。
-function isVideoLikeFile(file: File) {
-  return /^video\//i.test(file.type) || /\.(mov|mp4|m4v)$/i.test(file.name);
-}
-
-async function attachVideoFile(file: File, revision: number) {
-  const video = await preparePublishVideo(file);
-  if (revision !== openRevision || !appStore.isPublishOpen || !canAttachVideo.value) { URL.revokeObjectURL(video.preview); return; }
-  clearVideo();
-  videoAttachment.value = video;
-  showMore.value = false;
-}
-
-async function handleVideoSelected(event: Event) {
-  const input = event.target as HTMLInputElement, file = input.files?.[0]; input.value = '';
-  if (!file || !canAttachVideo.value || submitting.value || processingMedia.value || images.value.length) return;
-  videoPickerHint.value = '';
-  const revision = openRevision; processingMedia.value = true; errorMessage.value = '';
-  try { await attachVideoFile(file, revision); }
-  catch (error) { errorMessage.value = error instanceof Error ? error.message : String(error); }
-  finally { processingMedia.value = false; }
-}
-
-async function handleImageSelected(e: Event) {
-  const target = e.target as HTMLInputElement;
-  const files = target.files ? Array.from(target.files) : [];
-  target.value = '';
-  if (!files.length || submitting.value || processingMedia.value || videoAttachment.value) return;
-  videoPickerHint.value = '';
-  const revision = openRevision;
-  processingMedia.value = true;
-  errorMessage.value = '';
-  try {
-  const companions = await originalLiveCompanions(files);
-  if (revision !== openRevision) { showToast('已切换草稿，本次选择的图片已丢弃', 'info'); return; }
-  // 实况原片的动态文件只作为照片的伴生文件；其余视频按普通视频动态处理。
-  const companionFiles = new Set(companions.values());
-  const videoFiles = files.filter(file => isVideoLikeFile(file) && !companionFiles.has(file));
-  if (canAttachVideo.value && videoFiles.length > 1) {
-    errorMessage.value = '一次只能添加一个视频，请重新选择';
-    return;
-  }
-  for (const image of images.value) { if (image.liveIdentifier && !image.liveVideo && companions.has(image.liveIdentifier)) { image.liveVideo = companions.get(image.liveIdentifier); image.url = undefined; } }
-  const photoFiles = files.filter(file => !/\.(mov|mp4)$/i.test(file.name) && !isVideoLikeFile(file));
-  const remain = MAX_IMAGES - images.value.length;
-  let dropped = 0;
-  if (photoFiles.length > remain) errorMessage.value = `最多只能添加 ${MAX_IMAGES} 张图片`;
-  // 顺序读取保证选择顺序，某张图片出错时保留其他可用图片。
-  for (const file of photoFiles.slice(0, remain)) {
-    try { const image = await preparePublishImage(file); if (image.liveIdentifier && !image.liveVideo) image.liveVideo = companions.get(image.liveIdentifier); if (revision !== openRevision || !appStore.isPublishOpen) dropped++; else if (images.value.length < MAX_IMAGES) images.value.push(image); }
-    catch (failure) { errorMessage.value = `${file.name}：${failure instanceof Error ? failure.message : String(failure)}`; }
-  }
-  if (dropped) showToast(`已切换草稿，${dropped} 张解析完成的图片未添加`, 'info');
-  if (videoFiles.length) {
-    // 保留实况照片的伴生文件，单独选中的普通视频受当前发布模式限制。
-    if (isEditMode.value) errorMessage.value = '编辑已有动态时无法添加视频，请选择图片';
-    else if (!canAttachVideo.value) errorMessage.value = '当前发布类型不支持视频，请选择图片';
-    else if (photoFiles.length) errorMessage.value = '视频和图片不能同时发布，请分开选择';
-    else if (images.value.length) errorMessage.value = '视频和图片不能同时发布，请先移除已选图片';
-    else await attachVideoFile(videoFiles[0], revision);
-  } else if (!photoFiles.length && !companions.size) errorMessage.value = '所选文件既不是图片也不是可上传的视频，请重新选择';
-  } catch (failure) { errorMessage.value = failure instanceof Error ? failure.message : String(failure); } finally { processingMedia.value = false; }
-}
-
-// 保持照片的 DOM 标识稳定，排序时不因下标变化而重建图片和实况选项。
-const imageDragKeys = new WeakMap<PublishImage, string>();
-let imageDragSerial = 0;
-function imageDragKey(image: PublishImage): string {
-  let key = imageDragKeys.get(image);
-  if (!key) { key = String(++imageDragSerial); imageDragKeys.set(image, key); }
-  return key;
-}
-let imageDrag: { pointerId: number; key: string; x: number; y: number; scroll: HTMLElement | null; scrollTop: number; slots: DOMRect[]; active: boolean } | null = null;
-// 用指针事件避开桌面窗口的系统文件拖放处理，实况原片始终随照片一起移动。
-function beginImageDrag(event: PointerEvent, index: number) {
-  if (event.button !== 0 || submitting.value || processingMedia.value || (event.target as HTMLElement).closest('button, select, input')) return;
-  const grid = (event.currentTarget as HTMLElement).closest<HTMLElement>('.publish-media-preview');
-  if (!grid) return;
-  finishImageDrag();
-  const scroll = grid.closest<HTMLElement>('.publish-compose-scroll');
-  imageDrag = { pointerId: event.pointerId, key: imageDragKey(images.value[index]), x: event.clientX, y: event.clientY, scroll, scrollTop: scroll?.scrollTop ?? 0, slots: Array.from(grid.querySelectorAll<HTMLElement>('.media-item')).map(item => item.getBoundingClientRect()), active: false };
-  event.preventDefault();
-  document.addEventListener('pointermove', moveImageDrag, { passive: false });
-  document.addEventListener('pointerup', endImageDrag);
-  document.addEventListener('pointercancel', endImageDrag);
-  window.addEventListener('blur', finishImageDrag);
-}
-function moveImageDrag(event: PointerEvent) {
-  const drag = imageDrag;
-  if (!drag || event.pointerId !== drag.pointerId) return;
-  if (submitting.value) { finishImageDrag(); return; }
-  if (!drag.active && Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 6) return;
-  drag.active = true;
-  event.preventDefault();
-  const from = images.value.findIndex(image => imageDragKey(image) === drag.key);
-  const scrollDelta = (drag.scroll?.scrollTop ?? drag.scrollTop) - drag.scrollTop;
-  const pointerY = event.clientY + scrollDelta;
-  let to = drag.slots.findIndex(slot => event.clientX >= slot.left && event.clientX <= slot.right && pointerY >= slot.top && pointerY <= slot.bottom);
-  if (to < 0 && drag.slots.length) to = drag.slots.reduce((closest, slot, slotIndex) => {
-    const distance = Math.hypot(event.clientX - (slot.left + slot.right) / 2, pointerY - (slot.top + slot.bottom) / 2);
-    const closestSlot = drag.slots[closest];
-    return distance < Math.hypot(event.clientX - (closestSlot.left + closestSlot.right) / 2, pointerY - (closestSlot.top + closestSlot.bottom) / 2) ? slotIndex : closest;
-  }, 0);
-  if (from >= 0 && to >= 0 && from !== to) images.value = movePublishImage(images.value, from, to);
-  dragImageIndex.value = images.value.findIndex(image => imageDragKey(image) === drag.key);
-  // 窗口较小时靠近编辑区边缘滚动，继续拖动时能看到下面的图片。
-  if (drag.scroll) {
-    const bounds = drag.scroll.getBoundingClientRect();
-    if (event.clientY < bounds.top + 28) drag.scroll.scrollTop -= 16;
-    else if (event.clientY > bounds.bottom - 28) drag.scroll.scrollTop += 16;
-  }
-}
-function endImageDrag(event: PointerEvent) { if (event.pointerId === imageDrag?.pointerId) finishImageDrag(); }
-function finishImageDrag() {
-  imageDrag = null;
-  dragImageIndex.value = -1;
-  document.removeEventListener('pointermove', moveImageDrag);
-  document.removeEventListener('pointerup', endImageDrag);
-  document.removeEventListener('pointercancel', endImageDrag);
-  window.removeEventListener('blur', finishImageDrag);
-}
-async function uploadArticleImage(image: PublishImage): Promise<string> {
-  if (image.url) return image.url;
-  if (!image.file) throw new Error('图文中有图片尚未准备好，请重新选择');
-  const bytes = new Uint8Array(await image.file.arrayBuffer());
-  const liveVideo = image.liveEnabled && image.liveVideo ? new Uint8Array(await image.liveVideo.arrayBuffer()) : undefined;
-  const result = await CoolapkTauriAPI.uploadImage(bytes, image.file.name, image.file.type || 'image/jpeg', 'feed', undefined, liveVideo, image.hdr || 0);
-  image.url = resolveUploadedUrl(result?.data);
-  uploadedCount.value += 1;
-  return image.url;
-}
-
-function removeImage(index: number) {
-  if (submitting.value) return;
-  images.value.splice(index, 1);
-  if (!images.value.length) videoPickerHint.value = '';
-}
-
-function buildFinalMessage(): string {
-  const base = message.value.trim();
-  if (isEditMode.value) return message.value;
-  if (
-    settingsStore.settings.publishDeviceSignature &&
-    settingsStore.settings.deviceSignature &&
-    base.length > 0
-  ) {
-    return `${base}\n来自 ${settingsStore.settings.deviceSignature.trim()}`;
-  }
-  return base;
-}
-
-async function confirmSecondHandAgreement(): Promise<boolean> {
-  const agreement = await CoolapkTauriAPI.secondHandAgreement('check');
-  if (!agreement?.data?.needsAcceptance) return true;
-  const details = await CoolapkTauriAPI.secondHandAgreement('detail');
-  const message = typeof details?.data === 'string' ? htmlToPlainText(details.data, true).trim() : '';
-  if (!message) throw new Error('酷安未返回二手交易协议，请稍后重试');
-  const confirmed = await requestConfirmation({ title: '二手交易协议', message, confirmText: '同意并发布' });
-  if (!confirmed) return false;
-  if (draftAccount !== String(authStore.user?.uid || 'guest')) throw new Error('账号已切换，已停止发布');
-  await CoolapkTauriAPI.secondHandAgreement('accept');
-  return true;
-}
-
-async function handlePublish() {
-  // 设备指引弹窗覆盖期间不接受发布操作，避免在被遮挡的发布页上重复提交。
-  if (shuzilmGuideState.visible) return;
-  if (!canPublish.value || submitting.value || processingMedia.value || editLoading.value || editLoadError.value) return;
-  if ((publishMode.value === 'article' || isQuestion.value || isVote.value || isSecondHand.value) && !authStore.isLoggedIn) {
-    await closePublish();
-    if (!appStore.isPublishOpen) authStore.openLoginModal();
-    return;
-  }
-  const articleImages = [articleState.value.cover, ...articleState.value.blocks.filter((block) => block.type === 'image').map((block) => block.image)].filter((image): image is PublishImage => !!image);
-  const selectedImages = publishMode.value === 'article' ? articleImages : images.value;
-  if (selectedImages.some(image => image.liveEnabled && !image.liveVideo)) { errorMessage.value = '实况照片缺少原始动态文件，请同时选择原片及对应 MOV，或选择仅静态照片'; return; }
-  const missingImage = selectedImages.findIndex(image => !image.url && !image.file);
-  if (missingImage >= 0) { errorMessage.value = `第 ${missingImage + 1} 张图片缺少图片数据，请移除后重新选择该图片`; return; }
-  if (draftAccount !== String(authStore.user?.uid || 'guest')) { errorMessage.value = '账号已切换，请重新打开发帖页'; return; }
-
-  if (!isEditMode.value && !isQuestion.value && !isVote.value && !isSecondHand.value) {
-    const validation = validateProductPublish(publishTarget.value, productOptions.value, publishMode.value === 'article' ? articleImages.length : images.value.length);
-    if (validation) { errorMessage.value = validation; return; }
-  }
-
-  const proceedPublish = async () => {
-    if (submitting.value) return;
-    const publishRevision = openRevision;
-    const owner = String(authStore.user?.uid || 'guest');
-    submitting.value = true;
-    imageUploadTotal.value = uploadableImageCount.value;
-    uploadedCount.value = 0;
-    errorMessage.value = '';
-    try {
-      // 查询设备 ID 期间也保持发布按钮锁定，避免重复上传和发布。
-      if (!isEditMode.value && !settingsStore.settings.deviceFingerprint.deviceId?.trim() && !(await hasActiveShuzilmDeviceId())) {
-        openShuzilmGuide({ reason: 'missing_id', onConfirmContinue: () => { void proceedPublish(); } });
-        return;
-      }
-      if (isSecondHand.value && !(await confirmSecondHandAgreement())) return;
-      if (!isEditMode.value && publishMode.value === 'article') {
-        if (owner === 'guest' || owner !== draftAccount) throw new Error('账号已切换，已停止发布');
-        checkingArticle.value = true;
-        const check = await CoolapkTauriAPI.checkArticleToFeed(buildArticlePreflightMessage(articleState.value), publishTarget.value?.type === 'apk', owner);
-        checkingArticle.value = false;
-        if (publishRevision !== openRevision || !appStore.isPublishOpen) return;
-        if (check?.code !== 200) throw new Error(check?.message || '无法检查图文内容，请稍后重试');
-        const converts = check.data?.isArticleToFeed;
-        if (![true, false, 'true', 'false', 1, 0, '1', '0'].includes(converts)) throw new Error('酷安未返回图文发布类型，请稍后重试');
-        if ([true, 'true', 1, '1'].includes(converts)) {
-          const confirmed = await requestConfirmation({ title: '内容过少', message: '当前图文内容较少，发布后会变为普通动态。你可以返回修改，补充图片或文字。', confirmText: '发布动态', cancelText: '返回修改' });
-          if (!confirmed) return;
-        }
-        if (publishRevision !== openRevision || !appStore.isPublishOpen) return;
-        if (owner !== String(authStore.user?.uid || 'guest')) throw new Error('账号已切换，已停止发布');
-      }
-      uploadingImages.value = uploadableImageCount.value > 0;
-      let pic = '';
-      let requestMessage = '';
-      let articleCoverUrl = '';
-      let articleImageUrls: Record<string, string> = {};
-      if (publishMode.value !== 'article' && videoAttachment.value && !videoAttachment.value.mediaUrl) {
-        uploadingVideo.value = true;
-        const video = videoAttachment.value;
-        const result = await CoolapkTauriAPI.uploadPublishVideo(new Uint8Array(await video.file.arrayBuffer()), video.file.name, new Uint8Array(await video.cover.arrayBuffer()), video.duration);
-        if (!result?.data?.mediaUrl || !result?.data?.mediaInfo) throw new Error(result?.message || '视频上传未返回结果');
-        video.mediaUrl = result.data.mediaUrl; video.mediaInfo = result.data.mediaInfo;
-        uploadingVideo.value = false;
-      }
-      if (publishMode.value === 'article') {
-        articleImageUrls = {};
-        if (articleState.value.cover) articleCoverUrl = await uploadArticleImage(articleState.value.cover);
-        for (const block of articleState.value.blocks) {
-          if (block.type === 'image') articleImageUrls[block.id] = await uploadArticleImage(block.image);
-        }
-        requestMessage = buildPublishArticleMessage(articleState.value, { cover: articleCoverUrl || null, images: articleImageUrls });
-      } else if (images.value.length > 0) {
-        const urls: string[] = [];
-        for (const img of images.value) {
-          if (img.url) { urls.push(img.url); continue; }
-          if (img.file) {
-            const bytes = new Uint8Array(await img.file.arrayBuffer());
-            const contentType = img.file.type || 'image/jpeg';
-            const video = img.liveEnabled && img.liveVideo ? new Uint8Array(await img.liveVideo.arrayBuffer()) : undefined;
-            const res = await CoolapkTauriAPI.uploadImage(bytes, img.file.name, contentType, 'feed', undefined, video, img.hdr || 0);
-            img.url = resolveUploadedUrl(res?.data);
-            urls.push(img.url);
-            uploadedCount.value += 1;
-          }
-        }
-        pic = urls.join(',');
-        requestMessage = buildFinalMessage();
-      } else {
-        requestMessage = buildFinalMessage();
-      }
-
-      const executeCreate = async (postToken?: string) => {
-        if (draftAccount !== String(authStore.user?.uid || 'guest')) throw new Error('账号已切换，已停止发布');
-        if (appStore.editFeedTarget) {
-          const editOptions: PublishOptions | undefined = publishMode.value === 'article'
-            ? { htmlArticle: true, messageTitle: articleState.value.title, messageCover: articleCoverUrl }
-            : undefined;
-          return await CoolapkTauriAPI.updateFeed(String(appStore.editFeedTarget.id), requestMessage, pic, postToken, editOptions);
-        }
-        if (isSecondHand.value) {
-          const listing = secondHandDraft.value;
-          return await CoolapkTauriAPI.createFeed(requestMessage, pic || undefined, postToken, {
-            secondHand: { ...listing, link: extractSecondHandUrl(listing.link) },
-            includeDeviceModel: includeDeviceModel.value,
-          });
-        }
-        if (isQuestion.value || isVote.value) {
-          return await CoolapkTauriAPI.createFeed(requestMessage, pic || undefined, postToken, {
-            ...(isVote.value ? { vote: votePayload.value } : { questionTitle: normalizedQuestionTitle.value }),
-            includeDeviceModel: includeDeviceModel.value,
-            ...(videoAttachment.value ? { mediaUrl: videoAttachment.value.mediaUrl, mediaInfo: videoAttachment.value.mediaInfo } : {}),
-          });
-        }
-        const options: PublishOptions = {
-          targetType: publishTarget.value?.type || '',
-          targetId: publishTarget.value?.id || '',
-          visibleStatus: visibleStatus.value,
-          ...(publishMode.value === 'article'
-            ? { htmlArticle: true, messageTitle: articleState.value.title, messageCover: articleCoverUrl }
-            : { largeCover: largeCover.value && !['3', '4'].includes(productOptions.value.subTypeId || '') }),
-          ...productOptions.value,
-          ...extraOptions.value,
-          includeDeviceModel: includeDeviceModel.value,
-          ...(publishMode.value === 'feed' && videoAttachment.value ? { mediaUrl: videoAttachment.value.mediaUrl, mediaInfo: videoAttachment.value.mediaInfo } : {}),
-        };
-        return await CoolapkTauriAPI.createFeed(requestMessage, pic || undefined, postToken, options);
-      };
-
-      let res: any;
-      try {
-        res = await executeCreate();
-      } catch (err: any) {
-        const captchaParams = extractCaptchaParamsFromError(err);
-        if (captchaParams?.captchaId) {
-          const token = await verifyWithCaptcha(captchaParams.captchaId);
-          res = await executeCreate(token);
-        } else if (isRiskControlError(err)) {
-          errorMessage.value = isWebBuild
-            ? `酷安拒绝了本次${isEditMode.value ? '修改' : '发布'}请求，提示网络或设备环境异常。编辑内容已保留。`
-            : `酷安服务端风控拦截（需官方设备认证），${isEditMode.value ? '修改' : '发布'}失败`;
-          if (isWebBuild) return;
-          openShuzilmGuide({
-            reason: 'risk_controlled',
-            message: '请求被酷安服务端拦截。请到设备信息设置粘贴手机官方酷安复制的设备日志，保存后重试。',
-            onConfirmContinue: () => {
-              errorMessage.value = '';
-              void proceedPublish();
-            },
-          });
-          return;
-        } else {
-          throw err;
-        }
-      }
-
-      if (res && res.code !== 200) {
-        const captchaParams = extractCaptchaParamsFromResponse(res);
-        if (captchaParams?.captchaId) {
-          const token = await verifyWithCaptcha(captchaParams.captchaId);
-          res = await executeCreate(token);
-        } else if (isRiskControlError(res)) {
-          errorMessage.value = isWebBuild
-            ? `酷安拒绝了本次${isEditMode.value ? '修改' : '发布'}请求，提示网络或设备环境异常。编辑内容已保留。`
-            : `酷安服务端风控拦截（需官方设备认证），${isEditMode.value ? '修改' : '发布'}失败`;
-          if (isWebBuild) return;
-          openShuzilmGuide({
-            reason: 'risk_controlled',
-            message: '请求被酷安服务端拦截。请到设备信息设置粘贴手机官方酷安复制的设备日志，保存后重试。',
-            onConfirmContinue: () => {
-              errorMessage.value = '';
-              void proceedPublish();
-            },
-          });
-          return;
-        }
-      }
-
-      if (res && res.code === 200) {
-        if (appStore.editFeedTarget) {
-          const updatedPictures = pic ? pic.split(',') : [];
-          if (publishMode.value === 'article') {
-            const articleSummary = articleState.value.blocks
-              .flatMap((block) => block.type === 'text' && block.text.trim() ? [block.text] : [])
-              .join('\n');
-            Object.assign(appStore.editFeedTarget, {
-              title: articleState.value.title,
-              // Feed cards display the API's plain-text summary. Keep the serialized
-              // ArticleModel in raw_output for article thumbnails and future editing.
-              message: articleSummary,
-              messageRawInput: requestMessage,
-              message_raw_input: requestMessage,
-              messageRawOutput: requestMessage,
-              message_raw_output: requestMessage,
-              messageTitle: articleState.value.title,
-              message_title: articleState.value.title,
-              messageCover: articleCoverUrl,
-              message_cover: articleCoverUrl,
-              isHtmlArticle: 1,
-              is_html_article: 1,
-              // FeedArticle thumbnails are sourced from ArticleModel.image entries,
-              // not the ordinary feed pic array.
-              pics: [],
-              picArr: [],
-              imageUriList: [],
-              pic: '',
-              isModified: 1,
-            });
-          } else {
-            Object.assign(appStore.editFeedTarget, { message: buildFinalMessage(), messageRawInput: buildFinalMessage(), message_raw_output: buildFinalMessage(), pics: updatedPictures, picArr: updatedPictures, imageUriList: updatedPictures, pic, isModified: 1 });
-          }
-        } else {
-          clearTimeout(draftTimer);
-          await deleteFullPublishDraft(draftAccount, draftId.value);
-          draftId.value = '';
-        }
-        const publishedId = (isQuestion.value || isVote.value || isSecondHand.value) ? res.data?.id : null;
-        if (publishedId) {
-          const location = isQuestion.value ? questionLocation(String(publishedId)) : { name: 'FeedDetail', params: { feedId: String(publishedId) } };
-          showToast(`${publishModeLabel.value}已发布`, 'success');
-          appStore.closePublish();
-          void router.push(location);
-          return;
-        }
-        message.value = '';
-        images.value = []; clearVideo();
-        articleState.value = emptyArticle();
-        // 给用户明确反馈后延迟关闭
-        errorMessage.value = '';
-        const successTip = document.createElement('div');
-        successTip.className = 'publish-success-tip';
-        successTip.textContent = isEditMode.value ? '修改成功！' : '发布成功！';
-        document.body.appendChild(successTip);
-        setTimeout(() => successTip.remove(), 1500);
-        setTimeout(() => {
-          appStore.closePublish();
-        }, 600);
-      } else {
-        errorMessage.value = res?.message || `${isEditMode.value ? '修改' : '发布'}${publishModeLabel.value}失败`;
-      }
-    } catch (err: any) {
-      errorMessage.value = typeof err === 'string' ? err : (err?.message || `${isEditMode.value ? '修改' : '发布'}${publishModeLabel.value}服务异常`);
-      // 失败时保持弹窗打开并聚焦输入框，便于用户修改重试
-      nextTick(() => messageInput.value?.focus());
-    } finally {
-      checkingArticle.value = false;
-      uploadingImages.value = false; uploadingVideo.value = false;
-      submitting.value = false;
-    }
-  };
-
-  await proceedPublish();
-}
+onBeforeUnmount(cleanupDraftOnUnmount);
 </script>
 
 <style scoped>
