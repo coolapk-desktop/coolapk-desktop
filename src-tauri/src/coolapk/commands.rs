@@ -807,6 +807,7 @@ pub async fn get_image_data_url(
     url: String,
     cache_dir: Option<String>,
     cache_ttl_days: Option<u64>,
+    image_fallback_ip: Option<String>,
 ) -> Result<String, String> {
     let cache_file = image_cache_file(&app, cache_dir.as_deref(), &url)?;
     let ttl_days = cache_ttl_days.unwrap_or(7);
@@ -815,7 +816,13 @@ pub async fn get_image_data_url(
         return Ok(cached);
     }
 
-    let data_url = state.client.get_image_data_url(&url).await?;
+    #[cfg(desktop)]
+    let data_url = super::image_fallback::load(&state.client, &url, image_fallback_ip.as_deref()).await?;
+    #[cfg(not(desktop))]
+    let data_url = {
+        let _ = image_fallback_ip;
+        state.client.get_image_data_url(&url).await?
+    };
     // 写缓存失败不能影响图片显示，网络请求成功后始终优先返回图片。
     let _ = write_image_cache(&cache_file, &data_url).await;
     Ok(data_url)

@@ -248,6 +248,7 @@ const defaultSettings: AppSettings = {
   updateDownloadProxy: DEFAULT_UPDATE_DOWNLOAD_PROXY,
   updateDownloadCustomProxy: '',
   networkProxyUrl: '',
+  imageFallbackIp: '',
   notifyDownloadComplete: true,
   updateChannel: 'stable',
   experimentalFeatures: false,
@@ -427,6 +428,7 @@ export function normalizeSettings(value: unknown): AppSettings {
   result.updateDownloadCustomProxy = normalizeUpdateCustomProxy(source.updateDownloadCustomProxy);
   // 旧版下载代理升级为全局代理，已有全局地址始终优先。
   result.networkProxyUrl = readString(source.networkProxyUrl, readString(source.proxyUrl, result.networkProxyUrl));
+  result.imageFallbackIp = readString(source.imageFallbackIp, '').trim();
   result.notifyDownloadComplete = readBoolean(source.notifyDownloadComplete, result.notifyDownloadComplete);
   result.experimentalFeatures = readBoolean(source.experimentalFeatures, result.experimentalFeatures);
   if (!result.experimentalFeatures && result.updateChannel === 'beta') result.updateChannel = 'stable';

@@ -162,6 +162,7 @@ async function loadImage(url: string | undefined, directError?: Event) {
       CoolapkTauriAPI.getImageDataUrl(resourceUrl, {
         cacheDir: settingsStore.settings.cachePath,
         cacheTtlDays: settingsStore.settings.cacheTtlDays,
+        imageFallbackIp: settingsStore.settings.networkProxyUrl ? undefined : settingsStore.settings.imageFallbackIp,
       })
     ));
     if (sequence !== loadSequence) return;
