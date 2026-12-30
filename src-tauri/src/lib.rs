@@ -1688,6 +1688,8 @@ pub fn run() {
             send_sms_vcode,
             login_by_mobile,
             get_image_data_url,
+            #[cfg(desktop)]
+            coolapk::image_fallback::get_image_fallback_stats,
             save_image,
             save_file,
             save_image_data_url,
