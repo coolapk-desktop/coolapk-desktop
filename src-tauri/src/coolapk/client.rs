@@ -4663,7 +4663,7 @@ impl CoolapkClient {
     }
 
     /// 图片代理与通用文件下载共用认证、来源站点和网络策略。
-    fn resource_request(&self, source_url: &str, upgrade_http: bool, redirects: SessionPolicy) -> Result<reqwest::RequestBuilder, String> {
+    pub(super) fn resource_request(&self, source_url: &str, upgrade_http: bool, redirects: SessionPolicy) -> Result<reqwest::RequestBuilder, String> {
         let mut url =
             reqwest::Url::parse(source_url).map_err(|e| format!("invalid image URL: {e}"))?;
         let scheme = url.scheme().to_ascii_lowercase();
@@ -4721,11 +4721,7 @@ impl CoolapkClient {
             } else {
                 "https://www.coolapk.com/"
             };
-            session(url.as_str(), redirects)?
-                .get(url)
-                .timeout(std::time::Duration::from_secs(12))
-                .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
-                .header("Referer", referer)
+            Self::cdn_request(&session(url.as_str(), redirects)?, url, referer)
         };
 
         if let Ok(guard) = self.user_cookie.read() {
@@ -4764,6 +4760,13 @@ impl CoolapkClient {
         Ok((mime_type, disposition, final_url))
     }
 
+    pub(super) fn cdn_request(client: &Client, url: reqwest::Url, referer: &str) -> reqwest::RequestBuilder {
+        client.get(url)
+            .timeout(std::time::Duration::from_secs(12))
+            .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
+            .header("Referer", referer)
+    }
+
     pub async fn get_image_data_url(&self, source_url: &str) -> Result<String, String> {
         self.image_data_url(source_url, SessionPolicy::Follow).await
     }
@@ -4791,11 +4794,15 @@ impl CoolapkClient {
 
     async fn image_data_url(&self, source_url: &str, redirects: SessionPolicy) -> Result<String, String> {
         let source = reqwest::Url::parse(source_url).map_err(|error| error.to_string())?;
-        let host = source.host_str().unwrap_or_default();
-        let mut response = self.resource_request(source_url, true, redirects)?
+        let response = self.resource_request(source_url, true, redirects)?
             .send()
             .await
             .map_err(|e| format!("failed to fetch image: {e}"))?;
+        Self::read_image_response(&source, response).await
+    }
+
+    pub(super) async fn read_image_response(source: &reqwest::Url, mut response: reqwest::Response) -> Result<String, String> {
+        let host = source.host_str().unwrap_or_default();
         let status = response.status();
         let content_type = response
             .headers()
@@ -4808,7 +4815,8 @@ impl CoolapkClient {
         }
         // 诊断 ZIP 仅允许酷安 feed 原始附件地址，其他图片请求维持原有类型限制。
         let diagnostic_zip = host == "image.coolapk.com"
-            && reqwest::Url::parse(source_url).map(|source| source.path().starts_with("/feed/") && source.path().to_ascii_lowercase().ends_with(".zip") && source.query().is_none() && source.fragment().is_none()).unwrap_or(false)
+            && source.path().starts_with("/feed/") && source.path().to_ascii_lowercase().ends_with(".zip")
+            && source.query().is_none() && source.fragment().is_none()
             && matches!(content_type.split(';').next().unwrap_or("").trim(), "application/zip" | "application/x-zip-compressed" | "application/octet-stream");
         if !content_type.starts_with("image/") && !diagnostic_zip {
             return Err(format!("unexpected image content type: {content_type}"));

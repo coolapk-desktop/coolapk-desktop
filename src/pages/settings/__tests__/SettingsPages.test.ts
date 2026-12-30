@@ -577,6 +577,30 @@ describe('设置页面交互', () => {
     expect(mocks.getCacheInfo).toHaveBeenCalled();
   });
 
+  it('桌面图片备用节点默认关闭，拒绝非公网地址，启用代理时暂停', async () => {
+    vi.mocked(isTauri).mockReturnValueOnce(true);
+    const { wrapper, settings } = mountPage(NetworkSettingsPage);
+    try {
+      const input = wrapper.get('#image-fallback-ip');
+      expect(settings.settings.imageFallbackIp).toBe('');
+      for (const value of ['127.0.0.1', '10.0.0.1', '192.168.1.1', '1.2.3.4:443', 'a.example']) {
+        await input.setValue(value);
+        expect(input.attributes('aria-invalid')).toBe('true');
+        expect(settings.settings.imageFallbackIp).toBe('');
+      }
+      await input.setValue(' 1.2.3.4 ');
+      expect(settings.settings.imageFallbackIp).toBe('1.2.3.4');
+      expect(normalizeSettings({ imageFallbackIp: '1.2.3.4' }).imageFallbackIp).toBe('1.2.3.4');
+      settings.settings.networkProxyUrl = 'http://127.0.0.1:7890';
+      await flushPromises();
+      expect(input.attributes('disabled')).toBeDefined();
+      settings.settings.networkProxyUrl = '';
+      await flushPromises();
+      await input.setValue('');
+      expect(settings.settings.imageFallbackIp).toBe('');
+    } finally { wrapper.unmount(); }
+  });
+
   it('网络页应用全局代理地址', async () => {
     const { wrapper, settings } = mountPage(NetworkSettingsPage);
     await flushPromises();

@@ -101,12 +101,34 @@
         <span>清空地址并应用可恢复默认连接。SOCKS4a / SOCKS5h 由代理解析域名。移动设备请填写设备可访问的代理地址；网页登录窗口使用设备的系统网络设置。</span>
       </p>
     </div>
+    <div v-if="showImageFallback" class="setting-group">
+      <h4 class="group-title">动态图片备用节点</h4>
+      <div class="setting-row">
+        <div class="row-info">
+          <label class="row-label" for="image-fallback-ip">备用 IPv4 地址</label>
+          <span id="image-fallback-help" class="row-sub">
+            仅填写可信 DNS 为 image.coolapk.com 返回的公网 IP，留空关闭。直连时，公开配图超过 1.5 秒未收到响应头才尝试备用节点，可能增加流量。
+          </span>
+        </div>
+        <input
+          id="image-fallback-ip" v-model.trim="draftIp" class="text-input"
+          placeholder="默认关闭" autocomplete="off" spellcheck="false"
+          aria-describedby="image-fallback-help" :aria-invalid="invalidIp"
+          :disabled="!!settingsStore.settings.networkProxyUrl"
+          @change="saveImageFallback" @keydown.enter="saveImageFallback"
+        />
+      </div>
+      <p v-if="settingsStore.settings.networkProxyUrl" class="tray-tip">启用客户端代理时暂停使用备用节点。</p>
+      <p v-else-if="invalidIp" class="error-tip" role="alert">请输入有效的公网 IPv4 地址。当前输入未保存。</p>
+    </div>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { invoke } from '@tauri-apps/api/core';
+import { invoke, isTauri } from '@tauri-apps/api/core';
+import { isWebBuild } from '../../api/runtime';
+import { isTouchMobilePlatform } from '../../utils/platform';
 import { useSettingsStore } from '../../stores/settings';
 import { useUnsavedChangesGuard } from '../../utils/useUnsavedChangesGuard';
 import AppButton from '../../components/common/AppButton.vue';
@@ -114,6 +136,24 @@ import AppButton from '../../components/common/AppButton.vue';
 type ProxyType = 'http' | 'https' | 'socks4' | 'socks4a' | 'socks5' | 'socks5h';
 const proxyTypes: ProxyType[] = ['http', 'https', 'socks4', 'socks4a', 'socks5', 'socks5h'];
 const settingsStore = useSettingsStore();
+const showImageFallback = !isWebBuild && isTauri() && !isTouchMobilePlatform();
+const draftIp = ref(settingsStore.settings.imageFallbackIp);
+const invalidIp = computed(() => {
+  if (!draftIp.value) return false;
+  const parts = draftIp.value.split('.');
+  if (parts.length !== 4 || parts.some(s => !/^(0|[1-9]\d{0,2})$/.test(s) || Number(s) > 255)) return true;
+  const [a, b, c] = parts.map(Number);
+  return a === 0 || a === 10 || a === 127 || a >= 224
+    || (a === 100 && b >= 64 && b <= 127) || (a === 169 && b === 254)
+    || (a === 172 && b >= 16 && b <= 31)
+    || (a === 192 && (b === 168 || (b === 0 && [0, 2].includes(c)) || (b === 88 && c === 99)))
+    || (a === 198 && (b === 18 || b === 19 || (b === 51 && c === 100)))
+    || (a === 203 && b === 0 && c === 113);
+});
+function saveImageFallback() {
+  if (!invalidIp.value) settingsStore.settings.imageFallbackIp = draftIp.value;
+}
+
 function parseProxyUrl(value: string): { type: ProxyType; address: string } {
   const match = value.match(/^([a-z0-9]+):\/\/(.*)$/i);
   const type = match?.[1]?.toLowerCase() as ProxyType;

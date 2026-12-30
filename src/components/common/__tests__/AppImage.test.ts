@@ -48,6 +48,25 @@ describe('AppImage', () => {
   });
   afterEach(() => { mocks.web = false; vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
+  it('传递图片备用节点时保留高清地址，启用代理后不再传递', async () => {
+    const { settings } = useSettingsStore();
+    settings.imageFallbackIp = '1.2.3.4';
+    const src = 'https://image.coolapk.com/feed/first.jpg.m.jpg';
+    const wrapper = mount(AppImage, { props: { src } });
+    try {
+      await flushPromises();
+      expect(mocks.getImageDataUrl).toHaveBeenCalledWith(src, expect.objectContaining({ imageFallbackIp: '1.2.3.4' }));
+      settings.networkProxyUrl = 'http://127.0.0.1:7890';
+      const next = 'https://image.coolapk.com/feed/second.jpg.m.jpg';
+      await wrapper.setProps({ src: next });
+      await flushPromises();
+      expect(mocks.getImageDataUrl).toHaveBeenLastCalledWith(next, expect.objectContaining({ imageFallbackIp: undefined }));
+    } finally {
+      settings.networkProxyUrl = settings.imageFallbackIp = '';
+      wrapper.unmount();
+    }
+  });
+
   it('Web 先直载公开图片，失败后只请求一次代理', async () => {
     mocks.web = true;
     const src = 'https://image.coolapk.com/feed/web.jpg';

@@ -10,6 +10,11 @@ fn proxy_url() -> &'static RwLock<Option<String>> { PROXY_URL.get_or_init(|| RwL
 
 pub(crate) fn generation() -> u64 { GENERATION.load(Ordering::SeqCst) }
 
+#[cfg(desktop)]
+pub(super) fn is_direct() -> bool {
+    proxy_url().read().is_ok_and(|value| value.is_none())
+}
+
 pub(crate) fn configure(builder: reqwest::ClientBuilder) -> reqwest::ClientBuilder {
     let configured = proxy_url().read().ok().and_then(|value| value.clone());
     match configured {

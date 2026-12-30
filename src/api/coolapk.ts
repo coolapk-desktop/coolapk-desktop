@@ -1706,12 +1706,13 @@ export class CoolapkTauriAPI {
 
   static async getImageDataUrl(
     url: string,
-    options?: { cacheDir?: string; cacheTtlDays?: number }
+    options?: { cacheDir?: string; cacheTtlDays?: number; imageFallbackIp?: string }
   ) {
     return await invoke<string>('get_image_data_url', {
       url,
       cacheDir: options?.cacheDir || '',
       cacheTtlDays: options?.cacheTtlDays ?? 7,
+      ...(!isWebBuild && options?.imageFallbackIp ? { imageFallbackIp: options.imageFallbackIp } : {}),
     });
   }
 

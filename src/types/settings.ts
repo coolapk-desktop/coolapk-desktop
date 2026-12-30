@@ -247,6 +247,7 @@ export interface AppSettings {
   updateDownloadProxy: UpdateDownloadProxy;
   updateDownloadCustomProxy: string;
   networkProxyUrl: string;
+  imageFallbackIp: string;
   notifyDownloadComplete: boolean;
   updateChannel: UpdateChannel;
   experimentalFeatures: boolean;
