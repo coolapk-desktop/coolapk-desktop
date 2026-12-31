@@ -894,6 +894,79 @@ fn test_oss_image_url_uses_prepare_prefix_and_file_name() {
 }
 
 #[test]
+fn test_oss_upload_bucket_and_prefix_match_apk_rules() {
+    // 个人主页背景图和店铺封面（dir = cover）必须走 avatar 桶，与官方 OssHelper.kt 保持一致。
+    assert_eq!(resolve_oss_upload_bucket("cover"), "avatar");
+    assert_eq!(default_oss_image_prefix("avatar"), "http://avatar.coolapk.com");
+
+    // 私信图片走 message 桶，动态/封面/应用集/表情包等走 image 桶。
+    assert_eq!(resolve_oss_upload_bucket("message"), "message");
+    for dir in [
+        "feed",
+        "feed_cover",
+        "feed_image",
+        "feed_report",
+        "feed_emoji_picture",
+        "feed_tag",
+        "feed_product_album",
+        "picture",
+        "album",
+        "apk_logo",
+        "back_list",
+        "goods_cover",
+    ] {
+        assert_eq!(resolve_oss_upload_bucket(dir), "image", "dir={dir}");
+    }
+    assert_eq!(default_oss_image_prefix("image"), "http://image.coolapk.com");
+}
+
+#[test]
+fn test_oss_callback_headers_and_process_body_match_apk() {
+    let (cb, cb_var) = build_oss_callback_headers(
+        &json!({ "callbackUrl": "https://api2.coolapk.com/v6/callback/custom?x=1" }),
+        true,
+    );
+    let decoded_cb: Value = serde_json::from_slice(&BASE64.decode(cb).unwrap()).unwrap();
+    let decoded_var: Value = serde_json::from_slice(&BASE64.decode(cb_var).unwrap()).unwrap();
+    assert_eq!(
+        decoded_cb["callbackUrl"],
+        "https://api2.coolapk.com/v6/callback/custom?x=1"
+    );
+    assert_eq!(decoded_cb["callbackHost"], "api2.coolapk.com");
+    assert_eq!(decoded_cb["callbackBodyType"], "application/json");
+    assert_eq!(decoded_var["x:var1"], "true");
+
+    let (default_cb, default_var) = build_oss_callback_headers(&json!({}), false);
+    let decoded_default: Value = serde_json::from_slice(&BASE64.decode(default_cb).unwrap()).unwrap();
+    let decoded_default_var: Value =
+        serde_json::from_slice(&BASE64.decode(default_var).unwrap()).unwrap();
+    assert_eq!(decoded_default["callbackHost"], "api.coolapk.com");
+    assert!(decoded_default["callbackUrl"]
+        .as_str()
+        .unwrap()
+        .contains("/v6/callback/mobileOssUploadSuccessCallback"));
+    assert_eq!(decoded_default_var["x:var1"], "false");
+
+    let persist_body =
+        build_oss_image_persist_body("coolapk-avatar", "cover/a.png.s.jpg", "resize,w_720");
+    assert!(persist_body.starts_with("x-oss-process=image/resize,w_720|sys/saveas,o_"));
+    assert!(persist_body.contains(&format!(
+        ",b_{}",
+        BASE64.encode(b"coolapk-avatar")
+    )));
+    let prefixed = build_oss_image_persist_body("b", "k", "image/resize,w_720");
+    assert!(prefixed.starts_with("x-oss-process=image/resize,w_720|sys/"));
+
+    assert!(check_oss_callback_response("").is_ok());
+    assert!(check_oss_callback_response(r#"{"Status":"OK"}"#).is_ok());
+    assert!(check_oss_callback_response(r#"{"status":1,"data":"ok"}"#).is_ok());
+    assert_eq!(
+        check_oss_callback_response(r#"{"status":-1,"message":"图片违规"}"#).unwrap_err(),
+        "图片违规"
+    );
+}
+
+#[test]
 fn test_image_resolution_reads_png_dimensions() {
     let mut png_header = vec![
         0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,

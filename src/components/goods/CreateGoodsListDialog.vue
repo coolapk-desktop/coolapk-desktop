@@ -172,7 +172,7 @@ async function handleCoverSelected(e: Event) {
     const bytes = new Uint8Array(await file.arrayBuffer());
     const contentType = file.type || 'image/jpeg';
     const fileName = file.name || `cover.${contentType.split('/')[1] || 'jpg'}`;
-    const res = await CoolapkTauriAPI.uploadImage(bytes, fileName, contentType, 'cover');
+    const res = await CoolapkTauriAPI.uploadImage(bytes, fileName, contentType, 'feed_cover');
     const uploaded: any = res?.data || res;
     const url = typeof uploaded === 'string' ? uploaded : (uploaded?.url || uploaded?.data || uploaded?.pic || '');
     if (!url) {

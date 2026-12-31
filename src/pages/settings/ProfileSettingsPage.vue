@@ -624,6 +624,7 @@ async function handleCoverSelected(event: Event) {
   const uid = String(authStore.user?.uid || '');
   if (!uid || !file || !validateImage(file) || savingField.value) return;
   savingField.value = 'cover';
+  coverSaveError.value = '';
   try {
     const bytes = new Uint8Array(await file.arrayBuffer());
     const uploadResponse = await CoolapkTauriAPI.uploadImage(bytes, file.name, file.type || 'image/jpeg', 'cover');

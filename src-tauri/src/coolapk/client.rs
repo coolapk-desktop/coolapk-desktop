@@ -640,6 +640,113 @@ fn build_oss_image_url(prefix: &str, file_name: &str) -> Option<String> {
     }
 }
 
+/// 按官方 APK `OssHelper.kt` 规则将上传目录映射到 OSS 业务 Bucket。
+/// 例如个人主页背景图（`dir = "cover"`）必须进入 `avatar` 桶，否则
+/// `/v6/account/changeAvatarCover` 会因图片不在 `avatar.coolapk.com` 桶而返回“图片不存在”。
+fn resolve_oss_upload_bucket(dir: &str) -> &str {
+    match dir {
+        "cover" => "avatar",
+        "message" => "message",
+        "feed"
+        | "feed_cover"
+        | "feed_image"
+        | "feed_report"
+        | "feed_emoji_picture"
+        | "feed_tag"
+        | "feed_product_album"
+        | "picture"
+        | "album"
+        | "apk_logo"
+        | "back_list"
+        | "goods_cover" => "image",
+        other => other,
+    }
+}
+
+fn default_oss_image_prefix(upload_bucket: &str) -> &'static str {
+    match upload_bucket {
+        "avatar" => "http://avatar.coolapk.com",
+        _ => "http://image.coolapk.com",
+    }
+}
+
+/// 按官方 APK `OssHelper.kt` 生成 `x-oss-callback` 和 `x-oss-callback-var`，
+/// 优先使用服务端下发的 `uploadPrepareInfo.callbackUrl`，缺失时回退默认回调地址。
+fn build_oss_callback_headers(prepare_info: &Value, has_process: bool) -> (String, String) {
+    use base64::Engine;
+    const DEFAULT_CALLBACK_URL: &str =
+        "https://api.coolapk.com/v6/callback/mobileOssUploadSuccessCallback?checkArticleCoverResolution=0";
+    let callback_url = prepare_info
+        .get("callbackUrl")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .unwrap_or(DEFAULT_CALLBACK_URL);
+    let callback_host = reqwest::Url::parse(callback_url)
+        .ok()
+        .and_then(|url| url.host_str().map(str::to_string))
+        .filter(|host| !host.is_empty())
+        .unwrap_or_else(|| "api.coolapk.com".to_string());
+    let callback_json = json!({
+        "callbackUrl": callback_url,
+        "callbackHost": callback_host,
+        "callbackBodyType": "application/json",
+        "callbackBody": "{\"bucket\":${bucket},\"object\":${object},\"hasProcess\":${x:var1}}",
+    });
+    let callback_var_json = json!({
+        "x:var1": if has_process { "true" } else { "false" },
+    });
+    let callback = base64::engine::general_purpose::STANDARD.encode(callback_json.to_string());
+    let callback_var =
+        base64::engine::general_purpose::STANDARD.encode(callback_var_json.to_string());
+    (callback, callback_var)
+}
+
+/// 与阿里云 OSS SDK `OSSUtils.buildImagePersistentBody` 保持一致的持久化处理请求体。
+fn build_oss_image_persist_body(to_bucket: &str, to_object_key: &str, action: &str) -> String {
+    use base64::Engine;
+    let action_part = if action.starts_with("image/") {
+        action.to_string()
+    } else {
+        format!("image/{action}")
+    };
+    let mut body = format!("x-oss-process={action_part}|sys/");
+    if !to_bucket.is_empty() && !to_object_key.is_empty() {
+        let encoded_bucket = base64::engine::general_purpose::STANDARD.encode(to_bucket.as_bytes());
+        let encoded_key =
+            base64::engine::general_purpose::STANDARD.encode(to_object_key.as_bytes());
+        body.push_str(&format!("saveas,o_{encoded_key},b_{encoded_bucket}"));
+    }
+    body
+}
+
+/// 校验 OSS 回调返回的酷安 JSON，发现非成功业务状态时显式返回错误。
+fn check_oss_callback_response(body: &str) -> Result<(), String> {
+    let trimmed = body.trim();
+    if trimmed.is_empty() {
+        return Ok(());
+    }
+    let Ok(parsed) = serde_json::from_str::<Value>(trimmed) else {
+        return Ok(());
+    };
+    let Some(obj) = parsed.as_object() else {
+        return Ok(());
+    };
+    if let Some(status) = obj.get("status").and_then(Value::as_i64) {
+        if status != 1 {
+            let msg = obj
+                .get("message")
+                .or_else(|| obj.get("error"))
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .unwrap_or("OSS 上传回调校验失败");
+            return Err(msg.to_string());
+        }
+    }
+    Ok(())
+}
+
 fn image_resolution(image_bytes: &[u8]) -> String {
     let dimensions = if image_bytes.starts_with(b"\x89PNG\r\n\x1a\n") && image_bytes.len() >= 24 {
         Some((
@@ -7937,12 +8044,12 @@ impl CoolapkClient {
 
         let (file_list, video_name) = build_publish_upload_files(image_bytes, file_name, live_video, hdr);
 
-        // 发动态/评论配图用 image/feed，私信图片用 message/message
-        let upload_bucket = if matches!(dir, "feed" | "feed_report" | "feed_emoji_picture" | "feed_tag") { "image" } else { dir }.to_string();
+        // 按官方 APK OssHelper 规则映射上传目录到业务 Bucket（cover -> avatar，feed/album 等 -> image，message -> message）
+        let upload_bucket = resolve_oss_upload_bucket(dir).to_string();
         let feed_type = if dir == "feed" { "feed" } else { "" }.to_string();
 
         let prepare_params = [
-            ("uploadBucket", upload_bucket),
+            ("uploadBucket", upload_bucket.clone()),
             ("uploadDir", dir.to_string()),
             ("is_anonymous", "0".to_string()),
             ("uploadFileList", file_list),
@@ -8017,14 +8124,13 @@ impl CoolapkClient {
             .and_then(|v| v.as_str())
             .unwrap_or("")
             .to_string();
-        // 官方 APK 用 uploadImagePrefix + uploadFileName 作为提交给 createFeed
+        // 官方 APK 用 uploadImagePrefix + uploadFileName 作为提交给业务接口
         // 的图片地址，而不是使用 OSS 回调正文中的地址。
         let upload_image_prefix = prepare_info
             .get("uploadImagePrefix")
             .and_then(|v| v.as_str())
             .filter(|prefix| !prefix.trim().is_empty())
-            // APK 的默认值是 http://image.coolapk.com；服务端的旧图地址也使用该主机。
-            .unwrap_or("http://image.coolapk.com")
+            .unwrap_or_else(|| default_oss_image_prefix(&upload_bucket))
             .trim_end_matches('/')
             .to_string();
         let end_point = prepare_info
@@ -8082,9 +8188,25 @@ impl CoolapkClient {
             .format("%a, %d %b %Y %H:%M:%S GMT")
             .to_string();
 
-        // 上传成功回调（与官方客户端一致）
-        let callback = "eyJjYWxsYmFja0JvZHlUeXBlIjoiYXBwbGljYXRpb25cL2pzb24iLCJjYWxsYmFja0hvc3QiOiJhcGkuY29vbGFway5jb20iLCJjYWxsYmFja1VybCI6Imh0dHBzOlwvXC9hcGkuY29vbGFway5jb21cL3Y2XC9jYWxsYmFja1wvbW9iaWxlT3NzVXBsb2FkU3VjY2Vzc0NhbGxiYWNrP2NoZWNrQXJ0aWNsZUNvdmVyUmVzb2x1dGlvbj0wJnZlcnNpb25Db2RlPTIxMDIwMzEiLCJjYWxsYmFja0JvZHkiOiJ7XCJidWNrZXRcIjoke2J1Y2tldH0sXCJvYmplY3RcIjoke29iamVjdH0sXCJoYXNQcm9jZXNzXCI6JHt4OnZhcjF9fSJ9";
-        let callback_var = "eyJ4OnZhcjEiOiJmYWxzZSJ9";
+        let process_actions: Vec<(String, String)> = prepare_info
+            .get("process")
+            .and_then(Value::as_object)
+            .map(|map| {
+                map.iter()
+                    .filter_map(|(action, suffix)| {
+                        let suffix = suffix.as_str()?;
+                        if action.trim().is_empty() || suffix.trim().is_empty() {
+                            return None;
+                        }
+                        Some((action.clone(), suffix.to_string()))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+
+        // 上传成功回调（与官方客户端一致，优先使用 uploadPrepareInfo.callbackUrl）
+        let (callback, callback_var) =
+            build_oss_callback_headers(prepare_info, !process_actions.is_empty());
 
         let resource = format!("/{}/{}", bucket, upload_file_name);
         let string_to_sign = format!(
@@ -8108,7 +8230,11 @@ impl CoolapkClient {
         } else {
             format!("https://{}", end_point)
         };
-        let oss_host = oss_host.replace("https://", "").replace("http://", "");
+        let oss_host = oss_host
+            .replace("https://", "")
+            .replace("http://", "")
+            .trim_end_matches('/')
+            .to_string();
         let oss_url = format!("https://{}.{}/{}", bucket, oss_host, upload_file_name);
 
         let mut oss_request = self
@@ -8118,8 +8244,8 @@ impl CoolapkClient {
             .header("Content-MD5", &content_md5_b64)
             .header("Content-Type", content_type)
             .header("Date", &now)
-            .header("x-oss-callback", callback)
-            .header("x-oss-callback-var", callback_var)
+            .header("x-oss-callback", &callback)
+            .header("x-oss-callback-var", &callback_var)
             .header("x-oss-security-token", &security_token)
             .body(image_bytes.to_vec());
 
@@ -8132,6 +8258,20 @@ impl CoolapkClient {
         if !oss_status.is_success() {
             return Err(format!("OSS 直传失败 (HTTP {}): {}", oss_status, &oss_body));
         }
+        check_oss_callback_response(&oss_body)?;
+
+        if !process_actions.is_empty() {
+            self.persist_oss_processed_images(
+                &bucket,
+                &oss_host,
+                &upload_file_name,
+                &access_key_id,
+                &access_key_secret,
+                &security_token,
+                &process_actions,
+            )
+            .await?;
+        }
 
         // 3. 按官方客户端的方式生成最终图片地址。OSS 回调只负责让酷安
         // 服务端登记文件，回调 JSON 不是 createFeed 的 pic 字段。
@@ -8139,6 +8279,95 @@ impl CoolapkClient {
             return Ok(json!({ "code": 200, "data": image_url }));
         }
         Err(format!("OSS 直传响应异常: {}", &oss_body))
+    }
+
+    /// 当服务端在 `uploadPrepareInfo.process` 中下发了图片衍生规格时，
+    /// 按官方 APK `OssHelper.kt` 执行 OSS `imagePersist` 并通过 `HEAD` 校验生成结果。
+    #[allow(clippy::too_many_arguments)]
+    async fn persist_oss_processed_images(
+        &self,
+        bucket: &str,
+        oss_host: &str,
+        object_key: &str,
+        access_key_id: &str,
+        access_key_secret: &str,
+        security_token: &str,
+        process_actions: &[(String, String)],
+    ) -> Result<(), String> {
+        use base64::Engine;
+        use hmac::{Hmac, Mac};
+        use sha1::Sha1;
+        type HmacSha1 = Hmac<Sha1>;
+
+        for (action, suffix) in process_actions {
+            let to_object_key = format!("{object_key}{suffix}");
+            let persist_body = build_oss_image_persist_body(bucket, &to_object_key, action);
+            let now = chrono::Utc::now()
+                .format("%a, %d %b %Y %H:%M:%S GMT")
+                .to_string();
+            let content_type = "application/x-www-form-urlencoded";
+            let resource = format!("/{bucket}/{object_key}?x-oss-process");
+            let string_to_sign = format!(
+                "POST\n\n{content_type}\n{now}\nx-oss-security-token:{security_token}\n{resource}"
+            );
+            let mut mac = HmacSha1::new_from_slice(access_key_secret.as_bytes())
+                .map_err(|e| e.to_string())?;
+            mac.update(string_to_sign.as_bytes());
+            let signature =
+                base64::engine::general_purpose::STANDARD.encode(mac.finalize().into_bytes());
+            let authorization = format!("OSS {access_key_id}:{signature}");
+            let persist_url = format!("https://{bucket}.{oss_host}/{object_key}?x-oss-process");
+
+            let persist_res = self
+                .api_client()?
+                .post(&persist_url)
+                .header("Authorization", &authorization)
+                .header("Content-Type", content_type)
+                .header("Date", &now)
+                .header("x-oss-security-token", security_token)
+                .body(persist_body)
+                .send()
+                .await
+                .map_err(|e| e.to_string())?;
+            let persist_status = persist_res.status();
+            if !persist_status.is_success() {
+                let err_body = persist_res.text().await.unwrap_or_default();
+                return Err(format!(
+                    "OSS 图片持久化处理失败 (HTTP {persist_status}): {err_body}"
+                ));
+            }
+
+            let head_now = chrono::Utc::now()
+                .format("%a, %d %b %Y %H:%M:%S GMT")
+                .to_string();
+            let head_resource = format!("/{bucket}/{to_object_key}");
+            let head_string_to_sign = format!(
+                "HEAD\n\n\n{head_now}\nx-oss-security-token:{security_token}\n{head_resource}"
+            );
+            let mut head_mac = HmacSha1::new_from_slice(access_key_secret.as_bytes())
+                .map_err(|e| e.to_string())?;
+            head_mac.update(head_string_to_sign.as_bytes());
+            let head_sig =
+                base64::engine::general_purpose::STANDARD.encode(head_mac.finalize().into_bytes());
+            let head_auth = format!("OSS {access_key_id}:{head_sig}");
+            let head_url = format!("https://{bucket}.{oss_host}/{to_object_key}");
+            let head_res = self
+                .api_client()?
+                .head(&head_url)
+                .header("Authorization", &head_auth)
+                .header("Date", &head_now)
+                .header("x-oss-security-token", security_token)
+                .send()
+                .await
+                .map_err(|e| e.to_string())?;
+            if !head_res.status().is_success() {
+                return Err(format!(
+                    "OSS 持久化产物校验失败 (HTTP {})",
+                    head_res.status()
+                ));
+            }
+        }
+        Ok(())
     }
 
     /// 视频使用与封面同一组 OSS 凭证，签名中不包含图片专用回调。
