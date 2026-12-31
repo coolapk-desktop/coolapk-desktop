@@ -120,6 +120,7 @@
       </div>
       <p v-if="settingsStore.settings.networkProxyUrl" class="tray-tip">启用客户端代理时暂停使用备用节点。</p>
       <p v-else-if="invalidIp" class="error-tip" role="alert">请输入有效的公网 IPv4 地址。当前输入未保存。</p>
+      <ImageFallbackStats :enabled="!!settingsStore.settings.imageFallbackIp && !settingsStore.settings.networkProxyUrl" />
     </div>
   </div>
 </template>
@@ -132,6 +133,7 @@ import { isTouchMobilePlatform } from '../../utils/platform';
 import { useSettingsStore } from '../../stores/settings';
 import { useUnsavedChangesGuard } from '../../utils/useUnsavedChangesGuard';
 import AppButton from '../../components/common/AppButton.vue';
+import ImageFallbackStats from './ImageFallbackStats.vue';
 
 type ProxyType = 'http' | 'https' | 'socks4' | 'socks4a' | 'socks5' | 'socks5h';
 const proxyTypes: ProxyType[] = ['http', 'https', 'socks4', 'socks4a', 'socks5', 'socks5h'];
