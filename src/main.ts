@@ -17,6 +17,7 @@ import { installDiagnosticLogging, logDiagnostic, logDiagnosticLimited, logWindo
 import { isResizeObserverWarning } from './utils/windowError';
 import { initializeWebViewCompatibility } from './utils/webviewCompatibility';
 import { createEmojiImageFallback } from './utils/emojiImageFallback';
+import { isTouchMobilePlatform } from './utils/platform';
 
 // 在设置、路由及启动检查开始发起请求前补齐旧 WebView 接口。
 initializeWebViewCompatibility();
@@ -25,7 +26,13 @@ initializeWebViewCompatibility();
 // 手机上的图标不依赖系统字体；桌面继续沿用现有字体图标。
 // 仅 Android 加载 SVG 规则，并在挂载前等待样式就绪，避免首屏图标闪烁。
 const androidIconStylesReady = /android/i.test(navigator.userAgent) ? import('virtual:android-icons.css') : Promise.resolve();
-if (/android/i.test(navigator.userAgent)) document.documentElement.dataset.iconRenderer = 'svg';
+if (isTouchMobilePlatform()) {
+  document.documentElement.dataset.touchMobile = 'true';
+}
+if (/android/i.test(navigator.userAgent)) {
+  document.documentElement.dataset.iconRenderer = 'svg';
+  document.documentElement.dataset.androidWebview = 'true';
+}
 setupGlobalAlertProxy();
 installDiagnosticLogging();
 

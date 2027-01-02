@@ -1,3 +1,5 @@
+import { isWebBuild } from '../api/runtime';
+
 const MEMORY_CACHE_LIMIT = 300;
 // 延续原 Data URL 的 UTF-16 预算，转换为 Blob 后保持相同淘汰范围，避免扩大缓存。
 const MEMORY_CACHE_BYTE_LIMIT = 24 * 1024 * 1024;
@@ -37,6 +39,53 @@ export function canPersistResource(url: string): boolean {
   } catch {
     return false;
   }
+}
+
+export interface NativeImageProtocolOptions {
+  ttlDays?: number;
+  cacheDir?: string;
+  imageFallbackIp?: string;
+}
+
+function getNativeImageProtocolOrigin(): string | null {
+  if (isWebBuild || typeof window === 'undefined' || !('__TAURI_INTERNALS__' in window)) return null;
+  const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
+  const platform = typeof navigator !== 'undefined' ? navigator.platform : '';
+  // Tauri/wry 在 Windows (WebView2) 与 Android (WebView) 上将自定义协议映射为 http://<scheme>.localhost，
+  // 在 macOS / iOS (WKWebView) 与 Linux (WebKitGTK) 上保持 <scheme>://localhost。
+  if (/android|windows/i.test(ua) || /win/i.test(platform)) {
+    return 'http://coolapk-image.localhost';
+  }
+  return 'coolapk-image://localhost';
+}
+
+/**
+ * 全平台原生 Tauri 二进制图片协议地址（Windows / macOS / Linux / iOS / Android）：
+ * 经自定义 URI scheme 直接返回原始图片字节，绕开 Base64 编解码与 IPC 主线程大字符串传输。
+ * 若用户启用了自定义缓存目录或自定义直连回退 IP，则返回 null 自动走原有 getImageDataUrl 链路。
+ */
+export function getNativeImageProtocolUrl(
+  url: string,
+  ttlOrOptions?: number | NativeImageProtocolOptions,
+): string | null {
+  const origin = getNativeImageProtocolOrigin();
+  if (!origin) return null;
+  const options: NativeImageProtocolOptions = typeof ttlOrOptions === 'number'
+    ? { ttlDays: ttlOrOptions }
+    : (ttlOrOptions || {});
+  if (options.cacheDir?.trim() || options.imageFallbackIp?.trim()) return null;
+  const trimmed = url.trim();
+  if (!trimmed) return null;
+  // 拒绝 file:/javascript: 等非网络 scheme，避免 normalizeResourceUrl 将其误拼为相对路径。
+  if (/^[a-z][a-z0-9+.-]*:/i.test(trimmed) && !/^https?:/i.test(trimmed)) return null;
+  const normalized = normalizeResourceUrl(trimmed);
+  if (!normalized || !canPersistResource(normalized)) return null;
+  const encoded = encodeURIComponent(normalized);
+  const ttlDays = options.ttlDays;
+  const ttl = typeof ttlDays === 'number' && Number.isFinite(ttlDays) && ttlDays >= 0 && ttlDays !== 7
+    ? `&ttl=${Math.trunc(ttlDays)}`
+    : '';
+  return `${origin}/?url=${encoded}${ttl}`;
 }
 
 export function canLoadWebImageDirectly(url: string): boolean {

@@ -12,14 +12,12 @@
     @contextmenu.capture="retainViewportContent"
     :class="['feed-card', { 'is-detail-mode': detailMode, 'is-official-mobile-detail': officialMobileDetail, 'has-user-cover': !!userCoverUrl, 'is-question-card': isQuestionCard, 'is-answer-card': isAnswerCard }]"
     :data-feed-id="feed.id"
-    :data-feed-text="feed.message || feed.message_raw_output || ''"
-    :data-feed-images="JSON.stringify(feedImages)"
     @click="handleCardClick"
   >
     <template v-if="renderViewportContent">
     <!-- 卡片顶部沉浸式个性空间背景图 -->
     <div v-if="!officialMobileDetail && userCoverUrl && !feedPluginUrl" class="card-cover-backdrop" aria-hidden="true">
-      <AppImage :src="userCoverUrl" image-class="card-cover-image" fit="cover" />
+      <AppImage :src="cardCoverDisplayUrl" image-class="card-cover-image" fit="cover" />
       <div class="card-cover-mask"></div>
     </div>
 
@@ -227,7 +225,7 @@
       >
         <div class="target-chip-media" v-if="getTargetImage(target)">
           <AppImage
-            :src="getTargetImage(target)"
+            :src="getTargetThumbImage(target)"
             :alt="getTargetTitle(target)"
             image-class="target-chip-logo"
             fit="contain"
@@ -435,6 +433,7 @@ import AppButton from '../common/AppButton.vue';
 import ErrorState from '../common/ErrorState.vue';
 import { computed, ref, watch, onMounted, nextTick, onUnmounted, onActivated, onDeactivated, inject } from 'vue';
 import { useViewportContent } from '../../composables/useViewportContent';
+import { getCoolapkSmallIconUrl, getCoolapkThumbnailUrl } from '../../utils/image';
 import { feedPageVisibleKey, feedPageRenderKey } from '../../utils/feedPageVisibility';
 import { useRouter } from 'vue-router';
 import type { FeedItem } from '../../types/feed';
@@ -673,6 +672,18 @@ const userCoverUrl = computed(() => {
     ''
   );
 });
+
+const cardCoverDisplayUrl = computed(() => {
+  const url = userCoverUrl.value;
+  if (!url) return '';
+  // 卡片右上角背景仅宽 ~200px，仅对 image.coolapk.com 使用 .s.jpg（avatar.coolapk.com/cover/ 不支持 .s.jpg 后缀）。
+  return getCoolapkThumbnailUrl(url, 's');
+});
+
+function getTargetThumbImage(target: any): string {
+  const url = getTargetImage(target);
+  return url ? getCoolapkSmallIconUrl(url) : '';
+}
 
 onMounted(() => {
   if (authorUid.value) preloadUserProfile(authorUid.value);

@@ -1062,4 +1062,55 @@ describe('加载失败兜底与操作反馈', () => {
       HTMLElement.prototype.animate = originalAnimate;
     }
   });
+
+  it('原生协议同步写入未解码高清地址时，入场放大代理优先使用已解码缩略图避免闪黑', async () => {
+    const originalUa = navigator.userAgent;
+    const hadInternals = '__TAURI_INTERNALS__' in window;
+    const prevInternals = (window as any).__TAURI_INTERNALS__;
+    const thumbSrc = 'http://coolapk-image.localhost/?url=https%3A%2F%2Fimage.coolapk.com%2Ffeed%2Fphoto.jpg.s.jpg';
+    const grid = document.createElement('div');
+    grid.className = 'feed-image-grid';
+    const thumb = document.createElement('div');
+    thumb.className = 'grid-item';
+    thumb.setAttribute('data-context-image-url', 'https://image.coolapk.com/feed/photo.jpg');
+    thumb.getBoundingClientRect = () => new DOMRect(20, 100, 100, 100);
+    const thumbImg = document.createElement('img');
+    thumbImg.src = thumbSrc;
+    thumb.appendChild(thumbImg);
+    grid.appendChild(thumb);
+    document.body.appendChild(grid);
+
+    const enterSpy = vi.spyOn(imageViewerTransform, 'runImageViewerEnterMorph').mockImplementation((_el, _anchor, done) => {
+      done();
+      return () => {};
+    });
+
+    try {
+      Object.defineProperty(navigator, 'userAgent', { value: 'Mozilla/5.0 (Linux; Android 14) Chrome/146.0', configurable: true });
+      (window as any).__TAURI_INTERNALS__ = {};
+      useSettingsStore().settings.pageTransitionStyle = 'fluid';
+      imageViewerTransform.captureImageViewerAnchor(thumb, 'https://image.coolapk.com/feed/photo.jpg');
+
+      const store = useAppStore();
+      const wrapper = mount(ImageViewer, { attachTo: document.body, global: { stubs: { Teleport: true, transition: false } } });
+      store.openImageViewer(['https://image.coolapk.com/feed/photo.jpg'], 0);
+      await flushPromises();
+
+      // 此时 .viewer-img 的 src 已被同步设置为 .m.jpg 协议地址但尚未解码完成（naturalWidth === 0），
+      // onViewerEnter 必须传入空的 preferredSrc，让放大代理沿用已解码在屏的缩略图 anchor.src，避免闪黑。
+      const viewerImg = wrapper.get<HTMLImageElement>('.viewer-img').element;
+      expect(viewerImg.src).toContain('http://coolapk-image.localhost/?url=');
+      expect(enterSpy).toHaveBeenCalledTimes(1);
+      const [, anchorArg, , optionsArg] = enterSpy.mock.calls[0]!;
+      expect(anchorArg?.src).toBe(thumbSrc);
+      expect(optionsArg?.preferredSrc).toBe('');
+      wrapper.unmount();
+    } finally {
+      enterSpy.mockRestore();
+      Object.defineProperty(navigator, 'userAgent', { value: originalUa, configurable: true });
+      if (hadInternals) (window as any).__TAURI_INTERNALS__ = prevInternals;
+      else delete (window as any).__TAURI_INTERNALS__;
+      grid.remove();
+    }
+  });
 });

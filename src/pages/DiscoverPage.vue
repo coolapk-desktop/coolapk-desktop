@@ -1,6 +1,7 @@
 <template>
-  <div v-pull-refresh="{ refresh: refreshMobilePage, disabled: Boolean(selectedTab && states[selectedTab.key]?.loading) }" :class="['discover-page', { 'is-cool-picture': isCoolPicturePage }]" @pointerdown="discoveryRipple" @keydown="discoveryRipple">
+  <div v-pull-refresh="{ refresh: refreshMobilePage, disabled: Boolean(selectedTab && states[selectedTab.key]?.loading) }" :class="['discover-page', { 'is-cool-picture': isCoolPicturePage, 'is-mobile-presentation': mobilePresentation }]" @pointerdown="discoveryRipple" @keydown="discoveryRipple">
     <div class="discover-main-column">
+      <div v-if="mobilePresentation && tabs.length" class="section-header-edge-blur discover-header-edge-blur" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
       <div class="discover-toolbar-row">
         <FeedTabs ref="feedTabsView" v-if="tabs.length" class="mobile-section-tabs" :active-key="selectedKey" :tabs="feedTabs" :show-manage="false" @update:active-key="selectTab" />
       </div>
@@ -62,10 +63,12 @@
 
 <script setup lang="ts">
 import { vPullRefresh } from '../directives/pullRefresh';
-import { computed, nextTick, onMounted, reactive, ref } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import { logDiagnostic, logDiagnosticLayout, summarizeDiagnosticError } from '../utils/diagnosticLogger';
 import { useRouter } from 'vue-router';
 import { CoolapkTauriAPI } from '../api/coolapk';
+import { useSettingsStore } from '../stores/settings';
+import { isTouchMobilePlatform } from '../utils/platform';
 import DiscoveryEntityCard from '../components/discovery/DiscoveryEntityCard.vue';
 import DiscoverySkeleton from '../components/discovery/DiscoverySkeleton.vue';
 import DiscoveryPager from '../components/discovery/DiscoveryPager.vue';
@@ -99,6 +102,11 @@ interface PageState extends DiscoveryPageResult {
 }
 
 const router = useRouter();
+const settingsStore = useSettingsStore();
+const viewportWidth = ref(window.innerWidth);
+const updateViewport = () => { viewportWidth.value = window.innerWidth; };
+const mobilePresentation = computed(() => viewportWidth.value <= 720
+  && (isTouchMobilePlatform() || !settingsStore.settings.disableAutoMobileMode));
 const tabs = ref<DiscoveryTab[]>([]);
 const selectedKey = ref('');
 const feedTabsView = ref<InstanceType<typeof FeedTabs> | null>(null);
@@ -407,7 +415,11 @@ function handleScroll(event: Event, tab: DiscoveryTab) {
   }
 }
 
-onMounted(() => { void loadConfig(); });
+onMounted(() => {
+  window.addEventListener('resize', updateViewport);
+  void loadConfig();
+});
+onBeforeUnmount(() => window.removeEventListener('resize', updateViewport));
 
 // 下拉仅刷新当前栏目，不切换筛选、路由或页面实例。
 async function refreshMobilePage() { if (selectedTab.value) await loadSelected(true); else await loadConfig(); }
@@ -465,9 +477,24 @@ async function refreshMobilePage() { if (selectedTab.value) await loadSelected(t
   .discover-content.has-dyh-grid { grid-template-columns: 1fr; }
   .discover-content.has-goods-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
-/* 与移动外壳一致，720px 以下按 APK 的卡片、间距与两列小图标呈现。 */
+/* 与移动外壳一致，720px 以下按 APK 的卡片、间距与两列小图标呈现；顶部栏目悬浮在渐进半透明模糊层上方。 */
 @media (max-width: 720px) {
+  .discover-page.is-mobile-presentation .discover-main-column { position: relative; }
+  .discover-header-edge-blur { height: calc(var(--app-safe-area-top, 0px) + var(--mobile-section-tabs-height, 44px) + 12px); z-index: 10; }
+  .discover-page.is-mobile-presentation .discover-toolbar-row {
+    position: absolute;
+    top: var(--app-safe-area-top, 0px);
+    right: 0;
+    left: 0;
+    z-index: 12;
+    background: transparent;
+  }
+  .discover-page.is-mobile-presentation .discover-toolbar-row :deep(.feed-tabs-wrapper) { background: transparent; border-bottom: 0; }
   .discover-scroll-container { padding: 8px 8px max(24px, var(--mobile-bottom-overlay-space, 0px)); border-radius: 16px 16px 0 0; }
+  .discover-page.is-mobile-presentation .discover-scroll-container {
+    padding-top: calc(var(--app-safe-area-top, 0px) + var(--mobile-section-tabs-height, 44px) + 8px);
+    border-radius: 0;
+  }
   .discover-content { gap: 8px; }
   .discover-content :deep(.discovery-entity-group),
   .discover-content :deep(.discovery-icon-grid),

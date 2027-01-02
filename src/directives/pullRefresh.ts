@@ -23,13 +23,50 @@ export function bindPullRefresh(root: HTMLElement, options: () => PullRefreshOpt
   const originalPosition = root.style.position;
   if (getComputedStyle(root).position === 'static' || !getComputedStyle(root).position) root.style.position = 'relative';
   let indicator: HTMLDivElement | undefined;
-  let gesture: { x: number; y: number; id: number; direction: 'pending' | 'vertical'; distance: number; top: number; left: number; thresholdHapticFired: boolean } | undefined;
+  let gesture: { x: number; y: number; id: number; direction: 'pending' | 'vertical'; distance: number; top: number; left: number; scroller: HTMLElement; anchorMeasured: boolean; thresholdHapticFired: boolean } | undefined;
+  let moveBound = false;
   let suppressClickUntil = 0;
   let refreshing = false, disposed = false, settling: ReturnType<typeof setTimeout> | undefined;
   const excluded = 'nav, .feed-tabs-wrapper, .header-tabs, .app-tabs, input, textarea, select, [contenteditable="true"], [role="slider"], video, .feed-video-card, .dialog-wrapper, .image-viewer, [inert], [aria-hidden="true"]';
 
+  function unbindMove() {
+    if (!moveBound) return;
+    moveBound = false;
+    root.removeEventListener('touchmove', move);
+  }
+  function bindMove() {
+    if (moveBound) return;
+    moveBound = true;
+    root.addEventListener('touchmove', move, { passive: false });
+  }
+  function measureAnchor(scroller: HTMLElement): { top: number; left: number } {
+    const rect = scroller.getBoundingClientRect(), rootRect = root.getBoundingClientRect();
+    let safeTop = 0;
+    const rawAndroidTop = getComputedStyle(document.documentElement).getPropertyValue('--android-safe-area-top').trim();
+    if (rawAndroidTop.endsWith('px')) {
+      safeTop = parseFloat(rawAndroidTop) || 0;
+    } else {
+      // CSS 自定义属性可能含 env()/max()，仅在非原生 px 值且真正开始下拉时再测一次，避免 touchstart 同步回流。
+      const safeArea = document.createElement('span');
+      safeArea.style.cssText = 'position:absolute;visibility:hidden;pointer-events:none;width:0;height:var(--app-safe-area-top, 0px)';
+      root.append(safeArea);
+      safeTop = safeArea.getBoundingClientRect().height;
+      safeArea.remove();
+    }
+    let top = Math.max(rect.top, safeTop);
+    // 指示器避开玻璃主栏目和详情吸顶作者栏，不能进入系统状态栏。
+    for (const header of Array.from(root.closest('.app-shell')?.querySelectorAll<HTMLElement>('.mobile-reading-topbar, .home-toolbar, .topic-sticky-controls, .official-detail-author, .profile-toolbar') || [])) {
+      if (header.closest('[aria-hidden="true"], [inert]')) continue;
+      const bounds = header.getBoundingClientRect();
+      if (bounds.height && bounds.top <= top + 1 && bounds.bottom > top && bounds.left < rect.right && bounds.right > rect.left) top = bounds.bottom;
+    }
+    return {
+      top: top - rootRect.top + root.scrollTop,
+      left: rect.left - rootRect.left + rect.width / 2 + root.scrollLeft,
+    };
+  }
   function hide() { if (indicator) { indicator.hidden = true; indicator.classList.remove('is-refreshing', 'is-settling'); } }
-  function reset() { gesture = undefined; if (!refreshing) hide(); }
+  function reset() { gesture = undefined; unbindMove(); if (!refreshing) hide(); }
   function settle() {
     if (!indicator) return;
     indicator.classList.remove('is-refreshing');
@@ -83,20 +120,8 @@ export function bindPullRefresh(root: HTMLElement, options: () => PullRefreshOpt
     const point = event.touches[0]!;
     // 保留系统边缘返回手势，避免与 iOS 返回及安卓侧滑返回竞争。
     if (point.clientX < 24 || point.clientX > window.innerWidth - 24) return;
-    const rect = scroller.getBoundingClientRect(), rootRect = root.getBoundingClientRect();
-    // CSS 自定义属性可能含 env()/max()，通过实际布局读取，兼容安卓原生安全区与 iOS 刘海。
-    const safeArea = document.createElement('span');
-    safeArea.style.cssText = 'position:absolute;visibility:hidden;pointer-events:none;width:0;height:var(--app-safe-area-top, 0px)';
-    root.append(safeArea);
-    let top = Math.max(rect.top, safeArea.getBoundingClientRect().height);
-    safeArea.remove();
-    // 指示器避开玻璃主栏目和详情吸顶作者栏，不能进入系统状态栏。
-    for (const header of Array.from(root.closest('.app-shell')?.querySelectorAll<HTMLElement>('.mobile-reading-topbar, .home-toolbar, .topic-sticky-controls, .official-detail-author, .profile-toolbar') || [])) {
-      if (header.closest('[aria-hidden="true"], [inert]')) continue;
-      const bounds = header.getBoundingClientRect();
-      if (bounds.height && bounds.top <= top + 1 && bounds.bottom > top && bounds.left < rect.right && bounds.right > rect.left) top = bounds.bottom;
-    }
-    gesture = { x: point.clientX, y: point.clientY, id: point.identifier, direction: 'pending', distance: 0, top: top - rootRect.top + root.scrollTop, left: rect.left - rootRect.left + rect.width / 2 + root.scrollLeft, thresholdHapticFired: false };
+    gesture = { x: point.clientX, y: point.clientY, id: point.identifier, direction: 'pending', distance: 0, top: 0, left: 0, scroller, anchorMeasured: false, thresholdHapticFired: false };
+    bindMove();
   }
   function move(event: TouchEvent) {
     if (!gesture) return;
@@ -108,6 +133,12 @@ export function bindPullRefresh(root: HTMLElement, options: () => PullRefreshOpt
       if (Math.max(Math.abs(dx), Math.abs(dy)) <= 8) return;
       if (dy <= 0 || Math.abs(dy) <= Math.abs(dx) * 1.2) { reset(); return; }
       gesture.direction = 'vertical';
+      if (!gesture.anchorMeasured) {
+        const anchor = measureAnchor(gesture.scroller);
+        gesture.top = anchor.top;
+        gesture.left = anchor.left;
+        gesture.anchorMeasured = true;
+      }
     }
     if (!event.cancelable) { reset(); return; }
     suppressClickUntil = performance.now() + 500;
@@ -125,6 +156,7 @@ export function bindPullRefresh(root: HTMLElement, options: () => PullRefreshOpt
   async function end(event: TouchEvent) {
     const current = gesture;
     gesture = undefined;
+    unbindMove();
     if (!current || current.distance <= 64 || event.type === 'touchcancel' || options().disabled || !enabled()) { if (!refreshing) settle(); return; }
     refreshing = true;
     root.setAttribute('aria-busy', 'true');
@@ -143,17 +175,16 @@ export function bindPullRefresh(root: HTMLElement, options: () => PullRefreshOpt
   }
   root.addEventListener('click', suppressClick, true);
   root.addEventListener('touchstart', start, { passive: true });
-  root.addEventListener('touchmove', move, { passive: false });
-  root.addEventListener('touchend', end);
-  root.addEventListener('touchcancel', end);
+  root.addEventListener('touchend', end, { passive: true });
+  root.addEventListener('touchcancel', end, { passive: true });
   window.addEventListener('pagehide', cancel);
   return () => {
     disposed = true;
     roots.delete(root);
+    unbindMove();
     clearTimeout(settling);
     root.removeEventListener('click', suppressClick, true);
     root.removeEventListener('touchstart', start);
-    root.removeEventListener('touchmove', move);
     root.removeEventListener('touchend', end);
     root.removeEventListener('touchcancel', end);
     window.removeEventListener('pagehide', cancel);

@@ -24,6 +24,7 @@ vi.mock('../../api/coolapk', () => ({
 }));
 vi.mock('../../utils/resourceCache', () => ({
   getMemoryCachedResourceSync: vi.fn(() => null),
+  getNativeImageProtocolUrl: vi.fn(() => null),
   loadImageResource: mocks.loadImageResource,
   normalizeResourceUrl: (url: string) => url,
   retainResourceUrl: vi.fn(() => () => {}),

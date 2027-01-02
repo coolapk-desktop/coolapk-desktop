@@ -83,10 +83,10 @@
 <script setup lang="ts">
 import { computed, nextTick, onActivated, onMounted, onDeactivated, onUnmounted, ref, watch } from 'vue';
 import AppImage from '../common/AppImage.vue';
-import { getHdImageUrl, getSdrImagePreviewUrl, getStaticAnimatedImageUrl, isAnimatedImageUrl, needsSdrImagePreview } from '../../utils/image';
+import { getCoolapkThumbnailUrl, getHdImageUrl, getSdrImagePreviewUrl, getStaticAnimatedImageUrl, isAnimatedImageUrl, needsSdrImagePreview } from '../../utils/image';
 import { useSettingsStore } from '../../stores/settings';
 import { normalizeResourceUrl } from '../../utils/resourceCache';
-import { isCoarsePointer } from '../../utils/platform';
+import { isCoarsePointer, isTouchMobilePlatform } from '../../utils/platform';
 import { observeResourceVisibility } from '../../utils/resourceVisibility';
 import { logLiveVideoState } from '../../utils/liveVideoCodec';
 import {
@@ -101,6 +101,7 @@ const props = withDefaults(defineProps<{
   contentType?: LivePhotoContextType;
   isSingle?: boolean;
   isLong?: boolean;
+  compactThumb?: boolean;
   autoPlayGif?: boolean;
   gifAutoPlay?: boolean;
   gifViewportOnly?: boolean;
@@ -108,6 +109,7 @@ const props = withDefaults(defineProps<{
   contentType: 'feed',
   isSingle: false,
   isLong: false,
+  compactThumb: false,
   autoPlayGif: true,
   gifAutoPlay: false,
 });
@@ -155,7 +157,22 @@ const staticCoverUrl = computed(() => {
   if (isGif.value) return getStaticAnimatedImageUrl(props.item.sourceUrl);
   const url = props.item.coverUrl || props.item.sourceUrl;
   if (props.item.isHdr && !settingsStore.settings.hdrImageDisplay && needsSdrImagePreview()) return getSdrImagePreviewUrl(url, settingsStore.settings.imageQuality);
-  return props.item.isLivePhoto ? normalizeResourceUrl(url) : getHdImageUrl(url);
+  const useThumb = settingsStore.settings.imageQuality !== 'raw';
+  if (props.item.isLivePhoto) {
+    // 列表静态封面始终使用保留完整比例的 .s.jpg / .m.jpg（不使用服务端裁切 1:1 的 .xs.jpg，避免展开大图比例错位）；
+    // 桌面端单图且用户开启 HDR 显示时保留原图 HDR 预览；点击进入 ImageViewer 始终加载完整原图与实况视频。
+    if (useThumb && !(props.isSingle && props.item.isHdr && settingsStore.settings.hdrImageDisplay && !isTouchMobilePlatform())) {
+      const size = (props.compactThumb || settingsStore.settings.imageQuality === 'standard') ? 's' : 'm';
+      return getCoolapkThumbnailUrl(normalizeResourceUrl(url), size);
+    }
+    return normalizeResourceUrl(url);
+  }
+  // 移动端多图宫格与评论配图使用保留完整比例的 720px .s.jpg 降低显存占用（绝不使用裁切 1:1 的 .xs.jpg）；
+  // 桌面端保持与看图器一致的 getHdImageUrl（默认 .m.jpg），点开零二次下载、无比例跳变。
+  if (useThumb && props.compactThumb && isTouchMobilePlatform()) {
+    return getCoolapkThumbnailUrl(normalizeResourceUrl(url), 's');
+  }
+  return getHdImageUrl(url);
 });
 
 function forwardLoad(event: Event) {

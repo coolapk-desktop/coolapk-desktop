@@ -116,16 +116,36 @@ let activatedOnce = false;
 let stopEntryAnchor: (() => void) | undefined;
 let stopHeaderResize: (() => void) | undefined;
 let headerBackdropFrame: number | null = null;
+let cachedStickyHeader: HTMLElement | null = null;
+let cachedCommentToolbar: HTMLElement | null = null;
+let cachedSafeTopPx = 0;
+let cachedSafeTopMeasured = false;
+let cachedToolbarTopPx = 0;
+let cachedToolbarTopMeasured = false;
+let joinedAnchorScrollTop = 0;
+let lastBackdropHeight = '';
+let lastBackdropAuthorHeight = '';
 
 /** 顶栏高度包含状态栏安全区及字体适配，评论吸顶与入口定位共用实际测量值。 */
 function commentStickyHeader() {
   if (!officialMobileDetail.value) return null;
+  if (cachedStickyHeader?.isConnected) return cachedStickyHeader;
   // 回答详情使用页面返回栏，同样需要为它及安全区留出评论定位空间。
-  return detailShellRef.value?.querySelector<HTMLElement>('.official-detail-author') || detailShellRef.value?.parentElement?.querySelector<HTMLElement>('.detail-fallback-back');
+  cachedStickyHeader = detailShellRef.value?.querySelector<HTMLElement>('.official-detail-author')
+    || detailShellRef.value?.parentElement?.querySelector<HTMLElement>('.detail-fallback-back')
+    || null;
+  return cachedStickyHeader;
+}
+function commentToolbarElement() {
+  if (cachedCommentToolbar?.isConnected) return cachedCommentToolbar;
+  cachedCommentToolbar = detailShellRef.value?.querySelector<HTMLElement>('.official-detail-comments .comment-toolbar') || null;
+  return cachedCommentToolbar;
 }
 function updateCommentHeaderHeight() {
   const shell = detailShellRef.value;
   const header = commentStickyHeader();
+  cachedSafeTopMeasured = false;
+  cachedToolbarTopMeasured = false;
   // 窗口界面缩放后，sticky 的 top 仍需用布局像素，不能直接使用屏幕上的高度。
   const height = header?.offsetHeight || header?.getBoundingClientRect().height || 0;
   if (height > 0) shell?.style.setProperty('--feed-detail-header-height', `${height}px`);
@@ -138,16 +158,20 @@ function updateHeaderBackdrop() {
   const header = commentStickyHeader();
   const page = detailShellRef.value?.parentElement;
   if (!page?.scrollTop || !backdrop || !header) {
-    commentHeaderJoined.value = false;
+    if (commentHeaderJoined.value) commentHeaderJoined.value = false;
     return;
   }
 
+  const toolbar = commentToolbarElement();
+  if (!toolbar) {
+    if (commentHeaderJoined.value) commentHeaderJoined.value = false;
+    return;
+  }
   const headerRect = header.getBoundingClientRect();
-  const toolbar = detailShellRef.value?.querySelector<HTMLElement>('.official-detail-comments .comment-toolbar');
-  const toolbarRect = toolbar?.getBoundingClientRect();
+  const toolbarRect = toolbar.getBoundingClientRect();
   // 只在排序栏贴到作者栏（或收起后的顶部安全区）时启用共用渐变，避免动态正文的首行落在模糊区。
-  if (!headerRect.height || !toolbar || !toolbarRect?.height) {
-    commentHeaderJoined.value = false;
+  if (!headerRect.height || !toolbarRect.height) {
+    if (commentHeaderJoined.value) commentHeaderJoined.value = false;
     return;
   }
   const headerHeight = header.offsetHeight || headerRect.height;
@@ -155,24 +179,50 @@ function updateHeaderBackdrop() {
   const pageTop = page.getBoundingClientRect().top;
   const toolbarOffset = (toolbarRect.top - pageTop) * layoutScale;
   const hidden = detailReading.hidden.value;
-  // scroll-margin-top 无过渡动画，收起瞬间即可读取解析后的安全区像素值。
-  const safeTop = hidden ? (Number.parseFloat(getComputedStyle(toolbar).scrollMarginTop) || 0) : 0;
+  if (hidden && !cachedSafeTopMeasured) {
+    // scroll-margin-top 无过渡动画，仅在尺寸变化或首次收起时读取一次，避免每滚动帧触发 getComputedStyle。
+    cachedSafeTopPx = Number.parseFloat(getComputedStyle(toolbar).scrollMarginTop) || 0;
+    cachedSafeTopMeasured = true;
+  }
+  const safeTop = hidden ? cachedSafeTopPx : 0;
   const targetTop = hidden ? safeTop : headerHeight;
+  if (hidden && commentHeaderJoined.value && !cachedToolbarTopMeasured) {
+    cachedToolbarTopPx = Number.parseFloat(getComputedStyle(toolbar).top) || 0;
+    cachedToolbarTopMeasured = true;
+  }
   const joinLimit = hidden && commentHeaderJoined.value
-    ? Math.max(safeTop, Number.parseFloat(getComputedStyle(toolbar).top) || 0)
+    ? Math.max(safeTop, cachedToolbarTopPx)
     : targetTop;
-  commentHeaderJoined.value = toolbarOffset >= -1 && toolbarOffset <= joinLimit + 1;
-  if (!commentHeaderJoined.value) return;
+  const nextJoined = toolbarOffset >= -1 && toolbarOffset <= joinLimit + 1;
+  if (commentHeaderJoined.value !== nextJoined) {
+    commentHeaderJoined.value = nextJoined;
+    cachedToolbarTopMeasured = false;
+    joinedAnchorScrollTop = nextJoined ? page.scrollTop : 0;
+  } else if (nextJoined && page.scrollTop < joinedAnchorScrollTop) {
+    joinedAnchorScrollTop = page.scrollTop;
+  }
+  if (!nextJoined) return;
   const toolbarHeight = toolbar.offsetHeight || toolbarRect.height * layoutScale;
   const height = `${Math.round(targetTop + toolbarHeight)}px`;
-  if (backdrop.style.getPropertyValue('--feed-detail-backdrop-content-height') !== height) backdrop.style.setProperty('--feed-detail-backdrop-content-height', height);
+  if (lastBackdropHeight !== height) {
+    lastBackdropHeight = height;
+    backdrop.style.setProperty('--feed-detail-backdrop-content-height', height);
+  }
   const authorHeight = `${Math.round(targetTop)}px`;
-  if (backdrop.style.getPropertyValue('--feed-detail-backdrop-author-height') !== authorHeight) backdrop.style.setProperty('--feed-detail-backdrop-author-height', authorHeight);
+  if (lastBackdropAuthorHeight !== authorHeight) {
+    lastBackdropAuthorHeight = authorHeight;
+    backdrop.style.setProperty('--feed-detail-backdrop-author-height', authorHeight);
+  }
 }
 
 function onDetailScroll(event: Event) {
   detailReading.onScroll(event);
   if (!detailActive.value || !headerBackdropRef.value || event.target !== event.currentTarget || headerBackdropFrame !== null) return;
+  const page = event.currentTarget as HTMLElement;
+  // 已吸顶并深入评论区时，排序栏不可能脱离顶部；跳过每帧 getBoundingClientRect()，避免与评论 content-visibility: auto 冲突引发同步重排。
+  if (commentHeaderJoined.value && joinedAnchorScrollTop > 0 && page.scrollTop > joinedAnchorScrollTop + 120) {
+    return;
+  }
   headerBackdropFrame = requestAnimationFrame(() => {
     headerBackdropFrame = null;
     updateHeaderBackdrop();
@@ -182,6 +232,11 @@ function onDetailScroll(event: Event) {
 function stopHeaderObservation() {
   stopHeaderResize?.();
   stopHeaderResize = undefined;
+  cachedStickyHeader = null;
+  cachedCommentToolbar = null;
+  cachedSafeTopMeasured = false;
+  cachedToolbarTopMeasured = false;
+  joinedAnchorScrollTop = 0;
   if (headerBackdropFrame !== null) cancelAnimationFrame(headerBackdropFrame);
   headerBackdropFrame = null;
 }
@@ -216,7 +271,7 @@ provide(feedPageVisibleKey, detailInteractive);
 const detailReading = useMobileReadingNavigation(computed(() => officialMobileDetail.value && detailInteractive.value
   && settingsStore.settings.autoHideMobileNavigation && !appStore.isSearchOpen && !appStore.isPublishOpen && !appStore.activeImageViewer), '.feed-detail-page.is-official-mobile');
 provide(mobileDetailActionsHiddenKey, detailReading.hidden);
-watch(() => detailReading.hidden.value, () => { void nextTick(updateHeaderBackdrop); }, { flush: 'post' });
+watch(() => detailReading.hidden.value, () => { cachedToolbarTopMeasured = false; void nextTick(updateHeaderBackdrop); }, { flush: 'post' });
 onActivated(() => {
   detailActive.value = true;
   entryPositionApplied = false;

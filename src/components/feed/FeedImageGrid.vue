@@ -24,6 +24,7 @@
         :content-type="contentType"
         :is-single="gridCount === 1"
         :is-long="gridCount === 1 && isLongImage"
+        :compact-thumb="gridCount >= 2 || isComment"
         :auto-play-gif="settingsStore.settings.autoPlayGif"
         :gif-auto-play="settingsStore.settings.autoPlayGif && index === firstGifIndex"
         :gif-viewport-only="isComment"

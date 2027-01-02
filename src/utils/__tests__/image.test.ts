@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { getImageUrlByQuality, getOriginalImageUrl, getStaticAnimatedImageUrl, isAnimatedImageUrl, isLivePhotoUrl, isPortraitLongImage } from '../image';
+import { getCoolapkSmallIconUrl, getCoolapkThumbnailUrl, getImageUrlByQuality, getOriginalImageUrl, getStaticAnimatedImageUrl, isAnimatedImageUrl, isLivePhotoUrl, isPortraitLongImage } from '../image';
 
 describe('动图地址判断', () => {
   it('识别 GIF、GIFV 以及带参数的地址', () => {
@@ -51,5 +51,31 @@ describe('图片宽高比判断', () => {
   it('忽略尚未加载或无效的宽高比', () => {
     expect(isPortraitLongImage(0)).toBe(false);
     expect(isPortraitLongImage(Number.NaN)).toBe(false);
+  });
+});
+
+describe('Android 缩略图与小图标降维地址', () => {
+  it('仅对 image.coolapk.com 改写缩略图后缀，不误伤 avatar.coolapk.com 与外站图片', () => {
+    expect(getCoolapkThumbnailUrl('https://image.coolapk.com/feed/2026/a@2494x3326.jpg.m.jpg', 'xs'))
+      .toBe('https://image.coolapk.com/feed/2026/a@2494x3326.jpg.xs.jpg');
+    expect(getCoolapkThumbnailUrl('https://image.coolapk.com/feed/2026/a-livepic-xhdr@2494x3326.jpg', 's'))
+      .toBe('https://image.coolapk.com/feed/2026/a-livepic-xhdr@2494x3326.jpg.s.jpg');
+    expect(getCoolapkThumbnailUrl('https://avatar.coolapk.com/cover/15/60/74/10002.jpg', 's'))
+      .toBe('https://avatar.coolapk.com/cover/15/60/74/10002.jpg');
+    expect(getCoolapkThumbnailUrl('https://example.com/a.jpg', 'xs'))
+      .toBe('https://example.com/a.jpg');
+    expect(getCoolapkThumbnailUrl('https://image.coolapk.com/feed/demo.gif', 'xs'))
+      .toBe('https://image.coolapk.com/feed/demo.gif');
+  });
+
+  it('按目录规则将话题/看看号/数码大尺寸图标映射为轻量 CDN 缩略图', () => {
+    expect(getCoolapkSmallIconUrl('https://image.coolapk.com/feed_tag/2026/demo@2400x2400.png'))
+      .toBe('https://image.coolapk.com/feed_tag/2026/demo@2400x2400.png.s.jpg');
+    expect(getCoolapkSmallIconUrl('https://image.coolapk.com/dyh_logo/2026/demo@512x512.jpg'))
+      .toBe('https://image.coolapk.com/dyh_logo/2026/demo@512x512.jpg.s.jpg');
+    expect(getCoolapkSmallIconUrl('https://image.coolapk.com/product_logo/2026/demo@800x800.png'))
+      .toBe('https://image.coolapk.com/product_logo/2026/demo@800x800.png.t.jpg');
+    expect(getCoolapkSmallIconUrl('https://image.coolapk.com/feed/2026/photo@1080x1920.jpg'))
+      .toBe('https://image.coolapk.com/feed/2026/photo@1080x1920.jpg');
   });
 });

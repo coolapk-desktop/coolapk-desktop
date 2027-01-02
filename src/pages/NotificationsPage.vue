@@ -2,6 +2,7 @@
   <div v-pull-refresh="{ refresh: refreshMobilePage, disabled: mobileRefreshBusy }" ref="pageContainerRef" data-resource-scroll-root class="page-container custom-scrollbar" @scroll.passive="handlePageScroll">
     <div class="page-header">
       <div class="notification-title-row">
+        <div class="section-header-edge-blur notification-header-edge-blur" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
         <div class="notification-heading" :class="{ 'notification-tab-heading': !subNoteType }">
           <button type="button" class="header-action-btn" :aria-label="isNotificationRoot ? '返回' : '返回通知中心'" @click="goBack"><i class="fas fa-arrow-left" aria-hidden="true"></i></button>
           <h2 class="page-title">{{ currentTabTitle }}</h2>
@@ -818,7 +819,18 @@ watch(
   }
 }
 
+.notification-header-edge-blur { display: none; }
 @media (max-width: 720px) {
+  .notification-title-row {
+    padding-top: var(--app-safe-area-top, 0px);
+    background: transparent;
+  }
+  .notification-header-edge-blur {
+    display: block;
+    top: 0;
+    bottom: -10px;
+    z-index: -1;
+  }
   .notification-actions {
     gap: 4px;
     padding-right: 4px;

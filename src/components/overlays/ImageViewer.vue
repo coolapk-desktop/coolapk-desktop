@@ -416,6 +416,10 @@ watch(currentItem, () => {
   loadCurrentMedia();
 }, { immediate: true });
 
+watch(liveVideoPlaying, (playing) => {
+  if (playing) notifyImageViewerImageReady();
+});
+
 watch(nativeHdrEnabled, (enabled, previousEnabled) => {
   if (enabled || previousEnabled) setNativeHdrMode(enabled);
 }, { immediate: true });

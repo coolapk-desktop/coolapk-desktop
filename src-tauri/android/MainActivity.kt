@@ -107,6 +107,13 @@ class MainActivity : TauriActivity() {
     override fun onWebViewCreate(webView: WebView) {
         super.onWebViewCreate(webView)
         mainWebView = WeakReference(webView)
+        // 保持 WebView 渲染进程处于最高前台优先级，并移除外层冗余的原生滚动条与过度滚动光晕绘制。
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            runCatching { webView.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false) }
+        }
+        webView.isVerticalScrollBarEnabled = false
+        webView.isHorizontalScrollBarEnabled = false
+        webView.overScrollMode = View.OVER_SCROLL_NEVER
         logForeground("webview_created", "runtime=${runCatching { getRuntimeInfo("") }.getOrDefault("unavailable")}")
         requestForegroundDraw("webview_created")
     }
@@ -199,6 +206,7 @@ class MainActivity : TauriActivity() {
     fun getSafeArea(@Suppress("UNUSED_PARAMETER") unused: String): String = webSafeArea.let { "[${it.top},${it.right},${it.bottom},${it.left}]" }
 
     private fun syncWebSafeArea(area: Insets) {
+        if (area == webSafeArea) return
         webSafeArea = area
         // 旧 WebView 不一定提供 CSS 安全区，按实际像素比例同步四边的控件避让距离。
         mainWebView?.get()?.evaluateJavascript("""

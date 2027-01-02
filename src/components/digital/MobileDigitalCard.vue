@@ -15,7 +15,7 @@
     <div v-if="isGrid" :class="['card-grid', { 'category-grid': isNavigation, 'mini-grid': isMini }]" :style="{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }">
       <button v-for="(item, index) in children" :key="getEntityKey(item, index)" type="button" class="grid-item" @click="$emit('open', item)">
         <div class="grid-image">
-          <AppImage v-if="getEntityImage(item)" :src="getEntityImage(item)" fit="contain" />
+          <AppImage v-if="getThumbImage(item)" :src="getThumbImage(item)" fit="contain" />
           <i v-else :class="getEntityFallbackIcon(item)"></i>
           <span v-if="ranked" :class="['rank-ribbon', `rank-${index + 1}`]">{{ index + 1 }}</span>
         </div>
@@ -26,7 +26,7 @@
     <div v-else class="card-rows" :class="{ 'timeline-rows': isTimeline }">
       <button v-for="(item, index) in children" :key="getEntityKey(item, index)" type="button" class="product-row" @click="$emit('open', item)">
         <span v-if="isTimeline" class="release-date"><span>{{ dateParts(item)[0] }}</span><small>{{ dateParts(item)[1] }}</small></span>
-        <AppImage v-if="getEntityImage(item)" :src="getEntityImage(item)" fit="contain" class="row-image" />
+        <AppImage v-if="getThumbImage(item)" :src="getThumbImage(item)" fit="contain" class="row-image" />
         <span class="row-name">{{ getDigitalEntityTitle(item) }}</span>
         <span v-if="(!isTimeline || Number(item.release_status) === 1) && getDigitalProductHot(item)" class="row-hot"><i class="fas fa-fire-flame-curved"></i>{{ getDigitalProductHot(item) }}</span>
       </button>
@@ -46,6 +46,12 @@ import DiscoveryEntityCard from '../discovery/DiscoveryEntityCard.vue';
 import type { DiscoveryEntity } from '../../types/discovery';
 import { getEntityImage, getEntityKey, getEntityFallbackIcon, resolveDiscoveryRoute } from '../../utils/discovery';
 import { getDigitalEntityTitle, getDigitalProductHot, getDigitalProductRelease } from '../../utils/digitalProduct';
+import { getCoolapkSmallIconUrl } from '../../utils/image';
+
+function getThumbImage(item: DiscoveryEntity): string {
+  const url = getEntityImage(item);
+  return url ? getCoolapkSmallIconUrl(url) : '';
+}
 
 const props = defineProps<{ entity: DiscoveryEntity }>();
 defineEmits<{ open: [entity: DiscoveryEntity] }>();

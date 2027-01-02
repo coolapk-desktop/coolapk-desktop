@@ -157,6 +157,8 @@ export function useImageViewerGestures(options: UseImageViewerGesturesOptions) {
     };
   }
 
+  let measureDecodeSeq = 0;
+
   function measureImage() {
     // 图片真正出画面才算加载成功，这里解除超时兜底。
     options.clearLoadTimeout();
@@ -165,7 +167,9 @@ export function useImageViewerGestures(options: UseImageViewerGesturesOptions) {
       options.imageSize.value = { width: image.naturalWidth, height: image.naturalHeight };
     }
     const srcAtLoad = options.displaySrc.value || '';
-    void nextTick(() => {
+    const seq = ++measureDecodeSeq;
+    const finishReady = () => {
+      if (seq !== measureDecodeSeq || options.displaySrc.value !== srcAtLoad) return;
       const liveRect = options.imageRef.value?.getBoundingClientRect();
       const readMode = Boolean(options.imageSize.value && imageLayout(options.imageSize.value).readMode);
       notifyImageViewerImageReady(
@@ -173,6 +177,15 @@ export function useImageViewerGestures(options: UseImageViewerGesturesOptions) {
         liveRect && liveRect.width >= 12 && liveRect.height >= 12 ? liveRect : null,
         readMode,
       );
+    };
+    void nextTick(() => {
+      if (seq !== measureDecodeSeq || options.displaySrc.value !== srcAtLoad) return;
+      const liveImg = options.imageRef.value;
+      if (liveImg && typeof liveImg.decode === 'function') {
+        void liveImg.decode().catch(() => {}).then(finishReady);
+      } else {
+        finishReady();
+      }
     });
   }
 
@@ -212,13 +225,31 @@ export function useImageViewerGestures(options: UseImageViewerGesturesOptions) {
     src: string;
     targetThumb: ImageMorphRect | null;
     closedBySwipe: boolean;
+    sourceMedia?: HTMLImageElement | HTMLCanvasElement | null;
   } | null = null;
   let closingViaSwipe = false;
 
   function captureViewerCloseSnapshot(fallbackViewerData?: { urls?: unknown[] } | null) {
     const activeProxy = options.stageRef.value?.closest('[data-image-morph-cover]')?.querySelector<HTMLElement>('.viewer-morph-proxy');
-    const activeProxyImg = activeProxy?.querySelector<HTMLImageElement>('.viewer-morph-proxy-img');
-    const activeSrc = options.displaySrc.value || activeProxyImg?.src || options.currentUrl.value;
+    const activeProxyMedia = activeProxy?.querySelector<HTMLImageElement | HTMLCanvasElement>('.viewer-morph-proxy-img');
+    const activeProxySrc = activeProxyMedia instanceof HTMLImageElement ? activeProxyMedia.src : '';
+    const viewerImg = options.imageRef.value;
+    const viewerImgReady = Boolean(
+      options.displaySrc.value
+      && (
+        options.displaySrc.value.startsWith('data:')
+        || options.displaySrc.value.startsWith('blob:')
+        || (viewerImg?.complete && viewerImg.naturalWidth > 0)
+      ),
+    );
+    const activeSrc = (viewerImgReady ? options.displaySrc.value : '')
+      || activeProxySrc
+      || initialEnterAnchor?.src
+      || options.displaySrc.value
+      || options.currentUrl.value;
+    const sourceMedia: HTMLImageElement | HTMLCanvasElement | null = (viewerImgReady && viewerImg?.complete && viewerImg.naturalWidth > 0)
+      ? viewerImg
+      : (activeProxyMedia ?? null);
     const fallbackItems = !options.currentItem.value && fallbackViewerData?.urls
       ? normalizeFeedImageItems(fallbackViewerData.urls)
       : [];
@@ -245,6 +276,7 @@ export function useImageViewerGestures(options: UseImageViewerGesturesOptions) {
       src: activeSrc,
       targetThumb: isRotated ? null : (matchedThumb || (sameAsInitial || !itemUrl ? initialEnterAnchor : null)),
       closedBySwipe: closingViaSwipe,
+      sourceMedia,
     };
   }
 
@@ -261,7 +293,20 @@ export function useImageViewerGestures(options: UseImageViewerGesturesOptions) {
 
   function onViewerEnter(el: Element, done: () => void) {
     if (!(el instanceof HTMLElement)) { done(); return; }
-    const cachedHighRes = options.displaySrc.value
+    // 只有当 displaySrc 已经完成解码（如 data:/blob:、与缩略图同 URL 或 viewer-img 已 complete）时，
+    // 才让入场放大代理直接使用它；否则留空让代理先用已解码在屏的缩略图（anchor.src）零延迟放大，
+    // 避免原生二进制协议同步写入未下载完的高清 URL 导致放大瞬间闪黑与逐行扫描。
+    const viewerImg = options.imageRef.value;
+    const displaySrcReady = Boolean(
+      options.displaySrc.value
+      && (
+        options.displaySrc.value.startsWith('data:')
+        || options.displaySrc.value.startsWith('blob:')
+        || (viewerImg?.complete && viewerImg.naturalWidth > 0)
+        || (initialEnterAnchor?.src && options.displaySrc.value === initialEnterAnchor.src)
+      ),
+    );
+    const cachedHighRes = (displaySrcReady ? options.displaySrc.value : '')
       || getMemoryCachedResourceSync(options.originalUrl.value)
       || getMemoryCachedResourceSync(options.currentUrl.value)
       || '';

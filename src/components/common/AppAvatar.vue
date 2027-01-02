@@ -8,6 +8,7 @@
       v-if="pluginUrl && pluginDataUrl" 
       :src="pluginDataUrl" 
       alt="" 
+      decoding="async"
       class="avatar-plugin-img" 
       referrerpolicy="no-referrer"
     />
@@ -20,9 +21,12 @@ import AppImage from './AppImage.vue';
 import { CoolapkTauriAPI } from '../../api/coolapk';
 import { isWebBuild } from '../../api/runtime';
 import { useNoImageMode } from '../../composables/useNoImageMode';
-import { canLoadWebImageDirectly, preloadWebImage, loadImageResource, normalizeResourceUrl, getMemoryCachedResourceSync } from '../../utils/resourceCache';
+import { canLoadWebImageDirectly, getNativeImageProtocolUrl, preloadWebImage, loadImageResource, normalizeResourceUrl, getMemoryCachedResourceSync } from '../../utils/resourceCache';
 import { observeResourceVisibility } from '../../utils/resourceVisibility';
 import { useResourceUrlLifetime } from '../../composables/useResourceUrlLifetime';
+import { getActivePinia } from 'pinia';
+import { isTouchMobilePlatform } from '../../utils/platform';
+import { useSettingsStore } from '../../stores/settings';
 
 const props = withDefaults(
   defineProps<{
@@ -36,6 +40,7 @@ const props = withDefaults(
   }
 );
 
+const settingsStore = getActivePinia() ? useSettingsStore() : null;
 const noImageMode = useNoImageMode();
 const defaultAvatar = 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="%23b0b0b0"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 3c1.66 0 3 1.34 3 3s-1.34 3-3 3-3-1.34-3-3 1.34-3 3-3zm0 14.2c-2.5 0-4.71-1.28-6-3.22.03-1.99 4-3.08 6-3.08 1.99 0 5.97 1.09 6 3.08-1.29 1.94-3.5 3.22-6 3.22z"/></svg>';
 const avatarFailed = ref(false);
@@ -53,6 +58,15 @@ let active = true;
 let nearViewport = typeof IntersectionObserver === 'undefined';
 const containerRef = ref<HTMLElement | null>(null);
 let stopObserving = () => {};
+let deactivateReleaseTimer: ReturnType<typeof setTimeout> | undefined;
+const MOBILE_DEACTIVATE_RELEASE_MS = 30_000;
+
+function clearDeactivateReleaseTimer() {
+  if (deactivateReleaseTimer !== undefined) {
+    clearTimeout(deactivateReleaseTimer);
+    deactivateReleaseTimer = undefined;
+  }
+}
 
 function observePluginImage() {
   stopObserving();
@@ -70,8 +84,27 @@ function observePluginImage() {
 }
 
 function releasePluginImage() {
+  clearDeactivateReleaseTimer();
   active = false;
   stopObserving();
+  pluginLoadSequence += 1;
+  pluginDataUrl.value = '';
+}
+
+function deactivatePluginImage() {
+  active = false;
+  stopObserving();
+  if (isTouchMobilePlatform() && pluginDataUrl.value) {
+    clearDeactivateReleaseTimer();
+    deactivateReleaseTimer = setTimeout(() => {
+      deactivateReleaseTimer = undefined;
+      if (!active) {
+        pluginLoadSequence += 1;
+        pluginDataUrl.value = '';
+      }
+    }, MOBILE_DEACTIVATE_RELEASE_MS);
+    return;
+  }
   pluginLoadSequence += 1;
   pluginDataUrl.value = '';
 }
@@ -87,6 +120,15 @@ async function loadPluginImage(url?: string) {
     return;
   }
   const targetUrl = normalizeResourceUrl(url);
+  const nativeProtocolUrl = getNativeImageProtocolUrl(targetUrl, settingsStore ? {
+    ttlDays: settingsStore.settings.cacheTtlDays,
+    cacheDir: settingsStore.settings.cachePath,
+    imageFallbackIp: settingsStore.settings.networkProxyUrl ? undefined : settingsStore.settings.imageFallbackIp,
+  } : undefined);
+  if (nativeProtocolUrl) {
+    pluginDataUrl.value = nativeProtocolUrl;
+    return;
+  }
   const syncCached = getMemoryCachedResourceSync(targetUrl);
   if (syncCached) {
     pluginDataUrl.value = syncCached;
@@ -125,9 +167,10 @@ onMounted(() => {
   observePluginImage();
 });
 
-onDeactivated(releasePluginImage);
+onDeactivated(deactivatePluginImage);
 onUnmounted(releasePluginImage);
 onActivated(() => {
+  clearDeactivateReleaseTimer();
   if (active) return;
   active = true;
   observePluginImage();

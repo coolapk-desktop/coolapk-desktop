@@ -37,6 +37,20 @@ export function useMobileEdgeSwipeBack(options: MobileEdgeSwipeBackOptions) {
   let scrimEl: HTMLDivElement | null = null;
   let stageWidth = 0;
   let stageHeight = 0;
+  let moveBoundStage: HTMLElement | null = null;
+
+  function unbindTouchMove() {
+    if (!moveBoundStage) return;
+    moveBoundStage.removeEventListener('touchmove', onTouchMove);
+    moveBoundStage = null;
+  }
+
+  function bindTouchMove(stage: HTMLElement) {
+    if (moveBoundStage === stage) return;
+    unbindTouchMove();
+    moveBoundStage = stage;
+    stage.addEventListener('touchmove', onTouchMove, { passive: false });
+  }
 
   function canStartEdgeSwipe(target: EventTarget | null, path: string): boolean {
     if (!options.enabled() || prefersReducedMotion()) return false;
@@ -56,6 +70,7 @@ export function useMobileEdgeSwipeBack(options: MobileEdgeSwipeBackOptions) {
   }
 
   function clearVisualState() {
+    unbindTouchMove();
     isEdgeSwiping.value = false;
     if (scrimEl) {
       scrimEl.remove();
@@ -113,6 +128,7 @@ export function useMobileEdgeSwipeBack(options: MobileEdgeSwipeBackOptions) {
     activePageEl = pageEl;
     stageWidth = stageRect.width || window.innerWidth;
     stageHeight = stageRect.height || window.innerHeight;
+    bindTouchMove(stage);
   }
 
   function findTrackedTouch(touches: TouchList): Touch | null {
@@ -133,6 +149,7 @@ export function useMobileEdgeSwipeBack(options: MobileEdgeSwipeBackOptions) {
     if (!locked) {
       if (Math.hypot(dx, dy) < LOCK_DISTANCE_PX) return;
       if (dx <= 0 || Math.abs(dy) > dx * 0.85) {
+        unbindTouchMove();
         tracking = false;
         activeTouchId = null;
         activePageEl = null;
@@ -164,6 +181,7 @@ export function useMobileEdgeSwipeBack(options: MobileEdgeSwipeBackOptions) {
   }
 
   function finishGesture(commitEligible: boolean) {
+    unbindTouchMove();
     if (!tracking) return;
     tracking = false;
     activeTouchId = null;

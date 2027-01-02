@@ -10,6 +10,7 @@
       :key="isWebBuild ? renderedSrc : undefined"
       :src="renderedSrc"
       :alt="alt"
+      decoding="async"
       :style="{ objectFit: fit }"
       referrerpolicy="no-referrer"
       v-bind="$attrs"
@@ -33,10 +34,11 @@ import { CoolapkTauriAPI } from '../../api/coolapk';
 import { isWebBuild } from '../../api/runtime';
 import { useSettingsStore } from '../../stores/settings';
 import { useNoImageMode } from '../../composables/useNoImageMode';
-import { sanitizeImageUrl } from '../../utils/image';
-import { canLoadWebImageDirectly, loadImageResource, normalizeResourceUrl, getMemoryCachedResourceSync } from '../../utils/resourceCache';
+import { getOriginalImageUrl, sanitizeImageUrl } from '../../utils/image';
+import { canLoadWebImageDirectly, getNativeImageProtocolUrl, loadImageResource, normalizeResourceUrl, getMemoryCachedResourceSync } from '../../utils/resourceCache';
 import { observeResourceVisibility } from '../../utils/resourceVisibility';
 import { useResourceUrlLifetime } from '../../composables/useResourceUrlLifetime';
+import { isTouchMobilePlatform } from '../../utils/platform';
 
 const props = withDefaults(defineProps<{
   src?: string;
@@ -74,6 +76,15 @@ let active = true;
 let nearViewport = typeof IntersectionObserver === 'undefined';
 const containerRef = ref<HTMLElement | null>(null);
 let stopObserving = () => {};
+let deactivateReleaseTimer: ReturnType<typeof setTimeout> | undefined;
+const MOBILE_DEACTIVATE_RELEASE_MS = 30_000;
+
+function clearDeactivateReleaseTimer() {
+  if (deactivateReleaseTimer !== undefined) {
+    clearTimeout(deactivateReleaseTimer);
+    deactivateReleaseTimer = undefined;
+  }
+}
 
 function releaseRenderedImage() {
   loadSequence += 1;
@@ -94,8 +105,24 @@ function observeImage() {
 }
 
 function releaseImage() {
+  clearDeactivateReleaseTimer();
   active = false;
   stopObserving();
+  releaseRenderedImage();
+}
+
+function deactivateImage() {
+  active = false;
+  stopObserving();
+  // 移动端（iOS / Android）从详情页短暂切走再返回时，短窗口内保留已解码图层，避免返回过渡期集中重建解码掉帧。
+  if (isTouchMobilePlatform() && renderedSrc.value) {
+    clearDeactivateReleaseTimer();
+    deactivateReleaseTimer = setTimeout(() => {
+      deactivateReleaseTimer = undefined;
+      if (!active) releaseRenderedImage();
+    }, MOBILE_DEACTIVATE_RELEASE_MS);
+    return;
+  }
   releaseRenderedImage();
 }
 
@@ -132,6 +159,20 @@ async function loadImage(url: string | undefined, directError?: Event) {
     renderedSrc.value = targetUrl;
     loading.value = false;
     error.value = false;
+    return;
+  }
+
+  // 2.5 原生 Tauri（Windows / macOS / Linux / iOS / Android）走二进制图片协议，绕开 Base64 与 IPC 主线程大字符串解析
+  const nativeProtocolUrl = getNativeImageProtocolUrl(targetUrl, {
+    ttlDays: settingsStore.settings.cacheTtlDays,
+    cacheDir: settingsStore.settings.cachePath,
+    imageFallbackIp: settingsStore.settings.networkProxyUrl ? undefined : settingsStore.settings.imageFallbackIp,
+  });
+  if (nativeProtocolUrl) {
+    renderedSrc.value = nativeProtocolUrl;
+    loading.value = false;
+    error.value = false;
+    isFallback.value = false;
     return;
   }
 
@@ -200,10 +241,11 @@ onMounted(() => {
 });
 watch(containerRef, observeImage, { flush: 'post' });
 
-// 保留页面数据和滚动位置，但不让后台页面继续持有图片和解码图层。
-onDeactivated(releaseImage);
+// 保留页面数据和滚动位置，但不让后台页面长期持有图片和解码图层。
+onDeactivated(deactivateImage);
 onUnmounted(releaseImage);
 onActivated(() => {
+  clearDeactivateReleaseTimer();
   if (active) return;
   active = true;
   observeImage();
@@ -231,16 +273,14 @@ function handleError(event: Event) {
     emit('error', event);
     return;
   }
-  // 如果降级直接链接后依然失败，才提示为 Error
+  // 如果降级直接链接后依然失败，才提示为 Error；缩略图后缀失效时自动回退无后缀原图地址
   if (isFallback.value || !props.src) {
     error.value = true;
   } else {
     isFallback.value = true;
-    let targetUrl = props.src;
-    if (targetUrl.startsWith('//')) {
-      targetUrl = `https:${targetUrl}`;
-    }
-    renderedSrc.value = targetUrl;
+    const normalized = normalizeResourceUrl(props.src);
+    const original = getOriginalImageUrl(normalized);
+    renderedSrc.value = original && original !== normalized ? original : normalized;
   }
   loading.value = false;
   emit('error', event);

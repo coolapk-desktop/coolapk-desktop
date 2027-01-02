@@ -1178,6 +1178,61 @@ pub fn run() {
                 }
             });
         })
+        .register_asynchronous_uri_scheme_protocol("coolapk-image", |ctx, request, responder| {
+            let parsed_uri = reqwest::Url::parse(&request.uri().to_string()).ok();
+            let target_url = parsed_uri.as_ref().and_then(|url| {
+                url.query_pairs()
+                    .find(|(key, _)| key == "url")
+                    .map(|(_, value)| value.into_owned())
+            });
+            let ttl_days = parsed_uri
+                .as_ref()
+                .and_then(|url| {
+                    url.query_pairs()
+                        .find(|(key, _)| key == "ttl")
+                        .and_then(|(_, value)| value.parse::<u64>().ok())
+                })
+                .unwrap_or(7);
+            let app_handle = ctx.app_handle().clone();
+
+            tauri::async_runtime::spawn(async move {
+                let Some(target_url) = target_url else {
+                    responder.respond(
+                        tauri::http::Response::builder()
+                            .status(400)
+                            .header("Content-Type", "text/plain; charset=utf-8")
+                            .body(b"missing image url".to_vec())
+                            .unwrap(),
+                    );
+                    return;
+                };
+
+                match coolapk::commands::load_image_protocol_bytes(&app_handle, &target_url, ttl_days).await {
+                    Ok((content_type, bytes)) => {
+                        responder.respond(
+                            tauri::http::Response::builder()
+                                .status(200)
+                                .header("Content-Type", content_type)
+                                .header("Content-Length", bytes.len().to_string())
+                                .header("Cache-Control", "public, max-age=31536000, immutable")
+                                .header("Access-Control-Allow-Origin", "*")
+                                .body(bytes)
+                                .unwrap(),
+                        );
+                    }
+                    Err(error) => {
+                        let status = if error.contains("HTTP 404") { 404 } else { 502 };
+                        responder.respond(
+                            tauri::http::Response::builder()
+                                .status(status)
+                                .header("Content-Type", "text/plain; charset=utf-8")
+                                .body(error.into_bytes())
+                                .unwrap(),
+                        );
+                    }
+                }
+            });
+        })
         // 兜底防线：主窗口若被导航到本地源以外的页面（如某个 v-html 遗漏的裸链接），
         // 加载完成后立即返回上一页，避免外部页面驻留在主窗口。
         // 点击路径已由前端全局 <a> 拦截 + 页面级 handleAnchorClick 处理。

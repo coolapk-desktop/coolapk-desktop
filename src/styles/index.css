@@ -5,6 +5,7 @@
 @import './touch.css';
 @import './pullRefresh.css';
 @import './transitions.css';
+@import './perf.css';
 
 /* 关闭 HDR 时限制图片显示亮度，包含传送到 body 的大图、动效代理图和原图。 */
 :root[data-sdr-images] img { dynamic-range-limit: standard; }
@@ -13,15 +14,69 @@
 :root[data-android-image-viewer],
 :root[data-android-image-viewer] body { background-color: #000; }
 
-/* 液态玻璃默认关闭；覆盖各导航宿主及延伸表面，避免某一段仍在模糊或透出正文。 */
+/* 液态玻璃默认关闭；仅作用于展开态顶部导航与话题吸顶筛选条，不覆盖收起态/栏目顶部的半透明渐进边缘模糊。 */
 :root[data-header-glass="off"] .app-shell.has-home-navigation .mobile-reading-topbar-stack,
-:root[data-header-glass="off"] .app-shell.has-home-navigation .mobile-reading-topbar::before,
-:root[data-header-glass="off"] .app-shell.has-topic-navigation :is(.mobile-reading-topbar, .mobile-reading-topbar-content),
+:root[data-header-glass="off"] .app-shell.has-topic-navigation:not(.reading-navigation-hidden) :is(.mobile-reading-topbar, .mobile-reading-topbar-content),
 :root[data-header-glass="off"] :is(.single-column-top-nav, .topic-sticky-controls, .topic-sticky-controls .is-glass .filter-type-menu),
 :root[data-header-glass="off"] .topic-sticky-controls::before {
   background: var(--surface) !important;
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
+}
+
+/* 通用顶部渐进半透明边缘模糊（参考动态详情 Edge Blur，适配全平台高刷与深浅色主题） */
+.section-header-edge-blur {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  pointer-events: none;
+  z-index: 10;
+}
+
+.section-header-edge-blur::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to bottom, var(--surface) calc(100% - 16px), transparent);
+  pointer-events: none;
+}
+
+.section-header-edge-blur > span {
+  display: none;
+}
+
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) and ((mask-image: linear-gradient(#000, transparent)) or (-webkit-mask-image: linear-gradient(#000, transparent))) {
+  .section-header-edge-blur::after {
+    background: linear-gradient(
+      to bottom,
+      color-mix(in srgb, var(--surface) 88%, transparent) 0%,
+      color-mix(in srgb, var(--surface) 76%, transparent) 48%,
+      color-mix(in srgb, var(--surface) 44%, transparent) 78%,
+      transparent 100%
+    );
+  }
+
+  .section-header-edge-blur > span {
+    display: block;
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    -webkit-backdrop-filter: blur(var(--blur-radius));
+    backdrop-filter: blur(var(--blur-radius));
+    -webkit-mask-image: linear-gradient(#000 var(--blur-start), transparent var(--blur-end));
+    mask-image: linear-gradient(#000 var(--blur-start), transparent var(--blur-end));
+  }
+
+  .section-header-edge-blur > :nth-child(1) { --blur-radius: 1px; --blur-start: calc(100% - 14px); --blur-end: 100%; }
+  .section-header-edge-blur > :nth-child(2) { --blur-radius: 2px; --blur-start: calc(100% - 26px); --blur-end: calc(100% - 6px); }
+  .section-header-edge-blur > :nth-child(3) { --blur-radius: 4px; --blur-start: calc(100% - 40px); --blur-end: calc(100% - 14px); }
+  .section-header-edge-blur > :nth-child(4) { --blur-radius: 8px; --blur-start: calc(100% - 58px); --blur-end: calc(100% - 22px); }
+}
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .section-header-edge-blur > span { display: none !important; }
+  .section-header-edge-blur::after { background: linear-gradient(to bottom, var(--surface) calc(100% - 14px), transparent); }
 }
 
 /* 列表密度 (Feed Density) —— 由设置 store 的 data-density 驱动 */

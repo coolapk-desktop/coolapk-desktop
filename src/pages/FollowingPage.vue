@@ -1,5 +1,5 @@
 <template>
-  <div v-pull-refresh="{ refresh: refreshMobilePage, disabled: mobileRefreshBusy || !authStore.isLoggedIn }" data-resource-scroll-root class="page-container custom-scrollbar">
+  <div v-pull-refresh="{ refresh: refreshMobilePage, disabled: mobileRefreshBusy || !authStore.isLoggedIn }" data-resource-scroll-root data-reading-scroll class="page-container custom-scrollbar">
     <!-- 未登录引导视图 -->
     <DemoLoginState v-if="authStore.isWebDemo && !authStore.isLoggedIn" />
     <div v-else-if="!authStore.isLoggedIn" class="empty-wrapper login-guide-wrapper">

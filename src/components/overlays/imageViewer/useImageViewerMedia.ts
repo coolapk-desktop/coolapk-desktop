@@ -4,7 +4,7 @@ import { CoolapkTauriAPI } from '../../../api/coolapk';
 import { isWebBuild } from '../../../api/runtime';
 import { useSettingsStore } from '../../../stores/settings';
 import { getHdImageUrl, getOriginalImageUrl, getSdrImagePreviewUrl, isHdrImageUrl, needsSdrImagePreview } from '../../../utils/image';
-import { canLoadWebImageDirectly, getMemoryCachedResourceSync, loadImageResource, normalizeResourceUrl, preloadWebImage } from '../../../utils/resourceCache';
+import { canLoadWebImageDirectly, getMemoryCachedResourceSync, getNativeImageProtocolUrl, loadImageResource, normalizeResourceUrl, preloadWebImage } from '../../../utils/resourceCache';
 import { getErrorMessage } from '../../../utils/errors';
 import { showToast } from '../../../utils/toast';
 import { notifyImageViewerImageReady } from '../../../utils/imageViewerTransform';
@@ -160,6 +160,7 @@ export function useImageViewerMedia(options: UseImageViewerMediaOptions) {
       failedSrc.value = failed;
       options.loadFailed.value = true;
       options.imageSize.value = null;
+      notifyImageViewerImageReady();
       console.warn('看图器图片加载超时:', failed);
     }, IMAGE_LOAD_TIMEOUT_MS);
   }
@@ -191,8 +192,18 @@ export function useImageViewerMedia(options: UseImageViewerMediaOptions) {
       startLoadTimeout(sequence);
       return true;
     }
-    options.displaySrc.value = '';
     const targetUrl = normalizeResourceUrl(url);
+    const nativeProtocolUrl = getNativeImageProtocolUrl(targetUrl, {
+      ttlDays: settingsStore.settings.cacheTtlDays,
+      cacheDir: settingsStore.settings.cachePath,
+      imageFallbackIp: settingsStore.settings.networkProxyUrl ? undefined : settingsStore.settings.imageFallbackIp,
+    });
+    if (nativeProtocolUrl) {
+      options.displaySrc.value = nativeProtocolUrl;
+      startLoadTimeout(sequence);
+      return true;
+    }
+    options.displaySrc.value = '';
     if (isWebBuild && canLoadWebImageDirectly(targetUrl)) {
       const loaded = await preloadWebImage(targetUrl);
       if (sequence !== resolveSequence) return false;
@@ -327,6 +338,17 @@ export function useImageViewerMedia(options: UseImageViewerMediaOptions) {
       if (!item || (item.isHdr && settingsStore.settings.hdrImageDisplay && !prefetchOriginal)) continue;
       const url = (prefetchOriginal && !usesSdrPreview(item) ? itemOriginalUrl(item) : '') || itemDisplayUrl(item);
       if (!url || url.startsWith('data:') || url.startsWith('blob:')) continue;
+      const nativeProtocolUrl = getNativeImageProtocolUrl(url, {
+        ttlDays: settingsStore.settings.cacheTtlDays,
+        cacheDir: settingsStore.settings.cachePath,
+        imageFallbackIp: settingsStore.settings.networkProxyUrl ? undefined : settingsStore.settings.imageFallbackIp,
+      });
+      if (nativeProtocolUrl) {
+        const preloader = new Image();
+        preloader.decoding = 'async';
+        preloader.src = nativeProtocolUrl;
+        continue;
+      }
       void loadImageResource(url, CoolapkTauriAPI.getImageDataUrl).catch(() => undefined);
     }
   }

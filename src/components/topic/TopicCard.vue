@@ -34,6 +34,7 @@
 import { computed } from 'vue';
 import { useRouter } from 'vue-router';
 import AppImage from '../common/AppImage.vue';
+import { getCoolapkSmallIconUrl } from '../../utils/image';
 
 const props = withDefaults(
   defineProps<{
@@ -63,7 +64,8 @@ const topicName = computed(() => {
 const iconUrl = computed(() => {
   const item = props.topic;
   if (!item) return '';
-  return item.logo || item.pic || item.cover || item.icon || item.topic_logo || item.img || '';
+  const raw = item.logo || item.pic || item.cover || item.icon || item.topic_logo || item.img || '';
+  return raw ? getCoolapkSmallIconUrl(raw) : '';
 });
 
 const subStatsText = computed(() => {

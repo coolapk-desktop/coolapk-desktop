@@ -25,9 +25,9 @@
       'is-route-transitioning': isRouteTransitionActive,
     }"
     @scroll.capture="handleShellScroll"
-    @wheel.capture="reading.onWheel"
-    @touchstart.capture.passive="reading.onTouchStart"
-    @touchmove.capture.passive="reading.onTouchMove"
+    @wheel.capture="handleShellWheel"
+    @touchstart.capture.passive="handleShellTouchStart"
+    @touchmove.capture.passive="handleShellTouchMove"
   >
     <NetworkStatusBanner />
     <TopBar ref="topBar" v-show="!useWebDesktopNavigation" :sidebar-mode="useWebDesktopNavigation">
@@ -36,7 +36,9 @@
         <button v-if="showWindowControls && !isMobileLayoutDisabled && mobileLayout && route.path !== '/' && route.path !== '/search' && !isTopicHubDetail" type="button" class="narrow-titlebar-back" aria-label="返回" title="返回上一页" data-tauri-drag-region="false" @click="navigateBack(router)"><i class="fas fa-arrow-left" aria-hidden="true"></i></button>
       </template>
     </TopBar>
-    <div class="mobile-reading-topbar"><div class="mobile-reading-topbar-content" :inert="reading.hidden.value || undefined" :aria-hidden="reading.hidden.value || undefined">
+    <div class="mobile-reading-topbar">
+    <div class="mobile-safe-edge-blur" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
+    <div class="mobile-reading-topbar-content" :inert="reading.hidden.value || undefined" :aria-hidden="reading.hidden.value || undefined">
     <div ref="readingTopbarStack" class="mobile-reading-topbar-stack">
     <MobileTopBar
       v-if="!isMobileLayoutDisabled && !hasPageToolbar && !route.path.startsWith('/my-plugins')"
@@ -104,6 +106,7 @@ import { routeNavigationIsHistory } from '../../utils/routeScroll';
 import { logDiagnostic } from '../../utils/diagnosticLogger';
 import { animateTransformSlide, cancelTransformSlide, isRouteTransitionActive, readTranslateOffset } from '../../utils/compositorMotion';
 import { isRouteContainerMorphing } from '../../utils/containerTransform';
+import { markUserInteractionActive } from '../../utils/userProfilePreloader';
 
 const route = useRoute();
 const router = useRouter();
@@ -293,7 +296,8 @@ function updateTopicGlass(scroller?: Element) {
   const topbar = cachedMobileTopbar?.isConnected
     ? cachedMobileTopbar
     : (cachedMobileTopbar = mainContent.value?.closest('.app-shell')?.querySelector<HTMLElement>('.mobile-reading-topbar') || null);
-  topicGlassJoined.value = Boolean(controls && topbar && controls.getBoundingClientRect().top <= topbar.getBoundingClientRect().bottom + 1);
+  const joined = Boolean(controls && topbar && controls.getBoundingClientRect().top <= topbar.getBoundingClientRect().bottom + 1);
+  if (topicGlassJoined.value !== joined) topicGlassJoined.value = joined;
 }
 
 type LayoutSample = 'user_enter' | 'user_scroll' | 'home_return';
@@ -332,9 +336,25 @@ function scheduleLayoutSample(reason: LayoutSample) {
 }
 
 function handleShellScroll(event: Event) {
+  markUserInteractionActive();
   reading.onScroll(event);
   if (route.path.startsWith('/topic/') && event.target instanceof Element && event.target.classList.contains('page-container')) updateTopicGlass(event.target);
   if (isAndroidApp && route.name === 'User' && event.target instanceof HTMLElement && event.target.classList.contains('user-page-wrapper')) scheduleLayoutSample('user_scroll');
+}
+
+function handleShellWheel(event: WheelEvent) {
+  markUserInteractionActive();
+  reading.onWheel(event);
+}
+
+function handleShellTouchStart(event: TouchEvent) {
+  markUserInteractionActive();
+  reading.onTouchStart(event);
+}
+
+function handleShellTouchMove(event: TouchEvent) {
+  markUserInteractionActive();
+  reading.onTouchMove(event);
 }
 
 function toggleMobileNavigation() {
@@ -406,6 +426,7 @@ onUnmounted(() => {
 .app-shell.is-android.has-immersive-feed-detail { padding-bottom: 0; }
 
 .mobile-reading-topbar, .mobile-reading-topbar-content, .mobile-reading-topbar-stack { display: contents; }
+.mobile-safe-edge-blur { display: none; position: absolute; top: 0; left: 0; right: 0; pointer-events: none; z-index: 1; }
 .app-shell.has-web-desktop-navigation { --app-titlebar-height: 0px; }
 :global([data-theme="dark"] .app-shell) { --topic-glass-tint: color-mix(in srgb, var(--surface) 65%, transparent); --topic-glass-edge: rgba(255, 255, 255, .18); }
 
@@ -476,21 +497,13 @@ onUnmounted(() => {
   /* 网格折叠同时释放高度，不能只把导航移出屏幕而留下占位；过渡过程由 GPU transform 接管，避免逐帧重排。 */
   .app-shell:not(.prevent-mobile-layout) .mobile-reading-topbar { display: grid; grid-template-rows: 1fr; flex: 0 0 auto; }
   .app-shell:not(.prevent-mobile-layout) .mobile-reading-topbar-content { display: block; min-height: 0; overflow: hidden; }
-  /* 页面自带工具栏时，外壳仅保留顶部安全区；搜索与话题聚合页由页内工具栏承接窗口控制区，收起时正文可进入半透明标题栏后方。 */
-  .app-shell:not(.prevent-mobile-layout).has-page-toolbar .mobile-reading-topbar { padding-top: var(--app-safe-area-top, 0px); background: var(--surface); }
-  .app-shell:not(.prevent-mobile-layout).has-page-toolbar.has-mobile-window-controls:is(.has-search-navigation, .has-topic-hub-detail) .mobile-reading-topbar { padding-top: 0; background: transparent; }
-  /* Android 状态栏透明，话题标题栏上方的安全区也要使用导航底色。 */
-  .app-shell.is-android:not(.prevent-mobile-layout).has-topic-hub-detail .mobile-reading-topbar { background: var(--surface); }
-  /* 数码、发现收起搜索栏后仍保留状态栏安全区，底色与下方栏目栏一致，收起动画中也不露出外壳底色。 */
-  .app-shell:not(.prevent-mobile-layout).has-discovery-navigation .mobile-reading-topbar { background: var(--surface); }
-  .app-shell:not(.prevent-mobile-layout).reading-navigation-hidden .mobile-reading-topbar { grid-template-rows: 0fr; padding-top: var(--app-safe-area-top, 0px); }
-  .app-shell:not(.prevent-mobile-layout).reading-navigation-hidden.has-mobile-window-controls .mobile-reading-topbar { padding-top: 0; }
-  .app-shell:not(.prevent-mobile-layout).is-reading-topbar-animating .mobile-reading-topbar { position: relative; grid-template-rows: 0fr; padding-top: var(--app-safe-area-top, 0px); overflow: visible; z-index: 30; }
-  .app-shell:not(.prevent-mobile-layout).is-reading-topbar-animating.has-mobile-window-controls .mobile-reading-topbar { padding-top: 0; }
-  .app-shell:not(.prevent-mobile-layout).is-reading-topbar-animating .mobile-reading-topbar-content { position: absolute; top: var(--app-safe-area-top, 0px); left: 0; right: 0; overflow: hidden; z-index: 30; }
-  .app-shell:not(.prevent-mobile-layout).is-reading-topbar-animating.has-mobile-window-controls .mobile-reading-topbar-content { top: 0; }
+  /* 页面自带工具栏时（搜索、话题聚合、通知），由页内工具栏承接安全区/窗口控制区，收起或滚动时正文可进入顶部半透明模糊后方。 */
+  .app-shell:not(.prevent-mobile-layout).has-page-toolbar .mobile-reading-topbar { position: absolute; top: 0; left: 0; right: 0; z-index: 30; padding-top: 0; background: transparent; pointer-events: none; }
+  /* 通用阅读页收起顶部导航后，释放顶部安全区占位并由 .mobile-safe-edge-blur 提供渐进半透明模糊。 */
+  .app-shell:not(.prevent-mobile-layout).reading-navigation-hidden .mobile-reading-topbar { position: relative; grid-template-rows: 0fr; padding-top: 0; overflow: visible; z-index: 30; }
+  .app-shell:not(.prevent-mobile-layout).is-reading-topbar-animating .mobile-reading-topbar { position: relative; grid-template-rows: 0fr; padding-top: 0; overflow: visible; z-index: 30; }
+  .app-shell:not(.prevent-mobile-layout).is-reading-topbar-animating .mobile-reading-topbar-content { position: absolute; top: 0; left: 0; right: 0; overflow: hidden; z-index: 30; }
   .app-shell:not(.prevent-mobile-layout).is-reading-topbar-animating .mobile-reading-topbar-stack { display: block; background: var(--surface); }
-  .app-shell:not(.prevent-mobile-layout).is-reading-topbar-animating:not(.has-mobile-window-controls) :deep(.mobile-top-bar) { min-height: var(--mobile-topbar-height); padding-top: 0; }
   .app-shell:not(.prevent-mobile-layout) :deep(.mobile-bottom-nav) { will-change: transform, opacity; transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease; }
   .app-shell:not(.prevent-mobile-layout).reading-navigation-hidden :deep(.mobile-bottom-nav) { transform: translate3d(0, calc(100% + var(--mobile-bottom-nav-offset, 8px) + 16px), 0); opacity: 0; pointer-events: none; }
   /* 仅更新阅读容器本身的内边距与定位属性，不改祖先节点的 CSS 变量，避免全树 3000+ 节点样式重算。 */
@@ -524,14 +537,67 @@ onUnmounted(() => {
   .app-shell:not(.prevent-mobile-layout):is(.has-home-navigation, .has-topic-navigation, .has-discovery-navigation) .mobile-reading-topbar { position: absolute; top: 0; left: 0; right: 0; z-index: 30; grid-template-rows: 1fr; padding-top: 0; }
   .app-shell:not(.prevent-mobile-layout).has-topic-navigation .mobile-reading-topbar { background: var(--topic-glass-tint); -webkit-backdrop-filter: blur(24px) saturate(165%); backdrop-filter: blur(24px) saturate(165%); }
   .app-shell:not(.prevent-mobile-layout):is(.has-home-navigation, .has-discovery-navigation) .mobile-reading-topbar { background: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; pointer-events: none; }
-  .app-shell:not(.prevent-mobile-layout).has-home-navigation:not(.has-mobile-window-controls) .mobile-reading-topbar::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: var(--app-safe-area-top, 0px); background: var(--home-glass-tint); -webkit-backdrop-filter: blur(24px) saturate(165%); backdrop-filter: blur(24px) saturate(165%); opacity: 0; transition: opacity 180ms ease; pointer-events: none; z-index: 1; }
-  .app-shell:not(.prevent-mobile-layout).has-home-navigation:not(.has-mobile-window-controls).reading-navigation-hidden .mobile-reading-topbar::before { opacity: 1; }
-  .app-shell:not(.prevent-mobile-layout).has-discovery-navigation .mobile-reading-topbar::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: var(--app-safe-area-top, 0px); background: var(--surface); pointer-events: none; z-index: 1; }
+  /* 移动端状态栏安全区渐进半透明边缘模糊（参考动态详情 Edge Blur）：收起顶部导航时自动浮现，覆盖首页、搜索、话题及所有阅读列表页。 */
+  .app-shell:not(.prevent-mobile-layout):not(.has-mobile-window-controls):not(.has-discovery-navigation):not(.has-immersive-feed-detail) .mobile-safe-edge-blur {
+    display: block;
+    height: calc(var(--app-safe-area-top, 0px) * 1.45);
+  }
+  .app-shell:not(.prevent-mobile-layout) .mobile-safe-edge-blur::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(to bottom, var(--surface) 45%, transparent);
+    opacity: 0;
+    visibility: hidden;
+    transition: opacity 180ms ease, visibility 0s linear 180ms;
+  }
+  .app-shell:not(.prevent-mobile-layout) .mobile-safe-edge-blur > span { display: none; }
+  @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) and ((mask-image: linear-gradient(#000, transparent)) or (-webkit-mask-image: linear-gradient(#000, transparent))) {
+    .app-shell:not(.prevent-mobile-layout) .mobile-safe-edge-blur::after {
+      background: linear-gradient(
+        to bottom,
+        color-mix(in srgb, var(--surface) 84%, transparent) 0%,
+        color-mix(in srgb, var(--surface) 50%, transparent) 58%,
+        transparent 100%
+      );
+    }
+    .app-shell:not(.prevent-mobile-layout) .mobile-safe-edge-blur > span {
+      display: block;
+      position: absolute;
+      inset: 0;
+      -webkit-backdrop-filter: blur(var(--blur-radius));
+      backdrop-filter: blur(var(--blur-radius));
+      -webkit-mask-image: linear-gradient(#000 var(--blur-start), transparent var(--blur-end));
+      mask-image: linear-gradient(#000 var(--blur-start), transparent var(--blur-end));
+      opacity: 0;
+      visibility: hidden;
+      transition: opacity 180ms ease, visibility 0s linear 180ms;
+    }
+    .app-shell:not(.prevent-mobile-layout) .mobile-safe-edge-blur > :nth-child(1) { --blur-radius: 1px; --blur-start: 50%; --blur-end: 100%; }
+    .app-shell:not(.prevent-mobile-layout) .mobile-safe-edge-blur > :nth-child(2) { --blur-radius: 2px; --blur-start: 28%; --blur-end: 78%; }
+    .app-shell:not(.prevent-mobile-layout) .mobile-safe-edge-blur > :nth-child(3) { --blur-radius: 4px; --blur-start: 10%; --blur-end: 58%; }
+    .app-shell:not(.prevent-mobile-layout) .mobile-safe-edge-blur > :nth-child(4) { --blur-radius: 8px; --blur-start: 0%; --blur-end: 40%; }
+  }
+  .app-shell:not(.prevent-mobile-layout):not(.has-mobile-window-controls):not(.has-discovery-navigation):not(.has-immersive-feed-detail):is(.reading-navigation-hidden, .has-plugins-navigation) .mobile-safe-edge-blur::after,
+  .app-shell:not(.prevent-mobile-layout):not(.has-mobile-window-controls):not(.has-discovery-navigation):not(.has-immersive-feed-detail):is(.reading-navigation-hidden, .has-plugins-navigation) .mobile-safe-edge-blur > span {
+    opacity: 1;
+    visibility: visible;
+    transition: opacity 180ms ease, visibility 0s;
+  }
+  @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+    .app-shell:not(.prevent-mobile-layout) .mobile-safe-edge-blur > span { display: none; }
+    .app-shell:not(.prevent-mobile-layout) .mobile-safe-edge-blur::after { background: var(--surface); }
+  }
   .app-shell:not(.prevent-mobile-layout):is(.has-home-navigation, .has-topic-navigation, .has-discovery-navigation) .mobile-reading-topbar-content { background: transparent; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
   .app-shell:not(.prevent-mobile-layout).has-home-navigation .mobile-reading-topbar-stack { display: block; pointer-events: auto; background: var(--home-glass-tint); -webkit-backdrop-filter: blur(24px) saturate(165%); backdrop-filter: blur(24px) saturate(165%); will-change: transform; transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1); }
-  /* 数码与发现顶栏、正文区同步做纯合成层位移，避免收起/展开触发 flex 容器重排与布局偏移。 */
+  .app-shell:not(.prevent-mobile-layout).has-topic-navigation .mobile-reading-topbar-stack { display: block; pointer-events: auto; will-change: transform; transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1); }
+  .app-shell:not(.prevent-mobile-layout).has-topic-navigation.reading-navigation-hidden .mobile-reading-topbar { background: transparent !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; pointer-events: none; }
+  .app-shell:not(.prevent-mobile-layout).has-topic-navigation.reading-navigation-hidden .mobile-reading-topbar-stack { transform: translate3d(0, -100%, 0); pointer-events: none; }
+  .app-shell:not(.prevent-mobile-layout).has-topic-navigation.reading-navigation-hidden :deep(.topic-sticky-controls) { opacity: 0; pointer-events: none; transition: opacity 180ms ease; }
+  /* 数码与发现顶栏、正文区同步做纯合成层位移；正文延伸至状态栏后方，由页内渐进模糊层统一托底状态栏与悬浮栏目条。 */
   .app-shell:not(.prevent-mobile-layout).has-discovery-navigation .mobile-reading-topbar-stack { display: block; pointer-events: auto; background: var(--surface); will-change: transform; transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1); }
-  .app-shell:not(.prevent-mobile-layout).has-discovery-navigation .app-body { margin-top: var(--app-safe-area-top, 0px); will-change: transform; transform: translate3d(0, var(--mobile-topbar-height), 0); transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1); }
+  .app-shell:not(.prevent-mobile-layout).has-discovery-navigation .app-body { margin-top: 0; will-change: transform; transform: translate3d(0, var(--mobile-topbar-height), 0); transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1); }
+  .app-shell:not(.prevent-mobile-layout).has-discovery-navigation .app-page-content > :deep(.mobile-section-tabs) { margin-top: var(--app-safe-area-top, 0px); }
   .app-shell:not(.prevent-mobile-layout):is(.has-home-navigation, .has-discovery-navigation).reading-navigation-hidden .mobile-reading-topbar-stack { transform: translate3d(0, -100%, 0); pointer-events: none; }
   .app-shell:not(.prevent-mobile-layout).has-discovery-navigation.reading-navigation-hidden .app-body { transform: translate3d(0, 0, 0); }
   .app-shell:not(.prevent-mobile-layout).has-home-navigation.reading-navigation-hidden :deep(.mobile-home-pager.has-joined-toolbar .feed-scroll-container) { scroll-padding-top: var(--app-safe-area-top, 0px); }
@@ -539,19 +605,19 @@ onUnmounted(() => {
   .app-shell:not(.prevent-mobile-layout).has-home-navigation.reading-navigation-hidden :deep(.mobile-home-pager.has-joined-toolbar .has-follow-subchannels .main-feed-column) { padding-top: var(--app-safe-area-top, 0px); }
   @media (prefers-reduced-motion: reduce) {
     .app-shell:not(.prevent-mobile-layout).has-home-navigation .mobile-reading-topbar-stack,
+    .app-shell:not(.prevent-mobile-layout).has-topic-navigation .mobile-reading-topbar-stack,
     .app-shell:not(.prevent-mobile-layout).has-discovery-navigation .mobile-reading-topbar-stack,
     .app-shell:not(.prevent-mobile-layout).has-discovery-navigation .app-body,
-    .app-shell:not(.prevent-mobile-layout).has-home-navigation:not(.has-mobile-window-controls) .mobile-reading-topbar::before { transition: none; }
+    .app-shell:not(.prevent-mobile-layout) .mobile-safe-edge-blur::after,
+    .app-shell:not(.prevent-mobile-layout) .mobile-safe-edge-blur > span { transition: none; }
   }
   @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
     .app-shell:not(.prevent-mobile-layout).has-topic-navigation .mobile-reading-topbar { background: var(--surface); }
-    .app-shell:not(.prevent-mobile-layout).has-home-navigation .mobile-reading-topbar-stack,
-    .app-shell:not(.prevent-mobile-layout).has-home-navigation:not(.has-mobile-window-controls) .mobile-reading-topbar::before { background: var(--surface); }
+    .app-shell:not(.prevent-mobile-layout).has-home-navigation .mobile-reading-topbar-stack { background: var(--surface); }
   }
   @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
     .app-shell:not(.prevent-mobile-layout).has-topic-navigation .mobile-reading-topbar { background: var(--surface); -webkit-backdrop-filter: none; backdrop-filter: none; }
-    .app-shell:not(.prevent-mobile-layout).has-home-navigation .mobile-reading-topbar-stack,
-    .app-shell:not(.prevent-mobile-layout).has-home-navigation:not(.has-mobile-window-controls) .mobile-reading-topbar::before { background: var(--surface); -webkit-backdrop-filter: none; backdrop-filter: none; }
+    .app-shell:not(.prevent-mobile-layout).has-home-navigation .mobile-reading-topbar-stack { background: var(--surface); -webkit-backdrop-filter: none; backdrop-filter: none; }
   }
 
   /* 话题仍由吸顶筛选向上延伸玻璃。 */

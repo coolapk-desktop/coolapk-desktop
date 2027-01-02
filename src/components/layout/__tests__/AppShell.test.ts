@@ -647,6 +647,7 @@ describe('AppShell', () => {
       expect(wrapper.classes()).toContain('reading-navigation-hidden');
       expect(wrapper.classes()).toContain('has-discovery-navigation');
       expect(wrapper.classes()).not.toContain('is-reading-topbar-animating');
+      expect(wrapper.findAll('.mobile-safe-edge-blur > span')).toHaveLength(4);
 
       const { isRouteTransitionActive } = await import('../../../utils/compositorMotion');
       expect(wrapper.classes()).not.toContain('is-route-transitioning');

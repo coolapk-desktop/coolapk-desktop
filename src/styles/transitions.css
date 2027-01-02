@@ -96,19 +96,27 @@
   background-color: var(--background);
 }
 
-/* Android WebView 转场期间暂停高代价高斯模糊采样，并为浮动操作栏提供近实色衬底 */
-.app-shell.is-android.is-route-transitioning * {
+/* 全平台路由转场期间仅暂停已知玻璃容器的实时模糊，避免通配符 * 触发全树数千节点样式重算 */
+.app-shell.is-route-transitioning :is(
+  .mobile-bottom-nav,
+  .mobile-reading-topbar,
+  .mobile-reading-topbar-content,
+  .mobile-reading-topbar-stack,
+  .topic-sticky-controls,
+  .topic-sticky-controls::before,
+  .single-column-top-nav
+) {
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
 }
 
-.app-shell.is-android.is-route-transitioning .mobile-bottom-nav,
-.app-shell.is-android.is-route-transitioning .official-detail-actions::before,
-.app-shell.is-android.is-route-transitioning .official-detail-actions .official-write-comment {
+.app-shell.is-route-transitioning .mobile-bottom-nav,
+.app-shell.is-route-transitioning .official-detail-actions::before,
+.app-shell.is-route-transitioning .official-detail-actions .official-write-comment {
   background: color-mix(in srgb, var(--surface) 95%, transparent) !important;
 }
 
-.app-shell.is-android.is-route-container-morphing .route-container-surface-bg {
+.app-shell.is-touch-mobile.is-route-container-morphing .route-container-surface-bg {
   will-change: transform, opacity;
 }
 

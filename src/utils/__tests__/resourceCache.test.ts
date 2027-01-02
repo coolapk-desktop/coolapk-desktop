@@ -4,6 +4,7 @@ import {
   canPersistResource,
   clearResourceCache,
   clearResourceMemoryCache,
+  getNativeImageProtocolUrl,
   loadImageResource,
   getMemoryCachedResourceSync,
   getResourceMemoryCacheStats,
@@ -222,5 +223,46 @@ describe('图片 Blob 生命周期', () => {
     await vi.runOnlyPendingTimersAsync();
     expect(getMemoryCachedResourceSync('https://img.example/late')).toBeNull();
     expect(URL.revokeObjectURL).toHaveBeenCalledWith(src);
+  });
+
+  it('在全平台原生 Tauri 环境下按平台映射二进制协议地址，并拒绝非法协议与自定义缓存配置', () => {
+    const originalUa = navigator.userAgent;
+    const originalPlatform = navigator.platform;
+    const hadInternals = '__TAURI_INTERNALS__' in window;
+    const prevInternals = (window as any).__TAURI_INTERNALS__;
+    try {
+      // 非 Tauri 环境返回 null
+      expect(getNativeImageProtocolUrl('https://image.coolapk.com/feed/a.jpg')).toBeNull();
+
+      (window as any).__TAURI_INTERNALS__ = {};
+      // Android / Windows 使用 http://coolapk-image.localhost
+      Object.defineProperty(navigator, 'userAgent', { value: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/146.0', configurable: true });
+      Object.defineProperty(navigator, 'platform', { value: 'Linux armv8l', configurable: true });
+      expect(getNativeImageProtocolUrl('https://image.coolapk.com/feed/a.jpg', 7))
+        .toBe('http://coolapk-image.localhost/?url=https%3A%2F%2Fimage.coolapk.com%2Ffeed%2Fa.jpg');
+      expect(getNativeImageProtocolUrl('https://image.coolapk.com/feed/a.jpg', { ttlDays: 30 }))
+        .toBe('http://coolapk-image.localhost/?url=https%3A%2F%2Fimage.coolapk.com%2Ffeed%2Fa.jpg&ttl=30');
+
+      Object.defineProperty(navigator, 'userAgent', { value: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36', configurable: true });
+      Object.defineProperty(navigator, 'platform', { value: 'Win32', configurable: true });
+      expect(getNativeImageProtocolUrl('https://image.coolapk.com/feed/a.jpg'))
+        .toBe('http://coolapk-image.localhost/?url=https%3A%2F%2Fimage.coolapk.com%2Ffeed%2Fa.jpg');
+
+      // macOS / iOS / Linux 使用 coolapk-image://localhost
+      Object.defineProperty(navigator, 'userAgent', { value: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/605.1.15', configurable: true });
+      Object.defineProperty(navigator, 'platform', { value: 'MacIntel', configurable: true });
+      expect(getNativeImageProtocolUrl('https://image.coolapk.com/feed/a.jpg'))
+        .toBe('coolapk-image://localhost/?url=https%3A%2F%2Fimage.coolapk.com%2Ffeed%2Fa.jpg');
+
+      // 自定义缓存目录或直连 IP 回退到原有 IPC 链路
+      expect(getNativeImageProtocolUrl('https://image.coolapk.com/feed/a.jpg', { cacheDir: '/tmp/cache' })).toBeNull();
+      expect(getNativeImageProtocolUrl('https://image.coolapk.com/feed/a.jpg', { imageFallbackIp: '1.2.3.4' })).toBeNull();
+      expect(getNativeImageProtocolUrl('file:///etc/passwd')).toBeNull();
+    } finally {
+      Object.defineProperty(navigator, 'userAgent', { value: originalUa, configurable: true });
+      Object.defineProperty(navigator, 'platform', { value: originalPlatform, configurable: true });
+      if (hadInternals) (window as any).__TAURI_INTERNALS__ = prevInternals;
+      else delete (window as any).__TAURI_INTERNALS__;
+    }
   });
 });

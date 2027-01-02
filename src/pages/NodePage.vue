@@ -1,5 +1,5 @@
 <template>
-  <div v-pull-refresh="{ refresh: refreshMobilePage, disabled: mobileRefreshBusy }" class="page-container custom-scrollbar" @scroll.passive="handleScroll">
+  <div v-pull-refresh="{ refresh: refreshMobilePage, disabled: mobileRefreshBusy }" data-reading-scroll class="page-container custom-scrollbar" @scroll.passive="handleScroll">
     <!-- 节点头部 -->
     <div v-if="headerLoading" class="node-header-card skeleton-header">
       <LoadingState text="正在加载节点信息..." />

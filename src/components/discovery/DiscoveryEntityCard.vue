@@ -32,7 +32,7 @@
   <div v-else-if="templateName.includes('messagecard')" class="discovery-message" v-html="renderCoolapkRichText(title || text)" @click="handleAnchorClick(router, $event)"></div>
 
   <article v-else-if="entityKind === 'secondhand' && !hasChildren" :class="['discovery-special-card secondhand-card', { 'is-compact': compact }]" @click="emitOpen">
-    <AppImage v-if="image" :src="image" fit="contain" image-class="special-card-image" />
+    <AppImage v-if="smallImage" :src="smallImage" fit="contain" image-class="special-card-image" />
     <span v-else class="special-card-image secondhand-image-fallback"><i class="fas fa-tags"></i></span>
     <div class="special-card-copy">
       <strong>{{ title || '闲置型号' }}</strong>
@@ -76,7 +76,7 @@
         :data-transition-anchor="childTransitionAnchor(child) || undefined"
         @click="$emit('open', child)"
       >
-        <AppImage v-if="getEntityImage(child)" :src="getEntityImage(child)" fit="cover" image-class="discovery-mini-icon" />
+        <AppImage v-if="getEntityImage(child)" :src="getSmallEntityImage(child)" fit="cover" image-class="discovery-mini-icon" />
         <span v-else class="discovery-mini-icon discovery-mini-fallback"><i :class="getEntityFallbackIcon(child)"></i></span>
         <span class="discovery-mini-name">{{ child.title || child.name || child.tag || '内容' }}</span>
       </button>
@@ -121,7 +121,7 @@
         :class="['discovery-pill-btn', { 'is-active': isPillActive(child, index) }]"
         @click="handlePillClick(child, index)"
       >
-        <AppImage v-if="getEntityImage(child)" :src="getEntityImage(child)" fit="cover" image-class="discovery-pill-image" />
+        <AppImage v-if="getEntityImage(child)" :src="getSmallEntityImage(child)" fit="cover" image-class="discovery-pill-image" />
         <span>{{ child.title || child.productGoodsTitle || child.product_goods_title || child.goodsTitle || child.goods_title || child.name || child.label || child.buttonText || child.button_text || child.text || child.subTitle || '内容' }}</span>
       </button>
     </div>
@@ -152,7 +152,7 @@
         @click="$emit('open', child)"
       >
         <div class="discovery-icon-inner">
-          <AppImage v-if="getEntityImage(child)" :src="getEntityImage(child)" fit="contain" image-class="discovery-icon-grid-image" />
+          <AppImage v-if="getEntityImage(child)" :src="getSmallEntityImage(child)" fit="contain" image-class="discovery-icon-grid-image" />
           <span v-else :class="['discovery-icon-grid-fallback', { 'is-derived': getEntityFallbackIcon(child) !== 'fas fa-link' }]"><i :class="getEntityFallbackIcon(child)"></i></span>
         </div>
         <span v-if="!isBrandWall" class="discovery-category-label">{{ getBrandName(child) }}</span>
@@ -321,6 +321,7 @@ import {
 } from '../../utils/discovery';
 import { getDetailTransitionTargetKey } from '../../utils/containerTransform';
 import { isLiveEntity } from '../../utils/live';
+import { getCoolapkSmallIconUrl } from '../../utils/image';
 
 const router = useRouter();
 
@@ -341,6 +342,14 @@ const text = computed(() => getEntityText(props.entity));
 const price = computed(() => String(props.entity.price ?? props.entity.priceText ?? props.entity.goodsPrice ?? props.entity.goods_price ?? props.entity.productGoodsPrice ?? props.entity.product_goods_price ?? props.entity.goodsPromoPrice ?? props.entity.goods_promo_price ?? '').trim());
 const secondHandCount = computed(() => String(props.entity.secondHandFeedNum ?? props.entity.second_hand_feed_num ?? props.entity.sale_num ?? props.entity.saleNum ?? '').trim());
 const image = computed(() => getEntityImage(props.entity));
+const smallImage = computed(() => {
+  const url = image.value;
+  return url ? getCoolapkSmallIconUrl(url) : '';
+});
+function getSmallEntityImage(item: DiscoveryEntity): string {
+  const url = getEntityImage(item);
+  return url ? getCoolapkSmallIconUrl(url) : '';
+}
 const fallbackIcon = computed(() => getEntityFallbackIcon(props.entity));
 const route = computed(() => resolveDiscoveryRoute(props.entity));
 const transitionAnchor = computed(() => route.value?.kind === 'native' ? getDetailTransitionTargetKey(route.value.target) : '');

@@ -1,5 +1,5 @@
 <template>
-  <div v-pull-refresh="{ refresh: refreshMobilePage, disabled: mobileRefreshBusy }" class="pictures-page custom-scrollbar" @scroll.passive="handleScroll">
+  <div v-pull-refresh="{ refresh: refreshMobilePage, disabled: mobileRefreshBusy }" data-reading-scroll class="pictures-page custom-scrollbar" @scroll.passive="handleScroll">
     <!-- 首页同款纯粹顶栏 Tab -->
     <div class="pictures-tabs-bar">
       <div class="pictures-tabs">
@@ -45,7 +45,7 @@
                 @click.stop="openViewer(item, picIdx, $event)"
               >
                 <AppImage
-                  :src="pic"
+                  :src="picThumbOf(pic)"
                   :alt="usernameOf(item) || '酷图'"
                   fit="cover"
                   image-class="thumb-img"
@@ -89,8 +89,19 @@ import LoadingState from '../components/common/LoadingState.vue';
 import EmptyState from '../components/common/EmptyState.vue';
 import ErrorState from '../components/common/ErrorState.vue';
 import { coolapkHtmlToPlainText } from '../utils/sanitizeHtml';
+import { useSettingsStore } from '../stores/settings';
+import { getCoolapkThumbnailUrl } from '../utils/image';
 
 const appStore = useAppStore();
+const settingsStore = useSettingsStore();
+
+function picThumbOf(url: string): string {
+  if (!url) return '';
+  if (settingsStore.settings.imageQuality !== 'raw') {
+    return getCoolapkThumbnailUrl(url, 's');
+  }
+  return url;
+}
 
 const pictureTags = ['全部', '手机', '摄影', '动漫', '风景', '美食'];
 const activeTag = ref('全部');

@@ -1,0 +1,294 @@
+/* src/styles/perf.css - 全平台分级渲染与动效性能优化（全平台 → 触控移动端 → Android WebView） */
+
+/* ============================================================================
+ * 第一层：全平台通用优化（Windows / macOS / Linux / iOS / Android / Web）
+ * ============================================================================ */
+
+/* 1. 列表卡片布局与样式隔离，避免单卡重排波及整页列表 */
+:is(
+  .feed-card:not(.is-detail-mode):not(.is-official-mobile-detail),
+  .digital-product-card,
+  .discovery-entity-card,
+  .notify-card,
+  .picture-card,
+  .collection-card,
+  .rating-card,
+  .topic-card,
+  .mobile-digital-card,
+  .discovery-special-card,
+  .discovery-mini-grid,
+  .discovery-icon-grid
+) {
+  contain: layout style;
+}
+
+/* 2. 详情页长评论列表跳过屏外楼层布局、绘制与光栅化，消除长楼层整片重绘 */
+.feed-comment-section .comment-row:not(.notification-comment-target) {
+  contain: layout style;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 110px;
+}
+
+/* 3. 卡片右上角背景图用单层双渐变遮罩替代 mask-composite: intersect，消除每卡离屏合成 */
+.card-cover-backdrop {
+  mask-image: none !important;
+  -webkit-mask-image: none !important;
+  mask-composite: initial !important;
+  -webkit-mask-composite: initial !important;
+}
+
+.card-cover-backdrop .card-cover-mask {
+  background:
+    linear-gradient(to right, var(--surface) 0%, color-mix(in srgb, var(--surface) 82%, transparent) 32%, color-mix(in srgb, var(--surface) 24%, transparent) 68%, transparent 100%),
+    linear-gradient(to top, var(--surface) 0%, color-mix(in srgb, var(--surface) 45%, transparent) 42%, transparent 100%) !important;
+}
+
+/* 4. 消除图片占位旋转菊花与常驻无限脉冲波纹带来的后台高刷帧开销 */
+.app-image-container .image-placeholder > .fa-spin {
+  display: none !important;
+  animation: none !important;
+}
+
+.chip-status-dot,
+.live-badge-rings::before,
+.live-badge-rings::after,
+.live-badge-rings span {
+  animation: none !important;
+}
+
+/* 5. 窄屏/移动端收起态快捷菜单不保留常驻 GPU 合成层、后台绘制及路由切换过渡；路由转场期间跳过非活动分页离屏合成 */
+@media (max-width: 720px) {
+  .app-shell:not(.prevent-mobile-layout) .main-sidebar:not(.is-mobile-open) {
+    will-change: auto !important;
+    content-visibility: hidden;
+  }
+
+  .app-shell:not(.prevent-mobile-layout) .main-sidebar:not(.is-mobile-open),
+  .app-shell:not(.prevent-mobile-layout) .main-sidebar:not(.is-mobile-open) * {
+    transition: none !important;
+    animation: none !important;
+  }
+
+  .app-shell.is-route-transitioning :is(
+    .pager-page[aria-hidden="true"],
+    .discovery-pager-page[aria-hidden="true"]
+  ) {
+    content-visibility: hidden !important;
+  }
+}
+
+/* 6. 粗指针触控设备消除滚动起手按压卡片时的整卡缩放合成层抖动 */
+@media (pointer: coarse) {
+  .feed-card:not(.is-detail-mode):active {
+    transform: none !important;
+  }
+}
+
+/* ============================================================================
+ * 第二层：全部触控移动端通用（iOS + Android 高 DPR 屏幕 GPU 预算保护）
+ * ============================================================================ */
+
+/* 7. 消除列表卡片、角标、浮层与全屏遮罩的高代价 backdrop-filter，改为高对比半透明衬底 */
+:root[data-touch-mobile="true"] :is(
+  .grid-badge.rating,
+  .live-badge,
+  .gif-error-placeholder,
+  .image-count-badge,
+  .pic-count-badge,
+  .cover-badge,
+  .cover-count-pill,
+  .fallback-glass-icon,
+  .collection-action-btn,
+  .discovery-brand-tooltip,
+  .carousel-control,
+  .official-follow-author,
+  .official-detail-comments .comment-sort,
+  .official-detail-comments .comment-toolbar-action,
+  .btn-floating-collapse,
+  .relations-header,
+  .update-download-pill,
+  .is-glass .filter-type-menu,
+  .user-hover-card,
+  .dialog-backdrop,
+  .login-overlay,
+  .search-backdrop,
+  .tab-manager-backdrop,
+  .viewer-live-badge,
+  .viewer-control-island,
+  .app-toast
+) {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+:root[data-touch-mobile="true"] .grid-badge.rating {
+  background: rgba(255, 255, 255, 0.94);
+}
+
+:root[data-touch-mobile="true"][data-theme="dark"] .grid-badge.rating {
+  background: rgba(28, 32, 38, 0.92);
+}
+
+:root[data-touch-mobile="true"] .live-badge {
+  background: rgba(255, 255, 255, 0.9);
+}
+
+:root[data-touch-mobile="true"] .image-count-badge,
+:root[data-touch-mobile="true"] .pic-count-badge,
+:root[data-touch-mobile="true"] .cover-count-pill {
+  background: rgba(15, 23, 42, 0.72);
+}
+
+:root[data-touch-mobile="true"] .viewer-control-island {
+  background: rgba(15, 23, 42, 0.84);
+}
+
+:root[data-touch-mobile="true"] .viewer-live-badge {
+  background: rgba(15, 23, 42, 0.78);
+}
+
+/* 8. 个人主页头图 14 个玻璃按钮/胶囊在移动端改为纯半透明光学磨砂，避免头图滚动连续 GPU 回读 */
+:root[data-touch-mobile="true"] .user-page-wrapper :is(
+  .icon-circle-btn,
+  .blacklist-manage-link,
+  .btn-danger-ghost,
+  .btn-blacklisted,
+  .btn-ignored,
+  .btn-following,
+  .btn-secondary-glass,
+  .btn-icon-glass,
+  .app-verify-tag,
+  .chip-glass,
+  .chip-online,
+  .equipment-entry-bar-glass
+) {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+:root[data-touch-mobile="true"] .user-page-wrapper :is(.icon-circle-btn, .chip-online) {
+  background: rgba(12, 16, 24, 0.56);
+}
+
+:root[data-touch-mobile="true"] .user-page-wrapper :is(.chip-glass, .btn-following, .btn-secondary-glass, .btn-icon-glass, .equipment-entry-bar-glass) {
+  background: rgba(18, 24, 34, 0.44);
+}
+
+/* 9. 移动底栏与详情底栏：关闭液态玻璃时采用高不透明半透底（零每帧模糊回读） */
+:root[data-touch-mobile="true"][data-header-glass="off"] .mobile-bottom-nav,
+:root[data-touch-mobile="true"][data-header-glass="off"] .official-detail-actions::before,
+:root[data-touch-mobile="true"][data-header-glass="off"] .official-detail-actions .official-write-comment {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  background: color-mix(in srgb, var(--surface) 94%, transparent) !important;
+}
+
+/* 10. 数码产品图在移动端移除每卡混合隔离层，并关闭骨架屏 36 路并发扫光层 */
+:root[data-touch-mobile="true"] .grid-product-img img,
+:root[data-touch-mobile="true"] .digital-side-logo img,
+:root[data-touch-mobile="true"] .digital-side-logo-img {
+  mix-blend-mode: normal !important;
+}
+
+:root[data-touch-mobile="true"] .discovery-skeleton :is(.skeleton-box, .skeleton-line, .skeleton-banner, .skeleton-pill)::after,
+:root[data-touch-mobile="true"] .feed-skeleton-list :is(.skeleton-avatar, .skeleton-line)::after {
+  display: none !important;
+  animation: none !important;
+  will-change: auto !important;
+}
+
+@media (max-width: 720px) {
+  :root[data-touch-mobile="true"] .app-shell:not(.prevent-mobile-layout).has-discovery-navigation .app-body {
+    will-change: auto !important;
+  }
+}
+
+/* ============================================================================
+ * 第三层：Android WebView (Skia OpenGL) 专属调优
+ * ============================================================================ */
+
+/* 11. 顶部边缘渐进半透明模糊：桌面/iOS 运行 4 层渐进模糊，Android 合并为单层轻量化遮罩模糊 + 平滑渐变衬底，
+ *     既保留真实半透明模糊质感，又将 Skia GL 每帧模糊回读从 4 次压降至 1 次。 */
+:root[data-android-webview="true"] :is(
+  .feed-detail-safe-edge-blur,
+  .feed-detail-edge-blur,
+  .mobile-safe-edge-blur,
+  .section-header-edge-blur
+) > span:nth-child(-n+3) {
+  display: none !important;
+}
+
+:root[data-android-webview="true"] :is(
+  .feed-detail-safe-edge-blur,
+  .mobile-safe-edge-blur
+) > span:nth-child(4) {
+  -webkit-backdrop-filter: blur(6px) !important;
+  backdrop-filter: blur(6px) !important;
+  -webkit-mask-image: linear-gradient(to bottom, #000 45%, transparent 100%) !important;
+  mask-image: linear-gradient(to bottom, #000 45%, transparent 100%) !important;
+}
+
+:root[data-android-webview="true"] :is(
+  .feed-detail-edge-blur,
+  .section-header-edge-blur
+) > span:nth-child(4) {
+  -webkit-backdrop-filter: blur(6px) !important;
+  backdrop-filter: blur(6px) !important;
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 22px), transparent 100%) !important;
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 22px), transparent 100%) !important;
+}
+
+:root[data-android-webview="true"] :is(.feed-detail-safe-edge-blur, .mobile-safe-edge-blur)::after {
+  background: linear-gradient(
+    to bottom,
+    color-mix(in srgb, var(--surface) 86%, transparent) 0%,
+    color-mix(in srgb, var(--surface) 58%, transparent) 58%,
+    transparent 100%
+  ) !important;
+}
+
+:root[data-android-webview="true"] .section-header-edge-blur::after {
+  background: linear-gradient(
+    to bottom,
+    color-mix(in srgb, var(--surface) 84%, transparent) 0%,
+    color-mix(in srgb, var(--surface) 68%, transparent) 56%,
+    color-mix(in srgb, var(--surface) 38%, transparent) 82%,
+    transparent 100%
+  ) !important;
+}
+
+:root[data-android-webview="true"] .feed-detail-edge-blur::after {
+  background: linear-gradient(
+    to bottom,
+    var(--surface) calc(var(--feed-detail-backdrop-author-height, 60px) * 0.55),
+    color-mix(in srgb, var(--surface) 84%, transparent) var(--feed-detail-backdrop-author-height, 60px),
+    color-mix(in srgb, var(--surface) 52%, transparent) calc(55% + var(--feed-detail-backdrop-author-height, 60px) * 0.45),
+    transparent 100%
+  ) !important;
+}
+
+:root[data-android-webview="true"] .reading-actions-hidden .feed-detail-edge-blur::after {
+  background: linear-gradient(
+    to bottom,
+    color-mix(in srgb, var(--surface) 84%, transparent) 0%,
+    color-mix(in srgb, var(--surface) 70%, transparent) var(--feed-detail-backdrop-author-height, 60px),
+    color-mix(in srgb, var(--surface) 44%, transparent) calc(55% + var(--feed-detail-backdrop-author-height, 60px) * 0.45),
+    transparent 100%
+  ) !important;
+}
+
+/* 12. Android 主动开启液态玻璃时限制模糊半径并移除 saturate，防止 4x DPR 96px 物理模糊半径掉帧 */
+:root[data-android-webview="true"]:not([data-header-glass="off"]) :is(
+  .mobile-bottom-nav,
+  .official-detail-actions::before,
+  .official-detail-actions .official-write-comment,
+  .app-shell.has-home-navigation .mobile-reading-topbar-stack,
+  .app-shell.has-topic-navigation .mobile-reading-topbar,
+  .app-shell.has-topic-navigation .mobile-reading-topbar-content,
+  .topic-sticky-controls,
+  .topic-sticky-controls::before,
+  .single-column-top-nav
+) {
+  -webkit-backdrop-filter: blur(8px) !important;
+  backdrop-filter: blur(8px) !important;
+}

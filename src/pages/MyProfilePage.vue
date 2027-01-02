@@ -1,6 +1,7 @@
 <template>
   <div v-pull-refresh="{ refresh: refreshMobilePage, disabled: !auth.isLoggedIn || mobileProfileRefreshing }" class="my-profile-page custom-scrollbar" @scroll.passive="compact = ($event.target as HTMLElement).scrollTop > 100">
     <div class="profile-toolbar" :class="{ 'is-compact': compact }">
+      <div v-if="compact" class="section-header-edge-blur profile-toolbar-edge-blur" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
       <button v-if="compact" class="compact-avatar" type="button" aria-label="个人主页" @click="openProfile"><AppImage v-if="auth.user?.userAvatar" :src="auth.user.userAvatar" alt="头像" /></button>
       <button type="button" aria-label="扫一扫（暂未支持）" disabled><span class="official-icon" :style="iconStyle(scanIcon)"></span></button>
       <button type="button" aria-label="设置" @click="go('/settings')"><span class="official-icon" :style="iconStyle(settingsIcon)"></span></button>
@@ -157,7 +158,8 @@ async function refreshMobilePage() { await refreshProfile(); await mobileProfile
 button { font: inherit; color: inherit; border: 0; background: transparent; cursor: pointer; touch-action: manipulation; }
 button:active { opacity: .65; }
 .profile-toolbar { position: sticky; top: 0; z-index: 2; display: flex; justify-content: flex-end; gap: 0; height: calc(48px + var(--app-safe-area-top, 0px)); align-items: center; padding-top: var(--app-safe-area-top, 0px); color: #757575; background: var(--profile-background); }
-.profile-toolbar.is-compact { background: var(--surface); }
+.profile-toolbar.is-compact { background: transparent; }
+.profile-toolbar-edge-blur { top: 0; bottom: -10px; left: calc(-1 * max(8px, env(safe-area-inset-left))); right: calc(-1 * max(8px, env(safe-area-inset-right))); z-index: -1; }
 .profile-toolbar .compact-avatar { margin-right: auto; }
 .compact-avatar .app-image-container { width: 24px; height: 24px; border-radius: 50%; }
 .profile-toolbar button { width: 44px; height: 44px; position: relative; display: grid; place-items: center; }

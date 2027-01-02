@@ -2,7 +2,7 @@
   <div v-pull-refresh="{ refresh: refreshMobilePage, disabled: headerLoading || feedsLoading }"
     ref="pageContainerRef"
     data-resource-scroll-root
-    :data-reading-scroll="embedded ? '' : undefined"
+    data-reading-scroll
     :class="['page-container', 'custom-scrollbar', { 'is-embedded': embedded, 'has-topic-publish': showTopicPublish && mobileLayout }]"
     @scroll.passive="handleScroll"
   >

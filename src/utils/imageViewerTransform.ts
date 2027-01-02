@@ -1,4 +1,5 @@
 import { prefersReducedMotion } from './compositorMotion';
+import { isTouchMobilePlatform } from './platform';
 import { FLUID_MOTION_EASING } from './containerTransform';
 import { parseUrlImageDimensions, parseUrlImageRatio } from './image';
 
@@ -34,6 +35,8 @@ export interface FittedViewerBox {
 const VIEWER_OPEN_MS = 260;
 const VIEWER_CLOSE_MS = 220;
 const ANCHOR_FRESH_MS = 1200;
+const PROXY_PREPAINT_MAX_WAIT_MS = 80;
+const ENTER_READY_WAIT_TIMEOUT_MS = 12500;
 
 interface PendingEnterReadyPayload {
   upgradedSrc: string;
@@ -321,6 +324,52 @@ function getThumbLandingClip(thumb: ImageMorphRect): { viewport: string; landing
   };
 }
 
+function createProxyCanvasFromMedia(
+  sourceMedia: HTMLImageElement | HTMLCanvasElement | null | undefined,
+  baseWidth: number,
+  baseHeight: number,
+): HTMLCanvasElement | null {
+  if (!sourceMedia) return null;
+  let srcW = 0;
+  let srcH = 0;
+  if (sourceMedia instanceof HTMLImageElement) {
+    if (!sourceMedia.complete || sourceMedia.naturalWidth <= 0 || sourceMedia.naturalHeight <= 0) return null;
+    srcW = sourceMedia.naturalWidth;
+    srcH = sourceMedia.naturalHeight;
+  } else if (sourceMedia instanceof HTMLCanvasElement) {
+    if (sourceMedia.width <= 0 || sourceMedia.height <= 0) return null;
+    srcW = sourceMedia.width;
+    srcH = sourceMedia.height;
+  } else {
+    return null;
+  }
+
+  const canvas = document.createElement('canvas');
+  let ctx: CanvasRenderingContext2D | null = null;
+  try {
+    ctx = canvas.getContext('2d');
+  } catch {
+    return null;
+  }
+  if (!ctx) return null;
+
+  const dpr = typeof window !== 'undefined' ? Math.min(Math.max(window.devicePixelRatio || 1, 1), 2) : 1;
+  const maxDim = Math.max(1080, Math.ceil(Math.max(baseWidth, baseHeight) * dpr));
+  const scale = Math.min(1, maxDim / Math.max(srcW, srcH));
+  canvas.width = Math.max(1, Math.round(srcW * scale));
+  canvas.height = Math.max(1, Math.round(srcH * scale));
+  try {
+    // 仅绘制到在屏 canvas，不读取像素；无论同源、自定义协议还是跨域图均可 0ms 同步完成，
+    // 彻底避开 Android WebView shouldInterceptRequest 并发排队导致的 100~450ms 黑屏闪烁。
+    ctx.drawImage(sourceMedia, 0, 0, canvas.width, canvas.height);
+    return canvas;
+  } catch {
+    canvas.width = 0;
+    canvas.height = 0;
+    return null;
+  }
+}
+
 function createMorphClipProxy(
   baseWidth: number,
   baseHeight: number,
@@ -329,7 +378,8 @@ function createMorphClipProxy(
   src: string,
   isLong = false,
   viewerLayer?: HTMLElement,
-): { wrap: HTMLElement; img: HTMLImageElement } {
+  sourceMedia?: HTMLImageElement | HTMLCanvasElement | null,
+): { wrap: HTMLElement; media: HTMLImageElement | HTMLCanvasElement; img: HTMLImageElement | null; dispose: () => void } {
   const safeBaseW = Math.max(1, baseWidth);
   const safeBaseH = Math.max(1, baseHeight);
   const initSx = Math.max(0.01, initialRect.width / safeBaseW);
@@ -354,11 +404,22 @@ function createMorphClipProxy(
     `z-index:${viewerLayer ? 3001 : 3005}`,
   ].join(';');
 
-  const img = document.createElement('img');
-  img.className = 'viewer-morph-proxy-img';
-  img.src = src;
-  img.alt = '';
-  img.style.cssText = [
+  const canvasSnapshot = createProxyCanvasFromMedia(sourceMedia, safeBaseW, safeBaseH);
+  let media: HTMLImageElement | HTMLCanvasElement;
+  let img: HTMLImageElement | null = null;
+  if (canvasSnapshot) {
+    media = canvasSnapshot;
+    media.className = 'viewer-morph-proxy-img';
+  } else {
+    img = document.createElement('img');
+    img.className = 'viewer-morph-proxy-img';
+    img.decoding = 'sync';
+    img.referrerPolicy = 'no-referrer';
+    img.src = src;
+    img.alt = '';
+    media = img;
+  }
+  media.style.cssText = [
     'width:100%',
     'height:100%',
     'display:block',
@@ -370,9 +431,16 @@ function createMorphClipProxy(
     'user-select:none',
     'pointer-events:none',
   ].join(';');
-  wrap.appendChild(img);
+  wrap.appendChild(media);
   (viewerLayer || document.body).appendChild(wrap);
-  return { wrap, img };
+  const dispose = () => {
+    if (canvasSnapshot) {
+      canvasSnapshot.width = 0;
+      canvasSnapshot.height = 0;
+    }
+    wrap.remove();
+  };
+  return { wrap, media, img, dispose };
 }
 
 function formatProxyTransform(rect: ProxyBoxRect, baseW: number, baseH: number): {
@@ -394,7 +462,7 @@ function formatProxyTransform(rect: ProxyBoxRect, baseW: number, baseH: number):
 
 function animateProxyMorph(
   wrap: HTMLElement,
-  img: HTMLImageElement,
+  img: HTMLElement,
   from: ProxyBoxRect,
   to: ProxyBoxRect,
   baseW: number,
@@ -406,6 +474,7 @@ function animateProxyMorph(
   const wrapFrames: Keyframe[] = [];
   const imgFrames: Keyframe[] = [];
   let needsImgComp = false;
+  const animateBorderRadius = endRadius !== undefined && !isTouchMobilePlatform();
 
   for (let i = 0; i <= steps; i++) {
     const t = i / steps;
@@ -417,8 +486,8 @@ function animateProxyMorph(
     };
     const formatted = formatProxyTransform(sample, baseW, baseH);
     const wrapFrame: Keyframe = { transform: formatted.wrapTransform };
-    if (endRadius !== undefined) {
-      const radius = 4 + (endRadius - 4) * t;
+    if (animateBorderRadius) {
+      const radius = 4 + (endRadius! - 4) * t;
       wrapFrame.borderRadius = `${radius * baseW / sample.width}px / ${radius * baseH / sample.height}px`;
     }
     wrapFrames.push(wrapFrame);
@@ -451,6 +520,59 @@ function clampRectToStage(
     top,
     width: right - left,
     height: bottom - top,
+  };
+}
+
+/**
+ * 当代理 <img> 使用 HTTP 协议地址且尚未同步完成解码，而屏幕上已有已解码原图时，
+ * 短暂等待代理图解码就绪（实机约 5ms，上限 80ms）再隐藏源图并启动动画，
+ * 避免隐藏源图瞬间出现 1 帧白洞/黑屏闪烁。
+ */
+function waitForProxyPaintReady(
+  proxyImg: HTMLImageElement,
+  sourceImg: HTMLImageElement | null,
+  onReady: () => void,
+): (() => void) | null {
+  if (proxyImg.complete || typeof proxyImg.decode !== 'function') return null;
+  if (!sourceImg || !sourceImg.complete || sourceImg.naturalWidth <= 0) return null;
+
+  let settled = false;
+  let waitTimer: ReturnType<typeof setTimeout> | null = null;
+  const finish = () => {
+    if (settled) return;
+    settled = true;
+    if (waitTimer !== null) {
+      clearTimeout(waitTimer);
+      waitTimer = null;
+    }
+    proxyImg.removeEventListener('load', handleLoaded);
+    proxyImg.removeEventListener('error', finish);
+    onReady();
+  };
+  const handleLoaded = () => {
+    if (settled) return;
+    if (typeof proxyImg.decode === 'function') {
+      void proxyImg.decode().catch(() => {}).then(finish);
+    } else {
+      finish();
+    }
+  };
+  proxyImg.addEventListener('load', handleLoaded, { once: true });
+  proxyImg.addEventListener('error', finish, { once: true });
+  if (typeof proxyImg.decode === 'function') {
+    void proxyImg.decode().then(finish).catch(() => {});
+  }
+  waitTimer = setTimeout(finish, PROXY_PREPAINT_MAX_WAIT_MS);
+
+  return () => {
+    if (settled) return;
+    settled = true;
+    if (waitTimer !== null) {
+      clearTimeout(waitTimer);
+      waitTimer = null;
+    }
+    proxyImg.removeEventListener('load', handleLoaded);
+    proxyImg.removeEventListener('error', finish);
   };
 }
 
@@ -490,11 +612,19 @@ export function runImageViewerEnterMorph(
   backdropEl.setAttribute('data-image-morph-cover', '');
 
   const thumbEl = anchor.element && anchor.element.isConnected ? anchor.element : null;
+  const sourceImg = thumbEl ? readImageElementFromOrigin(thumbEl) : null;
   const prevThumbVisibility = thumbEl ? thumbEl.style.visibility : '';
-  if (thumbEl) thumbEl.style.visibility = 'hidden';
+  const topbar = backdropEl.querySelector<HTMLElement>('.viewer-topbar');
+  const bottombar = backdropEl.querySelector<HTMLElement>('.viewer-bottombar');
+  const prevBackdropOpacity = backdropEl.style.opacity;
 
   // 入场代理在看图工具栏下方，避免「查看原图」被盖住后突然出现。
-  const { wrap, img } = createMorphClipProxy(
+  // 当代理使用与在屏缩略图一致的画面时，直接从 sourceImg 同步绘制 Canvas 快照，0ms 出图不走协议栈。
+  const canSnapshotThumb = Boolean(
+    sourceImg
+    && (!options.preferredSrc || options.preferredSrc === (sourceImg.currentSrc || sourceImg.src)),
+  );
+  const { wrap, media, img, dispose } = createMorphClipProxy(
     targetBox.width,
     targetBox.height,
     4,
@@ -502,38 +632,40 @@ export function runImageViewerEnterMorph(
     initialSrc,
     Boolean(anchor.isLong || targetBox.readMode),
     backdropEl,
+    canSnapshotThumb ? sourceImg : null,
   );
 
-  const bgAnim = backdropEl.animate(
-    [{ backgroundColor: 'transparent' }, { backgroundColor: 'var(--image-viewer-background, rgba(0, 0, 0, 0.92))' }],
-    { duration: VIEWER_OPEN_MS, easing: FLUID_MOTION_EASING, fill: 'both' },
-  );
-  const topbar = backdropEl.querySelector<HTMLElement>('.viewer-topbar');
-  const bottombar = backdropEl.querySelector<HTMLElement>('.viewer-bottombar');
-  const chromeAnims: Animation[] = [];
-  if (topbar) chromeAnims.push(topbar.animate([{ opacity: 0, transform: 'translate3d(0,-10px,0)' }, { opacity: 1, transform: 'translate3d(0,0,0)' }], { duration: VIEWER_OPEN_MS, easing: FLUID_MOTION_EASING }));
-  if (bottombar) chromeAnims.push(bottombar.animate([{ opacity: 0, transform: 'translate3d(-50%, 10px, 0)' }, { opacity: 1, transform: 'translate3d(-50%, 0, 0)' }], { duration: VIEWER_OPEN_MS, easing: FLUID_MOTION_EASING }));
-
-  const { boxAnim, imgAnim } = animateProxyMorph(
-    wrap,
-    img,
-    anchor,
-    targetBox,
-    targetBox.width,
-    targetBox.height,
-    VIEWER_OPEN_MS,
-  );
-
+  let morphStarted = false;
   let morphEnded = false;
   let proxyRemoved = false;
   let cleaned = false;
   let doneCalled = false;
+  let thumbHidden = false;
+  let prePaintMasked = false;
+  let cancelPrePaintWait: (() => void) | null = null;
+  let bgAnim: Animation | null = null;
+  let boxAnim: Animation | null = null;
+  let imgAnim: Animation | null = null;
+  const chromeAnims: Animation[] = [];
+  let timer: ReturnType<typeof setTimeout> | null = null;
   let reconcileAnim: Animation | null = null;
   let reconcileImgAnim: Animation | null = null;
   let handoffAnim: Animation | null = null;
   let reconcileTimer: ReturnType<typeof setTimeout> | null = null;
   let readyWaitTimer: ReturnType<typeof setTimeout> | null = null;
   let latestReadyRect: { left: number; top: number; width: number; height: number } | null = null;
+
+  const restorePrePaintMask = () => {
+    if (!prePaintMasked) return;
+    prePaintMasked = false;
+    backdropEl.style.opacity = prevBackdropOpacity;
+  };
+
+  const restoreThumb = () => {
+    if (!thumbHidden) return;
+    thumbHidden = false;
+    if (thumbEl) thumbEl.style.visibility = prevThumbVisibility;
+  };
 
   const callDone = () => {
     if (doneCalled) return;
@@ -562,7 +694,7 @@ export function runImageViewerEnterMorph(
     safeCancel(handoffAnim);
     reconcileAnim = null;
     reconcileImgAnim = null;
-    wrap.remove();
+    dispose();
     backdropEl.removeAttribute('data-image-morph-cover');
     if (settlePendingEnterProxy === handleReady) settlePendingEnterProxy = null;
     if (morphEnded && activeViewerCleanup === cleanup) activeViewerCleanup = null;
@@ -582,7 +714,13 @@ export function runImageViewerEnterMorph(
   const cleanup = () => {
     if (cleaned) return;
     cleaned = true;
-    clearTimeout(timer);
+    cancelPrePaintWait?.();
+    cancelPrePaintWait = null;
+    restorePrePaintMask();
+    if (timer !== null) {
+      clearTimeout(timer);
+      timer = null;
+    }
     if (readyWaitTimer !== null) {
       clearTimeout(readyWaitTimer);
       readyWaitTimer = null;
@@ -599,7 +737,7 @@ export function runImageViewerEnterMorph(
       clearAnimHandlers(anim);
       safeCancel(anim);
     });
-    if (thumbEl) thumbEl.style.visibility = prevThumbVisibility;
+    restoreThumb();
     removeProxy();
     callDone();
   };
@@ -626,7 +764,7 @@ export function runImageViewerEnterMorph(
     safeCancel(reconcileImgAnim);
     const reconciled = animateProxyMorph(
       wrap,
-      img,
+      media,
       targetBox,
       finalRect,
       targetBox.width,
@@ -650,14 +788,11 @@ export function runImageViewerEnterMorph(
       if (morphEnded) removeProxy();
       return;
     }
-    const liveViewerImg = backdropEl.querySelector<HTMLImageElement>('.viewer-img');
-    const nextSrc = payload.upgradedSrc || liveViewerImg?.src || '';
-    if (nextSrc && img.src !== nextSrc) {
-      img.src = nextSrc;
-    }
+    // 不在交接前改写 proxy 自身 img.src：proxy 保持已解码缩略图画面，通过 90ms 淡出平滑露出下方已解码的 .viewer-img，
+    // 避免 WebView 替换 HTTP 协议 src 时产生 1-2 帧黑屏闪烁。
     if (payload.readMode) {
-      img.style.objectPosition = 'top center';
-      img.style.transformOrigin = 'center top';
+      media.style.objectPosition = 'top center';
+      media.style.transformOrigin = 'center top';
     }
     if (payload.liveRect && payload.liveRect.width >= 12 && payload.liveRect.height >= 12) {
       latestReadyRect = clampRectToStage(payload.liveRect, stage.getBoundingClientRect());
@@ -673,8 +808,12 @@ export function runImageViewerEnterMorph(
   const onMorphFinish = () => {
     if (morphEnded || cleaned) return;
     morphEnded = true;
+    if (timer !== null) {
+      clearTimeout(timer);
+      timer = null;
+    }
     wrap.style.transform = `translate3d(${targetBox.left.toFixed(2)}px, ${targetBox.top.toFixed(2)}px, 0) scale(1, 1)`;
-    img.style.transform = 'scale(1, 1)';
+    media.style.transform = 'scale(1, 1)';
     // Detach WAAPI handlers before cancelling finished animations so Chromium does not queue spurious cancel cleanups.
     clearAnimHandlers(bgAnim);
     clearAnimHandlers(boxAnim);
@@ -686,34 +825,86 @@ export function runImageViewerEnterMorph(
       clearAnimHandlers(anim);
       safeCancel(anim);
     });
-    if (thumbEl) thumbEl.style.visibility = prevThumbVisibility;
+    restoreThumb();
 
     const currentViewerImg = backdropEl.querySelector<HTMLImageElement>('.viewer-img');
     if (currentViewerImg && currentViewerImg.complete && currentViewerImg.naturalWidth > 0) {
       settlePendingEnterProxy = null;
-      if (currentViewerImg.src && img.src !== currentViewerImg.src) img.src = currentViewerImg.src;
-      // 解码回调后安全区仍可能变动，交接时以实时舞台和图片边界为准。
-      const rawRect = currentViewerImg.getBoundingClientRect();
-      const finalRect = rawRect.width >= 12 && rawRect.height >= 12 ? clampRectToStage(rawRect, stage.getBoundingClientRect()) : latestReadyRect;
-      settleProxyIntoFinalBox(finalRect);
+      const settleNow = () => {
+        if (proxyRemoved || cleaned) return;
+        // 解码回调后安全区仍可能变动，交接时以实时舞台和图片边界为准。
+        const rawRect = currentViewerImg.getBoundingClientRect();
+        const finalRect = rawRect.width >= 12 && rawRect.height >= 12 ? clampRectToStage(rawRect, stage.getBoundingClientRect()) : latestReadyRect;
+        settleProxyIntoFinalBox(finalRect);
+      };
+      if (latestReadyRect === null && typeof currentViewerImg.decode === 'function') {
+        void currentViewerImg.decode().catch(() => {}).then(settleNow);
+      } else {
+        settleNow();
+      }
     } else if (currentViewerImg || (backdropEl.isConnected && !backdropEl.querySelector('.viewer-load-error'))) {
-      // 原图仍在异步解码/下载时先用定格在目标位置的封面平稳承接，避免闪烁黑屏；解码好即刻无缝切换。
+      // 原图仍在异步解码/下载时先用定格在目标位置的封面平稳承接，避免闪烁黑屏；
+      // 等待上限对齐看图器加载超时（12s），避免弱网大图在 1.4s 时被提前切黑露扫描线。
       settlePendingEnterProxy = handleReady;
       readyWaitTimer = setTimeout(() => {
         readyWaitTimer = null;
         removeProxy();
-      }, 1400);
+      }, ENTER_READY_WAIT_TIMEOUT_MS);
     } else {
       removeProxy();
     }
     callDone();
   };
 
-  const timer = setTimeout(onMorphFinish, VIEWER_OPEN_MS + 100);
-  boxAnim.onfinish = () => { clearTimeout(timer); onMorphFinish(); };
-  boxAnim.oncancel = cleanup;
+  const launchEnterMorph = () => {
+    if (morphStarted || cleaned) return;
+    morphStarted = true;
+    cancelPrePaintWait = null;
+    restorePrePaintMask();
+    if (thumbEl) {
+      thumbEl.style.visibility = 'hidden';
+      thumbHidden = true;
+    }
+    bgAnim = backdropEl.animate(
+      [{ backgroundColor: 'transparent' }, { backgroundColor: 'var(--image-viewer-background, rgba(0, 0, 0, 0.92))' }],
+      { duration: VIEWER_OPEN_MS, easing: FLUID_MOTION_EASING, fill: 'both' },
+    );
+    if (topbar) chromeAnims.push(topbar.animate([{ opacity: 0, transform: 'translate3d(0,-10px,0)' }, { opacity: 1, transform: 'translate3d(0,0,0)' }], { duration: VIEWER_OPEN_MS, easing: FLUID_MOTION_EASING }));
+    if (bottombar) chromeAnims.push(bottombar.animate([{ opacity: 0, transform: 'translate3d(-50%, 10px, 0)' }, { opacity: 1, transform: 'translate3d(-50%, 0, 0)' }], { duration: VIEWER_OPEN_MS, easing: FLUID_MOTION_EASING }));
+    const morphed = animateProxyMorph(
+      wrap,
+      media,
+      anchor,
+      targetBox,
+      targetBox.width,
+      targetBox.height,
+      VIEWER_OPEN_MS,
+    );
+    boxAnim = morphed.boxAnim;
+    imgAnim = morphed.imgAnim;
+    timer = setTimeout(onMorphFinish, VIEWER_OPEN_MS + 100);
+    boxAnim.onfinish = () => {
+      if (timer !== null) {
+        clearTimeout(timer);
+        timer = null;
+      }
+      onMorphFinish();
+    };
+    boxAnim.oncancel = cleanup;
+  };
+
   settlePendingEnterProxy = handleReady;
   activeViewerCleanup = cleanup;
+
+  const waitCancel = img ? waitForProxyPaintReady(img, sourceImg, launchEnterMorph) : null;
+  if (waitCancel) {
+    // 代理图解码就绪前整层看图遮罩保持透明且保留原缩略图可见，零白洞/闪黑（同时隐藏左右切换箭头）。
+    prePaintMasked = true;
+    backdropEl.style.opacity = '0';
+    cancelPrePaintWait = waitCancel;
+  } else {
+    launchEnterMorph();
+  }
   return cleanup;
 }
 
@@ -725,17 +916,30 @@ export function runImageViewerLeaveMorph(
     src: string;
     targetThumb: ImageMorphRect | null;
     closedBySwipe: boolean;
+    sourceMedia?: HTMLImageElement | HTMLCanvasElement | null;
   },
   done: () => void,
 ): () => void {
+  const activeStageImg = backdropEl.querySelector<HTMLImageElement>('.image-stage .viewer-img');
+  const activeProxyMedia = backdropEl.querySelector<HTMLImageElement | HTMLCanvasElement>('.viewer-morph-proxy-img');
+  const resolvedSourceMedia = snapshot.sourceMedia
+    || (activeStageImg && activeStageImg.complete && activeStageImg.naturalWidth > 0 && snapshot.src === (activeStageImg.currentSrc || activeStageImg.src)
+      ? activeStageImg
+      : activeProxyMedia);
+  // 提前把仍在屏的源画面同步绘入离线 Canvas，避免 cancelActiveImageViewerMorph 清理旧代理后失去像素。
+  const presnapCanvas = snapshot.displayRect && !snapshot.closedBySwipe
+    ? createProxyCanvasFromMedia(resolvedSourceMedia, snapshot.displayRect.width, snapshot.displayRect.height)
+    : null;
   cancelActiveImageViewerMorph();
   if (prefersReducedMotion() || typeof backdropEl.animate !== 'function') {
+    if (presnapCanvas) { presnapCanvas.width = 0; presnapCanvas.height = 0; }
     done();
     return () => {};
   }
 
   const clip = snapshot.targetThumb && !snapshot.closedBySwipe ? getThumbLandingClip(snapshot.targetThumb) : undefined;
-  if (snapshot.closedBySwipe || !snapshot.displayRect || snapshot.displayRect.width < 12 || !snapshot.targetThumb || !snapshot.src || clip === null) {
+  if (snapshot.closedBySwipe || !snapshot.displayRect || snapshot.displayRect.width < 12 || !snapshot.targetThumb || (!snapshot.src && !presnapCanvas) || clip === null) {
+    if (presnapCanvas) { presnapCanvas.width = 0; presnapCanvas.height = 0; }
     const anim = backdropEl.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 180, easing: FLUID_MOTION_EASING, fill: 'both' });
     let finished = false;
     const finish = () => {
@@ -757,7 +961,10 @@ export function runImageViewerLeaveMorph(
   const to = snapshot.targetThumb;
   const thumbEl = to.element && to.element.isConnected ? to.element : null;
   const prevThumbVisibility = thumbEl ? thumbEl.style.visibility : '';
-  if (thumbEl) thumbEl.style.visibility = 'hidden';
+  const stage = backdropEl.querySelector<HTMLElement>('.image-stage');
+  const stageImg = stage?.querySelector<HTMLImageElement>('.viewer-img') ?? null;
+  const topbar = backdropEl.querySelector<HTMLElement>('.viewer-topbar');
+  const bottombar = backdropEl.querySelector<HTMLElement>('.viewer-bottombar');
 
   // 裁切层固定在视口坐标中，图片按完整缩略图的位置缩回，露出的像素由列表边界决定。
   let clipLayer: HTMLDivElement | undefined;
@@ -767,19 +974,9 @@ export function runImageViewerLeaveMorph(
     clipLayer.className = 'viewer-morph-clip-layer';
     clipLayer.style.cssText = 'position:fixed;inset:0;z-index:3005;pointer-events:none';
     document.body.appendChild(clipLayer);
-    // 落位前提前收进可见缩略图边缘，让卡片的点赞与转发区尽早露出。
-    clipAnim = clipLayer.animate(
-      [
-        { clipPath: 'inset(0px)' },
-        { clipPath: clip.viewport, offset: 0.4 },
-        { clipPath: clip.landing, offset: 0.9 },
-        { clipPath: clip.landing },
-      ],
-      { duration: VIEWER_CLOSE_MS, easing: FLUID_MOTION_EASING, fill: 'both' },
-    );
   }
 
-  const { wrap, img } = createMorphClipProxy(
+  const { wrap, media, img, dispose } = createMorphClipProxy(
     from.width,
     from.height,
     4,
@@ -787,48 +984,97 @@ export function runImageViewerLeaveMorph(
     snapshot.src,
     Boolean(to.isLong),
     clipLayer,
+    presnapCanvas,
   );
+  if (presnapCanvas) {
+    presnapCanvas.width = 0;
+    presnapCanvas.height = 0;
+  }
 
-  const stage = backdropEl.querySelector<HTMLElement>('.image-stage');
-  const topbar = backdropEl.querySelector<HTMLElement>('.viewer-topbar');
-  const bottombar = backdropEl.querySelector<HTMLElement>('.viewer-bottombar');
-  if (stage) stage.style.opacity = '0';
-  if (topbar) topbar.style.opacity = '0';
-  if (bottombar) bottombar.style.opacity = '0';
-
-  const bgAnim = backdropEl.animate(
-    [{ backgroundColor: 'var(--image-viewer-background, rgba(0, 0, 0, 0.92))' }, { backgroundColor: 'transparent' }],
-    { duration: VIEWER_CLOSE_MS, easing: FLUID_MOTION_EASING, fill: 'both' },
-  );
-  const { boxAnim, imgAnim } = animateProxyMorph(
-    wrap,
-    img,
-    from,
-    to,
-    from.width,
-    from.height,
-    VIEWER_CLOSE_MS,
-    clip ? to.borderRadius : undefined,
-  );
-
+  let morphStarted = false;
   let cleaned = false;
+  let thumbHidden = false;
+  let cancelPrePaintWait: (() => void) | null = null;
+  let bgAnim: Animation | null = null;
+  let boxAnim: Animation | null = null;
+  let imgAnim: Animation | null = null;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+
   const cleanup = () => {
     if (cleaned) return;
     cleaned = true;
-    clearTimeout(timer);
+    cancelPrePaintWait?.();
+    cancelPrePaintWait = null;
+    if (timer !== null) {
+      clearTimeout(timer);
+      timer = null;
+    }
     if (activeViewerCleanup === cleanup) activeViewerCleanup = null;
     safeCancel(bgAnim);
     safeCancel(boxAnim);
     safeCancel(imgAnim);
     safeCancel(clipAnim);
-    (clipLayer || wrap).remove();
-    if (thumbEl) thumbEl.style.visibility = prevThumbVisibility;
+    dispose();
+    clipLayer?.remove();
+    if (thumbHidden && thumbEl) thumbEl.style.visibility = prevThumbVisibility;
     done();
   };
 
-  const timer = setTimeout(cleanup, VIEWER_CLOSE_MS + 100);
-  boxAnim.onfinish = cleanup;
-  boxAnim.oncancel = cleanup;
+  const launchLeaveMorph = () => {
+    if (morphStarted || cleaned) return;
+    morphStarted = true;
+    cancelPrePaintWait = null;
+    wrap.style.visibility = '';
+    if (thumbEl) {
+      thumbEl.style.visibility = 'hidden';
+      thumbHidden = true;
+    }
+    if (stage) stage.style.opacity = '0';
+    if (topbar) topbar.style.opacity = '0';
+    if (bottombar) bottombar.style.opacity = '0';
+
+    if (clip && clipLayer) {
+      // 落位前提前收进可见缩略图边缘，让卡片的点赞与转发区尽早露出。
+      clipAnim = clipLayer.animate(
+        [
+          { clipPath: 'inset(0px)' },
+          { clipPath: clip.viewport, offset: 0.4 },
+          { clipPath: clip.landing, offset: 0.9 },
+          { clipPath: clip.landing },
+        ],
+        { duration: VIEWER_CLOSE_MS, easing: FLUID_MOTION_EASING, fill: 'both' },
+      );
+    }
+
+    bgAnim = backdropEl.animate(
+      [{ backgroundColor: 'var(--image-viewer-background, rgba(0, 0, 0, 0.92))' }, { backgroundColor: 'transparent' }],
+      { duration: VIEWER_CLOSE_MS, easing: FLUID_MOTION_EASING, fill: 'both' },
+    );
+    const morphed = animateProxyMorph(
+      wrap,
+      media,
+      from,
+      to,
+      from.width,
+      from.height,
+      VIEWER_CLOSE_MS,
+      clip ? to.borderRadius : undefined,
+    );
+    boxAnim = morphed.boxAnim;
+    imgAnim = morphed.imgAnim;
+    timer = setTimeout(cleanup, VIEWER_CLOSE_MS + 100);
+    boxAnim.onfinish = cleanup;
+    boxAnim.oncancel = cleanup;
+  };
+
   activeViewerCleanup = cleanup;
+  const waitCancel = img ? waitForProxyPaintReady(img, stageImg, launchLeaveMorph) : null;
+  if (waitCancel) {
+    // 退场代理图解码就绪前保留舞台画面，避免关闭瞬间黑闪 1 帧。
+    wrap.style.visibility = 'hidden';
+    cancelPrePaintWait = waitCancel;
+  } else {
+    launchLeaveMorph();
+  }
   return cleanup;
 }

@@ -66,6 +66,71 @@ export function getImageUrlByQuality(url: string, targetQuality?: ImageQualityMo
 }
 
 /**
+ * 仅对 `image.coolapk.com` 图片生成指定规格缩略图地址（不改写 `avatar.coolapk.com` 或外站地址）。
+ * - `xs`: 480x480 方形裁切缩略图（适用于三列/多图方形宫格，显存占用仅 ~0.88MB）
+ * - `s`: 720px 宽等比缩略图（适用于单图/二列图/评论图）
+ * - `m`: 1080px 宽高清等比缩略图
+ * - `t`: 120x120 图标缩略图（适用于 `product_logo` 等小图标）
+ */
+export function getCoolapkThumbnailUrl(url: string, size: 'xs' | 's' | 'm' | 't'): string {
+  if (!url || typeof url !== 'string' || isAnimatedImageUrl(url)) return url;
+  try {
+    const parsed = new URL(url.trim());
+    if (parsed.hostname !== 'image.coolapk.com' || !['http:', 'https:'].includes(parsed.protocol)) {
+      return url;
+    }
+    const basePath = parsed.pathname.replace(/\.(?:xs|s|m|b|t)\.jpg$/i, '');
+    return `${parsed.origin}${basePath}.${size}.jpg`;
+  } catch {
+    return url;
+  }
+}
+
+/**
+ * 酷安 `product_logo` 原图常为 800x800~1080x1080 PNG（每张解码耗时 25~30ms、占 2.4~4.4MB 显存），
+ * 在小图标卡片位上改用 CDN 原生 120x120 `.t.jpg` 缩略图，兼顾清晰度与 40x 显存降幅。
+ */
+export function getCoolapkProductLogoThumbUrl(url: string): string {
+  if (!url || typeof url !== 'string') return url;
+  try {
+    const parsed = new URL(url.trim());
+    if (
+      parsed.hostname !== 'image.coolapk.com'
+      || !['http:', 'https:'].includes(parsed.protocol)
+      || !parsed.pathname.includes('/product_logo/')
+    ) {
+      return url;
+    }
+    const basePath = parsed.pathname.replace(/\.(?:xs|s|m|b|t)\.jpg$/i, '');
+    return `${parsed.origin}${basePath}.t.jpg`;
+  } catch {
+    return url;
+  }
+}
+
+/**
+ * 酷安小图标（话题图标 `/feed_tag/`、看看号图标 `/dyh_logo/`、数码图标 `/product_logo/`）原图常达
+ * 1000x1000~2400x2400（单张 4~22MB RGBA 显存），在 20~64px 小图标位统一使用 CDN 小图：
+ * - `/feed_tag/`、`/dyh_logo/`: `.s.jpg`（144x144，约 5KB / 0.08MB RGBA）
+ * - `/product_logo/`: `.t.jpg`（120x120，约 4KB / 0.05MB RGBA）
+ */
+export function getCoolapkSmallIconUrl(url: string): string {
+  if (!url || typeof url !== 'string' || isAnimatedImageUrl(url)) return url;
+  try {
+    const parsed = new URL(url.trim());
+    if (parsed.hostname !== 'image.coolapk.com' || !['http:', 'https:'].includes(parsed.protocol)) {
+      return url;
+    }
+    const basePath = parsed.pathname.replace(/\.(?:xs|s|m|b|t)\.jpg$/i, '');
+    if (basePath.includes('/product_logo/')) return `${parsed.origin}${basePath}.t.jpg`;
+    if (basePath.includes('/feed_tag/') || basePath.includes('/dyh_logo/')) return `${parsed.origin}${basePath}.s.jpg`;
+    return url;
+  } catch {
+    return url;
+  }
+}
+
+/**
  * 获取酷安动态列表/卡片默认渲染图 URL（跟随用户设置的图片质量）
  */
 export function getHdImageUrl(url: string): string {

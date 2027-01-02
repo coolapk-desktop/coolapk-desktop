@@ -809,22 +809,63 @@ pub async fn get_image_data_url(
     cache_ttl_days: Option<u64>,
     image_fallback_ip: Option<String>,
 ) -> Result<String, String> {
+    let uses_default_cache_dir = cache_dir.as_deref().map(str::trim).unwrap_or("").is_empty();
+    if uses_default_cache_dir {
+        if let Ok(mut cache) = IMAGE_MEM_CACHE.lock() {
+            if let Some((mime, bytes)) = cache.get(&url) {
+                return Ok(format!("data:{mime};base64,{}", BASE64.encode(bytes.as_ref())));
+            }
+        }
+    }
+
     let cache_file = image_cache_file(&app, cache_dir.as_deref(), &url)?;
     let ttl_days = cache_ttl_days.unwrap_or(7);
 
-    if let Some(cached) = read_image_cache(&cache_file, ttl_days).await {
-        return Ok(cached);
+    if let Some((mime, bytes)) = read_image_cache_bytes(&cache_file, ttl_days).await {
+        if uses_default_cache_dir {
+            if let Ok(mut cache) = IMAGE_MEM_CACHE.lock() {
+                cache.insert(url.clone(), mime.clone(), std::sync::Arc::new(bytes.clone()));
+            }
+        }
+        return Ok(format!("data:{mime};base64,{}", BASE64.encode(&bytes)));
     }
 
     #[cfg(desktop)]
-    let data_url = super::image_fallback::load(&state.client, &url, image_fallback_ip.as_deref()).await?;
+    let data_url = match super::image_fallback::load(&state.client, &url, image_fallback_ip.as_deref()).await {
+        Ok(value) => Ok(value),
+        Err(error) if error.contains("HTTP 404") => {
+            if let Some(fallback_url) = strip_coolapk_thumbnail_suffix(&url) {
+                super::image_fallback::load(&state.client, &fallback_url, image_fallback_ip.as_deref()).await
+            } else {
+                Err(error)
+            }
+        }
+        Err(error) => Err(error),
+    }?;
     #[cfg(not(desktop))]
     let data_url = {
         let _ = image_fallback_ip;
-        state.client.get_image_data_url(&url).await?
+        match state.client.get_image_data_url(&url).await {
+            Ok(value) => Ok(value),
+            Err(error) if error.contains("HTTP 404") => {
+                if let Some(fallback_url) = strip_coolapk_thumbnail_suffix(&url) {
+                    state.client.get_image_data_url(&fallback_url).await
+                } else {
+                    Err(error)
+                }
+            }
+            Err(error) => Err(error),
+        }?
     };
     // 写缓存失败不能影响图片显示，网络请求成功后始终优先返回图片。
     let _ = write_image_cache(&cache_file, &data_url).await;
+    if uses_default_cache_dir {
+        if let Ok((mime, bytes)) = decode_image_data_url(&data_url) {
+            if let Ok(mut cache) = IMAGE_MEM_CACHE.lock() {
+                cache.insert(url, mime.to_string(), std::sync::Arc::new(bytes));
+            }
+        }
+    }
     Ok(data_url)
 }
 
@@ -3039,6 +3080,97 @@ fn dir_total_size(dir: &std::path::Path) -> u64 {
 
 const IMAGE_CACHE_CONTAINER: &str = "CoolapkDesktopCache";
 const IMAGE_CACHE_MAGIC: &str = "COOLAPK_IMAGE_CACHE_V1";
+const IMAGE_MEM_CACHE_MAX_BYTES: usize = 16 * 1024 * 1024;
+const IMAGE_MEM_CACHE_MAX_ENTRY_BYTES: usize = 2 * 1024 * 1024;
+const IMAGE_MEM_CACHE_MAX_ENTRIES: usize = 160;
+
+#[derive(Default)]
+struct ImageMemCache {
+    order: std::collections::VecDeque<String>,
+    entries: std::collections::HashMap<String, (String, std::sync::Arc<Vec<u8>>)>,
+    total_bytes: usize,
+}
+
+impl ImageMemCache {
+    fn get(&mut self, key: &str) -> Option<(String, std::sync::Arc<Vec<u8>>)> {
+        let value = self.entries.get(key)?.clone();
+        if let Some(pos) = self.order.iter().position(|item| item == key) {
+            self.order.remove(pos);
+        }
+        self.order.push_back(key.to_string());
+        Some(value)
+    }
+
+    fn insert(&mut self, key: String, mime: String, bytes: std::sync::Arc<Vec<u8>>) {
+        let len = bytes.len();
+        if len == 0 || len > IMAGE_MEM_CACHE_MAX_ENTRY_BYTES {
+            return;
+        }
+        if let Some((_, old)) = self.entries.remove(&key) {
+            self.total_bytes = self.total_bytes.saturating_sub(old.len());
+            if let Some(pos) = self.order.iter().position(|item| item == &key) {
+                self.order.remove(pos);
+            }
+        }
+        self.total_bytes += len;
+        self.order.push_back(key.clone());
+        self.entries.insert(key, (mime, bytes));
+        while self.entries.len() > IMAGE_MEM_CACHE_MAX_ENTRIES || self.total_bytes > IMAGE_MEM_CACHE_MAX_BYTES {
+            let Some(oldest) = self.order.pop_front() else { break };
+            if let Some((_, evicted)) = self.entries.remove(&oldest) {
+                self.total_bytes = self.total_bytes.saturating_sub(evicted.len());
+            }
+        }
+    }
+
+    fn clear(&mut self) {
+        self.order.clear();
+        self.entries.clear();
+        self.total_bytes = 0;
+    }
+}
+
+type InFlightImageResult = Result<(String, std::sync::Arc<Vec<u8>>), String>;
+static IMAGE_MEM_CACHE: std::sync::LazyLock<Mutex<ImageMemCache>> =
+    std::sync::LazyLock::new(|| Mutex::new(ImageMemCache::default()));
+static IMAGE_IN_FLIGHT: std::sync::LazyLock<
+    Mutex<std::collections::HashMap<String, tokio::sync::broadcast::Sender<InFlightImageResult>>>,
+> = std::sync::LazyLock::new(|| Mutex::new(std::collections::HashMap::new()));
+
+struct ImageInFlightGuard {
+    key: String,
+}
+
+impl Drop for ImageInFlightGuard {
+    fn drop(&mut self) {
+        if let Ok(mut map) = IMAGE_IN_FLIGHT.lock() {
+            map.remove(&self.key);
+        }
+    }
+}
+
+fn clear_image_mem_cache() {
+    if let Ok(mut cache) = IMAGE_MEM_CACHE.lock() {
+        cache.clear();
+    }
+}
+
+fn strip_coolapk_thumbnail_suffix(url: &str) -> Option<String> {
+    let mut parsed = reqwest::Url::parse(url).ok()?;
+    if parsed.host_str() != Some("image.coolapk.com") {
+        return None;
+    }
+    let path = parsed.path().to_string();
+    let lower = path.to_ascii_lowercase();
+    for suffix in [".xs.jpg", ".s.jpg", ".m.jpg", ".b.jpg", ".t.jpg"] {
+        if lower.ends_with(suffix) {
+            let trimmed = &path[..path.len() - suffix.len()];
+            parsed.set_path(trimmed);
+            return Some(parsed.to_string());
+        }
+    }
+    None
+}
 
 fn image_cache_root(app: &tauri::AppHandle, custom_dir: Option<&str>) -> Result<PathBuf, String> {
     #[cfg(target_os = "android")]
@@ -3062,7 +3194,7 @@ fn image_cache_file(
     Ok(image_cache_root(app, custom_dir)?.join(format!("{key}.bin")))
 }
 
-async fn read_image_cache(path: &std::path::Path, ttl_days: u64) -> Option<String> {
+async fn read_image_cache_bytes(path: &std::path::Path, ttl_days: u64) -> Option<(String, Vec<u8>)> {
     let metadata = tokio::fs::metadata(path).await.ok()?;
     if ttl_days > 0 {
         let max_age = Duration::from_secs(ttl_days.saturating_mul(24 * 60 * 60));
@@ -3086,10 +3218,38 @@ async fn read_image_cache(path: &std::path::Path, ttl_days: u64) -> Option<Strin
         let _ = tokio::fs::remove_file(path).await;
         return None;
     }
-    Some(format!(
-        "data:{mime};base64,{}",
-        BASE64.encode(&bytes[second_break + 1..])
-    ))
+    Some((mime.to_string(), bytes[second_break + 1..].to_vec()))
+}
+
+async fn read_image_cache(path: &std::path::Path, ttl_days: u64) -> Option<String> {
+    let (mime, raw) = read_image_cache_bytes(path, ttl_days).await?;
+    Some(format!("data:{mime};base64,{}", BASE64.encode(&raw)))
+}
+
+async fn write_image_cache_bytes(path: &std::path::Path, mime: &str, image: &[u8]) -> Result<(), String> {
+    if !mime.starts_with("image/") {
+        return Err("图片类型不正确".to_string());
+    }
+    let parent = path.parent().ok_or_else(|| "缓存目录不正确".to_string())?;
+    tokio::fs::create_dir_all(parent)
+        .await
+        .map_err(|e| format!("创建缓存目录失败：{e}"))?;
+
+    let mut content = format!("{IMAGE_CACHE_MAGIC}\n{mime}\n").into_bytes();
+    content.extend_from_slice(image);
+    let seq = IMAGE_TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+    let temp = path.with_extension(format!("tmp-{}-{seq}", std::process::id()));
+    tokio::fs::write(&temp, content)
+        .await
+        .map_err(|e| format!("写入图片缓存失败：{e}"))?;
+    if tokio::fs::rename(&temp, path).await.is_err() {
+        let _ = tokio::fs::remove_file(path).await;
+        if let Err(e) = tokio::fs::rename(&temp, path).await {
+            let _ = tokio::fs::remove_file(&temp).await;
+            return Err(format!("保存图片缓存失败：{e}"));
+        }
+    }
+    Ok(())
 }
 
 async fn write_image_cache(path: &std::path::Path, data_url: &str) -> Result<(), String> {
@@ -3104,24 +3264,87 @@ async fn write_image_cache(path: &std::path::Path, data_url: &str) -> Result<(),
     let image = BASE64
         .decode(encoded)
         .map_err(|e| format!("图片缓存解码失败：{e}"))?;
-    let parent = path.parent().ok_or_else(|| "缓存目录不正确".to_string())?;
-    tokio::fs::create_dir_all(parent)
-        .await
-        .map_err(|e| format!("创建缓存目录失败：{e}"))?;
+    write_image_cache_bytes(path, mime, &image).await
+}
 
-    let mut content = format!("{IMAGE_CACHE_MAGIC}\n{mime}\n").into_bytes();
-    content.extend_from_slice(&image);
-    let temp = path.with_extension(format!("tmp-{}", std::process::id()));
-    tokio::fs::write(&temp, content)
-        .await
-        .map_err(|e| format!("写入图片缓存失败：{e}"))?;
-    if tokio::fs::rename(&temp, path).await.is_err() {
-        let _ = tokio::fs::remove_file(path).await;
-        tokio::fs::rename(&temp, path)
-            .await
-            .map_err(|e| format!("保存图片缓存失败：{e}"))?;
+/// 供 `coolapk-image` 自定义二进制协议直接读取图片原始字节（跳过 Base64 与 WebView evaluateJavascript 主线程解析）。
+pub async fn load_image_protocol_bytes(
+    app: &tauri::AppHandle,
+    url: &str,
+    ttl_days: u64,
+) -> Result<(String, Vec<u8>), String> {
+    let parsed = reqwest::Url::parse(url).map_err(|_| "图片地址无效".to_string())?;
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return Err("不支持的图片协议".to_string());
     }
-    Ok(())
+
+    if let Ok(mut cache) = IMAGE_MEM_CACHE.lock() {
+        if let Some((mime, bytes)) = cache.get(url) {
+            return Ok((mime, (*bytes).clone()));
+        }
+    }
+
+    let (sender, mut receiver) = {
+        let mut in_flight = IMAGE_IN_FLIGHT
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(existing) = in_flight.get(url) {
+            (None, Some(existing.subscribe()))
+        } else {
+            let (tx, _) = tokio::sync::broadcast::channel(1);
+            in_flight.insert(url.to_string(), tx.clone());
+            (Some(tx), None)
+        }
+    };
+
+    if let Some(rx) = receiver.as_mut() {
+        if let Ok(shared) = rx.recv().await {
+            return shared.map(|(mime, bytes)| (mime, (*bytes).clone()));
+        }
+        // 上游取消时继续回退到独立加载
+    }
+
+    let _guard = sender.as_ref().map(|_| ImageInFlightGuard {
+        key: url.to_string(),
+    });
+
+    let result: InFlightImageResult = async {
+        let cache_file = image_cache_file(app, None, url)?;
+        if let Some((mime, bytes)) = read_image_cache_bytes(&cache_file, ttl_days).await {
+            let shared = std::sync::Arc::new(bytes);
+            if let Ok(mut cache) = IMAGE_MEM_CACHE.lock() {
+                cache.insert(url.to_string(), mime.clone(), shared.clone());
+            }
+            return Ok((mime, shared));
+        }
+
+        let client = app.state::<AppState>().client.clone();
+        let fetched = match client.get_image_bytes(url).await {
+            Ok(data) => Ok(data),
+            Err(error) if error.contains("HTTP 404") => {
+                if let Some(fallback_url) = strip_coolapk_thumbnail_suffix(url) {
+                    client.get_image_bytes(&fallback_url).await
+                } else {
+                    Err(error)
+                }
+            }
+            Err(error) => Err(error),
+        }?;
+
+        let (mime, bytes) = fetched;
+        let _ = write_image_cache_bytes(&cache_file, &mime, &bytes).await;
+        let shared = std::sync::Arc::new(bytes);
+        if let Ok(mut cache) = IMAGE_MEM_CACHE.lock() {
+            cache.insert(url.to_string(), mime.clone(), shared.clone());
+        }
+        Ok((mime, shared))
+    }
+    .await;
+
+    if let Some(tx) = sender {
+        let _ = tx.send(result.clone());
+    }
+    result.map(|(mime, bytes)| (mime, (*bytes).clone()))
 }
 
 fn cache_locations(
@@ -3253,6 +3476,7 @@ pub fn clear_app_cache(
     app: tauri::AppHandle,
     cache_dir: Option<String>,
 ) -> Result<serde_json::Value, String> {
+    clear_image_mem_cache();
     let (image, _update) = cache_locations(&app, cache_dir.as_deref())?;
     let _ = std::fs::remove_dir_all(&image);
     let _ = std::fs::create_dir_all(&image);
@@ -3890,5 +4114,28 @@ mod download_tests {
         assert!(super::is_valid_update_package_header("appimage", b"\x7fELF\x02\x01\x01\x00"));
         assert!(super::is_valid_update_package_header("dmg", b"\x00\x00\x00\x00koly"));
         assert!(!super::is_valid_update_package_header("dmg", b"  <html>403</html>"));
+    }
+
+    #[test]
+    fn strip_thumbnail_suffix_and_mem_cache_lru_work() {
+        assert_eq!(
+            super::strip_coolapk_thumbnail_suffix("https://image.coolapk.com/feed/a.jpg.xs.jpg"),
+            Some("https://image.coolapk.com/feed/a.jpg".to_string())
+        );
+        assert_eq!(
+            super::strip_coolapk_thumbnail_suffix("https://image.coolapk.com/product_logo/a.png.t.jpg"),
+            Some("https://image.coolapk.com/product_logo/a.png".to_string())
+        );
+        assert_eq!(
+            super::strip_coolapk_thumbnail_suffix("https://avatar.coolapk.com/cover/a.jpg.s.jpg"),
+            None
+        );
+
+        let mut cache = super::ImageMemCache::default();
+        let data = std::sync::Arc::new(vec![1u8; 1024]);
+        cache.insert("k1".into(), "image/jpeg".into(), data.clone());
+        assert_eq!(cache.get("k1").map(|(m, b)| (m, b.len())), Some(("image/jpeg".into(), 1024)));
+        cache.clear();
+        assert!(cache.get("k1").is_none());
     }
 }

@@ -1,5 +1,5 @@
 <template>
-  <div v-pull-refresh="{ refresh: refreshMobilePage, disabled: mobileRefreshBusy || !authStore.isLoggedIn }" :class="['page-container', { 'is-embedded': embedded }]" class="custom-scrollbar">
+  <div v-pull-refresh="{ refresh: refreshMobilePage, disabled: mobileRefreshBusy || !authStore.isLoggedIn }" :data-reading-scroll="!embedded ? '' : undefined" :class="['page-container', { 'is-embedded': embedded }]" class="custom-scrollbar">
     <div v-if="!embedded" class="page-header">
       <div class="header-main">
         <div class="header-titles"><h2 class="page-title"><i class="fas fa-layer-group icon"></i> 我的专辑</h2><span class="page-subtitle">管理账号创建的应用专辑，数据来自酷安云端</span></div>

@@ -1,5 +1,5 @@
 <template>
-  <div v-pull-refresh="{ refresh, disabled: !canLoad || loading }" class="my-gifts-page custom-scrollbar" :class="{ 'is-embedded': embedded }" data-resource-scroll-root>
+  <div v-pull-refresh="{ refresh, disabled: !canLoad || loading }" class="my-gifts-page custom-scrollbar" :class="{ 'is-embedded': embedded }" data-resource-scroll-root :data-reading-scroll="!embedded ? '' : undefined">
     <div class="my-gifts-shell">
       <header class="my-gifts-header" :class="{ 'is-embedded-header': embedded }">
         <div v-if="!embedded" class="my-gifts-title-group">

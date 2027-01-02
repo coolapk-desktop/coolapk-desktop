@@ -4899,6 +4899,15 @@ impl CoolapkClient {
         self.image_data_url(source_url, SessionPolicy::NoRedirect).await
     }
 
+    pub async fn get_image_bytes(&self, source_url: &str) -> Result<(String, Vec<u8>), String> {
+        let source = reqwest::Url::parse(source_url).map_err(|error| error.to_string())?;
+        let response = self.resource_request(source_url, true, SessionPolicy::Follow)?
+            .send()
+            .await
+            .map_err(|e| format!("failed to fetch image: {e}"))?;
+        Self::read_image_response_bytes(&source, response).await
+    }
+
     async fn image_data_url(&self, source_url: &str, redirects: SessionPolicy) -> Result<String, String> {
         let source = reqwest::Url::parse(source_url).map_err(|error| error.to_string())?;
         let response = self.resource_request(source_url, true, redirects)?
@@ -4908,7 +4917,7 @@ impl CoolapkClient {
         Self::read_image_response(&source, response).await
     }
 
-    pub(super) async fn read_image_response(source: &reqwest::Url, mut response: reqwest::Response) -> Result<String, String> {
+    pub(super) async fn read_image_response_bytes(source: &reqwest::Url, mut response: reqwest::Response) -> Result<(String, Vec<u8>), String> {
         let host = source.host_str().unwrap_or_default();
         let status = response.status();
         let content_type = response
@@ -4936,7 +4945,12 @@ impl CoolapkClient {
             }
             bytes.extend_from_slice(&chunk);
         }
-        let content_type = if diagnostic_zip { "application/zip" } else { &content_type };
+        let content_type = if diagnostic_zip { "application/zip".to_string() } else { content_type };
+        Ok((content_type, bytes))
+    }
+
+    pub(super) async fn read_image_response(source: &reqwest::Url, response: reqwest::Response) -> Result<String, String> {
+        let (content_type, bytes) = Self::read_image_response_bytes(source, response).await?;
         Ok(format!(
             "data:{content_type};base64,{}",
             BASE64.encode(bytes)

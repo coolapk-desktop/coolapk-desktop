@@ -108,7 +108,7 @@
               class="rank-action-item"
               @click="openPageEntity(rank)"
             >
-              <AppImage v-if="rank.pic" :src="rank.pic" class="rank-official-icon" fit="contain" />
+              <AppImage v-if="rank.pic" :src="getSmallIcon(rank.pic)" class="rank-official-icon" fit="contain" />
               <span v-else class="rank-icon-bg bg-orange"><i class="fas fa-chart-line"></i></span>
               <span>{{ rank.title }}</span>
             </button>
@@ -118,7 +118,7 @@
             <header v-if="card.title" class="hot-topics-header"><span>{{ card.title }}</span><button v-if="card.url" type="button" aria-label="更多热点资讯" @click="openHotHeaderEntity(card)">更多 <i class="fas fa-chevron-right" aria-hidden="true"></i></button></header>
             <div class="hot-topics-grid">
               <button v-for="(topic, topicIndex) in card.entities" :key="getEntityKey(topic, topicIndex)" type="button" class="hot-topic" :title="topic.title" @click="openHotHeaderEntity(topic)">
-                <AppImage v-if="getEntityImage(topic)" :src="getEntityImage(topic)" class="hot-topic-icon" fit="cover" />
+                <AppImage v-if="getEntityImage(topic)" :src="getSmallIcon(getEntityImage(topic))" class="hot-topic-icon" fit="cover" />
                 <span class="hot-topic-title">{{ topic.title }}</span>
               </button>
             </div>
@@ -377,6 +377,11 @@ import { useSettingsStore } from '../stores/settings';
 import { useHomeBlockedNodesStore } from '../stores/homeBlockedNodes';
 import { filterCloudBlockedFeeds } from '../utils/cloudBlockedKeywords';
 import { getEntityImage, getEntityKey } from '../utils/discovery';
+import { getCoolapkSmallIconUrl } from '../utils/image';
+
+function getSmallIcon(url: string): string {
+  return url ? getCoolapkSmallIconUrl(url) : '';
+}
 import type { FeedLayout, ConfigPageTab } from '../types/settings';
 import type { DiscoveryEntity } from '../types/discovery';
 import { isFollowingHomeTab, isHiddenHomeConfigTab, resolvePreferredHomeTab } from '../utils/homeTabs';
@@ -1474,6 +1479,11 @@ defineExpose({ handleHomeSubChannelSelected, activeFollowSubChannelKey });
 
   .main-feed-column {
     border-right: 0;
+  }
+
+  .hot-channel-tabs.is-fixed {
+    background: color-mix(in srgb, var(--surface) 84%, transparent);
+    border-bottom-color: transparent;
   }
 
   .feed-toolbar-row :deep(.feed-layout-toggle) {

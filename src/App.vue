@@ -11,7 +11,6 @@
         }"
         :style="{ '--feed-detail-native-easing': feedDetailEasing }"
         @touchstart.passive="edgeSwipe.onTouchStart"
-        @touchmove="edgeSwipe.onTouchMove"
         @touchend.passive="edgeSwipe.onTouchEnd"
         @touchcancel.passive="edgeSwipe.onTouchCancel"
       >

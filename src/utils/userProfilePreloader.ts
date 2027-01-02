@@ -2,6 +2,7 @@ import { isWebBuild } from '../api/runtime';
 import { reactive } from 'vue';
 import { CoolapkTauriAPI } from '../api/coolapk';
 import { logDiagnosticLimited, classifyDiagnosticRequestError } from './diagnosticLogger';
+import { isTouchMobilePlatform } from './platform';
 
 interface UserCacheEntry {
   data: any;
@@ -11,7 +12,30 @@ interface UserCacheEntry {
 const CACHE_TTL = 10 * 60 * 1000; // 10 分钟缓存
 const MAX_CACHED_PROFILES = 128;
 const MAX_CONCURRENT_PRELOAD = 3; // 后台静默并发数限制，避免拥堵主请求
+const INTERACTION_QUIET_MS = 260;
 const GUEST_VIEWER_UID = 'guest';
+
+let lastUserInteractionAt = 0;
+let resumePreloadTimer: ReturnType<typeof setTimeout> | undefined;
+
+/** 由应用外壳滚动/触控事件调用，用于高刷滚动期间让路后台资料预加载，不额外注册全局 window 监听器。 */
+export function markUserInteractionActive() {
+  lastUserInteractionAt = Date.now();
+}
+
+function shouldDeferPreload(): boolean {
+  if (typeof document === 'undefined') return false;
+  if (document.querySelector('.app-shell.is-route-transitioning')) return true;
+  return lastUserInteractionAt > 0 && Date.now() - lastUserInteractionAt < INTERACTION_QUIET_MS;
+}
+
+function schedulePreloadPump(delayMs = 50) {
+  if (resumePreloadTimer !== undefined) return;
+  resumePreloadTimer = setTimeout(() => {
+    resumePreloadTimer = undefined;
+    pumpPreloadQueue();
+  }, delayMs);
+}
 
 /**
  * 读取当前登录账号 uid（缓存维度）。
@@ -120,7 +144,12 @@ function reportProfileFailure(uid: string, source: 'background' | 'hover', error
  * 调度后台预加载队列
  */
 function pumpPreloadQueue() {
-  while (activePreloadCount < MAX_CONCURRENT_PRELOAD && preloadQueue.length > 0) {
+  if (shouldDeferPreload()) {
+    schedulePreloadPump(INTERACTION_QUIET_MS);
+    return;
+  }
+  const concurrencyLimit = isTouchMobilePlatform() ? 1 : MAX_CONCURRENT_PRELOAD;
+  while (activePreloadCount < concurrencyLimit && preloadQueue.length > 0) {
     const cacheKey = preloadQueue.shift();
     if (!cacheKey) continue;
     const uid = uidFromCacheKey(cacheKey);

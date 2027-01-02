@@ -55,7 +55,7 @@
         </div>
       </div>
 
-      <div class="topics-scroll-container custom-scrollbar" data-resource-scroll-root @scroll.passive="handleScroll">
+      <div class="topics-scroll-container custom-scrollbar" data-resource-scroll-root data-reading-scroll @scroll.passive="handleScroll">
         <!-- 加载中状态 -->
         <div v-if="loading && page === 1" class="loading-wrapper">
           <LoadingState text="正在加载话题列表..." />
@@ -1062,12 +1062,12 @@ onUnmounted(() => {
   left: 0;
   z-index: 30;
   width: 100%;
-  height: calc(48px + var(--mobile-window-controls-inset, 0px));
-  min-height: calc(48px + var(--mobile-window-controls-inset, 0px));
+  height: calc(48px + var(--app-safe-area-top, 0px));
+  min-height: calc(48px + var(--app-safe-area-top, 0px));
   display: flex;
   align-items: center;
   gap: 4px;
-  padding: var(--mobile-window-controls-inset, 0px) 8px 0;
+  padding: var(--app-safe-area-top, 0px) 8px 0;
   background: var(--topic-glass-tint);
   -webkit-backdrop-filter: blur(24px) saturate(165%);
   backdrop-filter: blur(24px) saturate(165%);
@@ -1076,7 +1076,7 @@ onUnmounted(() => {
 }
 
 /* 标题条出现时仅给首屏正文预留位置，滚动内容可以进入玻璃后方。 */
-.split-center-main.has-topic-top-nav { --topic-hub-topbar-space: calc(48px + var(--mobile-window-controls-inset, 0px)); --topic-glass-tint: color-mix(in srgb, var(--surface) 45%, transparent); --topic-glass-edge: rgba(255, 255, 255, .65); }
+.split-center-main.has-topic-top-nav { --topic-hub-topbar-space: calc(48px + var(--app-safe-area-top, 0px)); --topic-glass-tint: color-mix(in srgb, var(--surface) 45%, transparent); --topic-glass-edge: rgba(255, 255, 255, .65); }
 :global([data-theme="dark"] .split-center-main.has-topic-top-nav) { --topic-glass-tint: color-mix(in srgb, var(--surface) 65%, transparent); --topic-glass-edge: rgba(255, 255, 255, .18); }
 .split-center-main.topic-glass-joined .single-column-top-nav { background: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; }
 .split-center-main.topic-glass-joined :deep(.topic-sticky-controls) { isolation: isolate; background: transparent; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }

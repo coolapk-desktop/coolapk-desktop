@@ -391,4 +391,180 @@ describe('imageViewerTransform', () => {
     expect(backdrop.hasAttribute('data-image-morph-cover')).toBe(false);
     expect(interruptedDone).toHaveBeenCalledTimes(1);
   });
+
+  it('在屏缩略图已解码但新代理图尚未完成解码时，先保留缩略图可见待代理图就绪后再启动放大', async () => {
+    const thumbWrap = document.createElement('div');
+    const sourceImg = document.createElement('img');
+    Object.defineProperty(sourceImg, 'complete', { value: true });
+    Object.defineProperty(sourceImg, 'naturalWidth', { value: 1080 });
+    Object.defineProperty(sourceImg, 'naturalHeight', { value: 810 });
+    thumbWrap.appendChild(sourceImg);
+    mockRect(thumbWrap, { left: 16, top: 220, width: 320, height: 240 });
+    document.body.appendChild(thumbWrap);
+
+    const backdrop = document.createElement('div');
+    const stage = document.createElement('div');
+    stage.className = 'image-stage';
+    mockRect(stage, { left: 0, top: 44, width: 360, height: 700 });
+    const viewerImg = document.createElement('img');
+    viewerImg.className = 'viewer-img';
+    stage.appendChild(viewerImg);
+    backdrop.appendChild(stage);
+    document.body.appendChild(backdrop);
+
+    const makeAnim = () => {
+      const anim: any = {
+        onfinish: null,
+        oncancel: null,
+        cancel: vi.fn(),
+        finish: () => anim.onfinish?.(),
+      };
+      return anim;
+    };
+    backdrop.animate = vi.fn(() => makeAnim());
+    const createdProxyImgs: HTMLImageElement[] = [];
+    const proxyAnims: any[] = [];
+    let resolveDecode!: () => void;
+    const decodePromise = new Promise<void>((resolve) => { resolveDecode = resolve; });
+    const origCreate = document.createElement.bind(document);
+    vi.spyOn(document, 'createElement').mockImplementation((tag: string, opts?: any) => {
+      const el = origCreate(tag, opts);
+      if (tag === 'img') {
+        createdProxyImgs.push(el as HTMLImageElement);
+        Object.defineProperty(el, 'complete', { configurable: true, value: false });
+        Object.defineProperty(el, 'naturalWidth', { configurable: true, value: 0 });
+        Object.defineProperty(el, 'decode', { configurable: true, value: () => decodePromise });
+      }
+      (el as HTMLElement).animate = vi.fn(() => {
+        const a = makeAnim();
+        if ((el as HTMLElement).classList.contains('viewer-morph-proxy')) proxyAnims.push(a);
+        return a;
+      });
+      return el;
+    });
+
+    const done = vi.fn();
+    runImageViewerEnterMorph(
+      backdrop,
+      {
+        left: 16,
+        top: 220,
+        width: 320,
+        height: 240,
+        borderRadius: 12,
+        aspectRatio: 4 / 3,
+        src: 'http://coolapk-image.localhost/?url=thumb.m.jpg',
+        element: thumbWrap,
+      },
+      done,
+      { mobile: true },
+    );
+
+    // 代理图尚未解码完成时，严禁提前隐藏源缩略图或展示黑底，避免首帧白洞/闪黑
+    expect(thumbWrap.style.visibility).toBe('');
+    expect(backdrop.style.opacity).toBe('0');
+    expect(proxyAnims).toHaveLength(0);
+    expect(createdProxyImgs[0]?.decoding).toBe('sync');
+
+    // 代理图解码完成后，同一时刻恢复遮罩、隐藏源缩略图并启动放大动画
+    resolveDecode();
+    await decodePromise;
+    await Promise.resolve();
+    expect(backdrop.style.opacity).toBe('');
+    expect(thumbWrap.style.visibility).toBe('hidden');
+    expect(proxyAnims).toHaveLength(1);
+
+    // 弱网下原图超过 1.4s 仍未下载完时，代理图持续承接不提前闪黑
+    vi.useFakeTimers();
+    try {
+      proxyAnims[0].finish();
+      expect(done).toHaveBeenCalledTimes(1);
+      vi.advanceTimersByTime(3000);
+      expect(document.querySelector('.viewer-morph-proxy')).not.toBeNull();
+      expect(backdrop.hasAttribute('data-image-morph-cover')).toBe(true);
+      notifyImageViewerImageReady('http://coolapk-image.localhost/?url=orig.jpg', { left: 0, top: 260, width: 360, height: 270 }, false);
+      expect(backdrop.hasAttribute('data-image-morph-cover')).toBe(false);
+    } finally {
+      cancelActiveImageViewerMorph();
+      vi.useRealTimers();
+    }
+  });
+
+  it('在屏缩略图支持 Canvas 2D 时，入场代理 0ms 同步绘制位图并在卸载后释放显存', () => {
+    const thumbWrap = document.createElement('div');
+    const sourceImg = document.createElement('img');
+    sourceImg.src = 'http://coolapk-image.localhost/?url=thumb.m.jpg';
+    Object.defineProperty(sourceImg, 'complete', { value: true });
+    Object.defineProperty(sourceImg, 'naturalWidth', { value: 1080 });
+    Object.defineProperty(sourceImg, 'naturalHeight', { value: 810 });
+    thumbWrap.appendChild(sourceImg);
+    mockRect(thumbWrap, { left: 16, top: 220, width: 320, height: 240 });
+    document.body.appendChild(thumbWrap);
+
+    const backdrop = document.createElement('div');
+    const stage = document.createElement('div');
+    stage.className = 'image-stage';
+    mockRect(stage, { left: 0, top: 44, width: 360, height: 700 });
+    const viewerImg = document.createElement('img');
+    viewerImg.className = 'viewer-img';
+    stage.appendChild(viewerImg);
+    backdrop.appendChild(stage);
+    document.body.appendChild(backdrop);
+
+    const drawImage = vi.fn();
+    const makeAnim = () => {
+      const anim: any = {
+        onfinish: null,
+        oncancel: null,
+        cancel: vi.fn(),
+        finish: () => anim.onfinish?.(),
+      };
+      return anim;
+    };
+    backdrop.animate = vi.fn(() => makeAnim());
+    const proxyAnims: any[] = [];
+    const origCreate = document.createElement.bind(document);
+    vi.spyOn(document, 'createElement').mockImplementation((tag: string, opts?: any) => {
+      const el = origCreate(tag, opts);
+      if (tag === 'canvas') {
+        (el as HTMLCanvasElement).getContext = vi.fn(() => ({ drawImage })) as unknown as HTMLCanvasElement['getContext'];
+      }
+      (el as HTMLElement).animate = vi.fn(() => {
+        const a = makeAnim();
+        if ((el as HTMLElement).classList.contains('viewer-morph-proxy')) proxyAnims.push(a);
+        return a;
+      });
+      return el;
+    });
+
+    const done = vi.fn();
+    runImageViewerEnterMorph(
+      backdrop,
+      {
+        left: 16,
+        top: 220,
+        width: 320,
+        height: 240,
+        borderRadius: 12,
+        aspectRatio: 4 / 3,
+        src: 'http://coolapk-image.localhost/?url=thumb.m.jpg',
+        element: thumbWrap,
+      },
+      done,
+      { mobile: true },
+    );
+
+    const proxyCanvas = document.querySelector<HTMLCanvasElement>('.viewer-morph-proxy-img');
+    expect(proxyCanvas?.tagName).toBe('CANVAS');
+    expect(drawImage).toHaveBeenCalledTimes(1);
+    expect(drawImage).toHaveBeenCalledWith(sourceImg, 0, 0, expect.any(Number), expect.any(Number));
+    expect(backdrop.style.opacity).toBe('');
+    expect(thumbWrap.style.visibility).toBe('hidden');
+    expect(proxyAnims).toHaveLength(1);
+
+    cancelActiveImageViewerMorph();
+    expect(proxyCanvas?.width).toBe(0);
+    expect(proxyCanvas?.height).toBe(0);
+    expect(document.querySelector('.viewer-morph-proxy')).toBeNull();
+  });
 });

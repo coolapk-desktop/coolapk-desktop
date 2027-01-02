@@ -1,6 +1,6 @@
 <template>
   <ProductCategoryBrowser v-if="isProductCategoryDirectory" :selected-id="productCategoryId" @open="openEntity" />
-  <div v-pull-refresh="{ refresh: refreshMobilePage, disabled: loading || loadingMore }" v-else ref="scrollContainer" class="page-container custom-scrollbar" @scroll.passive="handleScroll">
+  <div v-pull-refresh="{ refresh: refreshMobilePage, disabled: loading || loadingMore }" v-else ref="scrollContainer" data-reading-scroll class="page-container custom-scrollbar" @scroll.passive="handleScroll">
     <div v-if="isRatingSquare" class="rating-square-toolbar">
       <div class="rating-square-heading">
         <span class="rating-square-icon" aria-hidden="true"><i class="fas fa-star"></i></span>

@@ -104,6 +104,7 @@ import {
   getDigitalProductTitle,
   isDigitalProductNew,
 } from '../../utils/digitalProduct';
+import { getCoolapkSmallIconUrl } from '../../utils/image';
 
 const props = withDefaults(
   defineProps<{ product: DiscoveryEntity; layout?: 'vertical' | 'compact' | 'grid' }>(),
@@ -114,7 +115,11 @@ defineEmits<{ (event: 'open', product: DiscoveryEntity): void }>();
 const layout = computed(() => props.layout);
 const productId = computed(() => String(props.product.id ?? props.product.entityId ?? props.product.productId ?? props.product.product_id ?? '').trim());
 const title = computed(() => getDigitalProductTitle(props.product));
-const image = computed(() => getDigitalProductImage(props.product));
+const image = computed(() => {
+  const raw = getDigitalProductImage(props.product);
+  if (!raw) return '';
+  return layout.value !== 'grid' ? getCoolapkSmallIconUrl(raw) : raw;
+});
 const subtitle = computed(() => getDigitalProductSubtitle(props.product));
 const rating = computed(() => getDigitalProductRating(props.product));
 const price = computed(() => getDigitalProductPrice(props.product));

@@ -1,5 +1,5 @@
 <template>
-  <div v-pull-refresh="{ refresh: refreshMobilePage, disabled: mobileRefreshBusy || !authStore.isLoggedIn }" data-resource-scroll-root class="page-container custom-scrollbar" @scroll.passive="handleScroll">
+  <div v-pull-refresh="{ refresh: refreshMobilePage, disabled: mobileRefreshBusy || !authStore.isLoggedIn }" data-resource-scroll-root data-reading-scroll class="page-container custom-scrollbar" @scroll.passive="handleScroll">
     <div class="page-header">
       <div class="header-main">
         <h2 class="page-title"><i class="fas fa-gift icon"></i> 我的好物</h2>

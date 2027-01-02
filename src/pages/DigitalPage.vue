@@ -1,5 +1,6 @@
 <template>
-  <div v-pull-refresh="{ refresh: refreshMobilePage, disabled: configLoading || tabLoading || sideLoading || productLoading || dynamicCategoryLoading || (props.channelOnly && !props.channelActive) }" class="digital-page page-container" :class="{ 'is-mobile-presentation': mobilePresentation }">
+  <div v-pull-refresh="{ refresh: refreshMobilePage, disabled: configLoading || tabLoading || sideLoading || productLoading || dynamicCategoryLoading || (props.channelOnly && !props.channelActive) }" class="digital-page page-container" :class="{ 'is-mobile-presentation': mobilePresentation, 'is-channel-only': channelOnly }">
+    <div v-if="mobilePresentation && !channelOnly && digitalTabs.length" class="section-header-edge-blur digital-header-edge-blur" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
     <FeedTabs v-if="digitalTabs.length && !channelOnly" class="mobile-section-tabs" :active-key="selectedTabKey" :tabs="digitalTabNavItems" :swipe-progress="mobilePresentation ? swipeProgress : undefined" :show-manage="false" @update:active-key="selectDigitalTabByKey">
       <template #trailing>
         <div class="digital-rating-entry">
@@ -1213,12 +1214,31 @@ async function refreshMobilePage() { if (!digitalTabs.value.length) { await load
 .digital-content-empty i { font-size: 25px; }
 .mobile-digital-list { display: flex; flex-direction: column; gap: 8px; padding: 8px 8px 16px; }
 @media (max-width: 720px) {
-  .digital-page.is-mobile-presentation { background: var(--surface-hover); }
-  .is-mobile-presentation :deep(.feed-tabs-wrapper) { background: var(--surface); border-bottom: 0; }
+  .digital-page.is-mobile-presentation { position: relative; background: var(--surface-hover); }
+  .digital-header-edge-blur { height: calc(var(--app-safe-area-top, 0px) + var(--mobile-section-tabs-height, 44px) + 12px); z-index: 10; }
+  .digital-page.is-mobile-presentation:not(.is-channel-only) > :deep(.mobile-section-tabs) {
+    position: absolute;
+    top: var(--app-safe-area-top, 0px);
+    right: 0;
+    left: 0;
+    z-index: 12;
+    background: transparent;
+    border-bottom: 0;
+  }
+  .digital-page.is-mobile-presentation:not(.is-channel-only) .digital-rating-entry { background: transparent; }
   .is-mobile-presentation :deep(.feed-tabs) { gap: 0; padding-inline: 4px; }
   .is-mobile-presentation :deep(.tab-item) { flex: 0 0 auto; padding-inline: 12px; font-size: 16px; }
   .is-mobile-presentation :deep(.tab-item.is-active) { font-weight: 700; }
-  .is-mobile-presentation .digital-server-content { background: var(--surface-hover); border-radius: 14px 14px 0 0; }
+  .is-mobile-presentation .digital-server-content { background: var(--surface-hover); border-radius: 0; }
+  .digital-page.is-mobile-presentation.is-channel-only > .digital-server-content:first-child::before {
+    content: '';
+    display: block;
+    height: calc(var(--app-safe-area-top, 0px) + var(--mobile-section-tabs-height, 44px));
+    pointer-events: none;
+  }
+  .digital-page.is-mobile-presentation.is-channel-only > :first-child:not(.digital-server-content) {
+    margin-top: calc(var(--app-safe-area-top, 0px) + var(--mobile-section-tabs-height, 44px));
+  }
 }
 @media (max-width: 980px) { .digital-body { grid-template-columns: minmax(220px, 250px) minmax(0, 1fr); } .series-products.horizontal { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 720px) { .digital-subtabs { padding-inline: 16px; } .digital-web-route { align-items: flex-start; flex-wrap: wrap; width: calc(100% - 32px); margin: 16px auto; } .digital-web-route button { margin-left: 38px; } .digital-body { display: flex; flex-direction: column; overflow: hidden; } .digital-sidebar { flex: 0 0 auto; max-height: 285px; border-right: 0; border-bottom: 1px solid var(--divider); } .digital-content, .digital-server-content { flex: 1 1 0; height: auto; } .digital-side-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); overflow-y: auto; } .digital-side-item { min-height: 50px; } .digital-side-logo, .digital-side-logo-fallback { flex-basis: 32px; width: 32px; height: 32px; } .digital-result-list, .digital-server-list { padding: 14px 16px 24px; } .series-products.horizontal { grid-template-columns: 1fr; } }

@@ -9,9 +9,9 @@
     </Teleport>
     <div v-if="error" class="pager-warning" role="status"><span>{{ error }}</span><button type="button" @click="loadTabs">重试</button></div>
     <div v-if="!tabs.length" class="pager-state">正在加载栏目…</div>
-    <div v-else ref="viewport" class="pager-viewport" @pointerdown="startDrag" @touchmove="preventSwipeScroll" @click.capture="blockSwipeClick" @wheel="wheel">
+    <div v-else ref="viewport" class="pager-viewport" @pointerdown="startDrag" @click.capture="blockSwipeClick" @wheel="wheel">
       <div ref="track" class="pager-track">
-        <section v-for="(tab, index) in tabs" :key="getHomeTabKey(tab)" class="pager-page" :style="{ left: `${index * 100}%` }" :inert="index !== activeIndex || undefined" :aria-hidden="index !== activeIndex" :data-tab-key="getHomeTabKey(tab)">
+        <section v-for="(tab, index) in tabs" :key="getHomeTabKey(tab)" class="pager-page" :class="{ 'is-nearby': Math.abs(index - activeIndex) <= 1, 'is-preview-visible': index === activeIndex || (moving && index >= previewRange[0] && index <= previewRange[1]) }" :style="{ left: `${index * 100}%` }" :inert="index !== activeIndex || undefined" :aria-hidden="index !== activeIndex" :data-tab-key="getHomeTabKey(tab)">
           <HomeTabPanel v-if="visited.has(getHomeTabKey(tab)) || index === activeIndex || (mobile && Math.abs(index - activeIndex) <= 1)" :ref="el => setPanel(getHomeTabKey(tab), el)" embedded :tab-key="getHomeTabKey(tab)" :tabs="serverTabs" :selected="index === activeIndex" @initial-load-settled="mountDesktopSidebar" :preview="mobile && (Math.abs(index - activeIndex) <= 1 || (moving && index >= previewRange[0] && index <= previewRange[1]))" />
         </section>
       </div>
@@ -128,6 +128,33 @@ let frame = 0, clickUntil = 0;
 let stopObservingResize: (() => void) | undefined;
 type Drag = { target: EventTarget | null; id: number; x: number; y: number; origin: number; time: number; axis: 'pending' | 'horizontal' };
 let drag: Drag | null = null;
+let dragListenersBound = false;
+let touchMoveBlockBound = false;
+function unbindTouchMoveBlock() {
+  if (!touchMoveBlockBound) return;
+  touchMoveBlockBound = false;
+  viewport.value?.removeEventListener('touchmove', preventSwipeScroll);
+}
+function bindTouchMoveBlock() {
+  if (touchMoveBlockBound || !viewport.value) return;
+  touchMoveBlockBound = true;
+  viewport.value.addEventListener('touchmove', preventSwipeScroll, { passive: false });
+}
+function bindDragListeners() {
+  if (dragListenersBound) return;
+  dragListenersBound = true;
+  window.addEventListener('pointermove', moveDrag, { passive: false });
+  window.addEventListener('pointerup', pointerUp);
+  window.addEventListener('pointercancel', cancelDrag);
+}
+function unbindDragListeners() {
+  unbindTouchMoveBlock();
+  if (!dragListenersBound) return;
+  dragListenersBound = false;
+  window.removeEventListener('pointermove', moveDrag);
+  window.removeEventListener('pointerup', pointerUp);
+  window.removeEventListener('pointercancel', cancelDrag);
+}
 function stopAnimation() { cancelAnimationFrame(frame); frame = 0; }
 function settle(target: number) {
   flushMove();
@@ -195,15 +222,17 @@ function startDrag(event: PointerEvent) {
   flushMove();
   stopAnimation();
   drag = { target: event.target, id: event.pointerId, x: event.clientX, y: event.clientY, origin: position, time: performance.now(), axis: 'pending' };
+  bindDragListeners();
 }
 function moveDrag(event: PointerEvent) {
   if (!drag || drag.id !== event.pointerId) return;
   const dx = event.clientX - drag.x, dy = event.clientY - drag.y;
   if (drag.axis === 'pending') {
-    if (Math.abs(dy) > 8 && Math.abs(dy) >= Math.abs(dx)) { drag = null; settle(activeIndex.value); return; }
+    if (Math.abs(dy) > 8 && Math.abs(dy) >= Math.abs(dx)) { drag = null; unbindDragListeners(); settle(activeIndex.value); return; }
     if (Math.abs(dx) <= 8) return;
-    if (nestedScroller(drag.target)) { drag = null; return; }
+    if (nestedScroller(drag.target)) { drag = null; unbindDragListeners(); return; }
     drag.axis = 'horizontal'; viewport.value?.setPointerCapture(event.pointerId);
+    bindTouchMoveBlock();
     moving.value = true;
   }
   pendingPosition = Math.max(0, Math.min(tabs.value.length - 1, drag.origin - dx / width));
@@ -215,6 +244,7 @@ function moveDrag(event: PointerEvent) {
 function endDrag(event: PointerEvent, cancelled = false) {
   if (!drag || drag.id !== event.pointerId) return;
   const gesture = drag; drag = null;
+  unbindDragListeners();
   if (gesture.axis !== 'horizontal') { settle(activeIndex.value); return; }
   if (viewport.value?.hasPointerCapture(event.pointerId)) viewport.value.releasePointerCapture(event.pointerId);
   const dx = event.clientX - gesture.x;
@@ -268,16 +298,14 @@ watch(() => props.mobile, () => {
 });
 function bind() {
   window.addEventListener(HOME_TAB_CYCLE_EVENT, cycleHomeTab);
-  window.addEventListener('pointermove', moveDrag, { passive: false });
-  window.addEventListener('pointerup', pointerUp); window.addEventListener('pointercancel', cancelDrag);
 }
 function unbind() {
   window.removeEventListener(HOME_TAB_CYCLE_EVENT, cycleHomeTab);
-  window.removeEventListener('pointermove', moveDrag); window.removeEventListener('pointerup', pointerUp); window.removeEventListener('pointercancel', cancelDrag);
+  unbindDragListeners();
   resetGesture();
 }
 function resetGesture() {
-  drag = null; stopAnimation(); cancelAnimationFrame(moveFrame); moveFrame = 0; setPosition(activeIndex.value); moving.value = false; clearTimeout(wheelTimer); wheelDelta = 0;
+  drag = null; unbindDragListeners(); stopAnimation(); cancelAnimationFrame(moveFrame); moveFrame = 0; setPosition(activeIndex.value); moving.value = false; clearTimeout(wheelTimer); wheelDelta = 0;
 }
 watch(activeIndex, (index) => { if (!moving.value && !frame) preparePreview(index); });
 watch(tabs, () => { if (tabs.value.length && !tabs.value.some(tab => getHomeTabKey(tab) === activeKey.value)) activeKey.value = getHomeTabKey(tabs.value[0]!); if (!drag && !frame) { preparePreview(activeIndex.value); setPosition(activeIndex.value); } });
@@ -299,8 +327,11 @@ onUnmounted(() => { unbind(); stopObservingResize?.(); });
 .home-toolbar :deep(.feed-tabs-wrapper) { flex: 1; min-width: 0; }
 .desktop-home-pager .home-main-column { border-right: 1px solid var(--border); }
 .pager-viewport { position: relative; flex: 1; min-height: 0; overflow: hidden; touch-action: pan-y; }
-.pager-track { position: relative; height: 100%; width: 100%; will-change: transform; }
-.pager-page { position: absolute; top: 0; width: 100%; height: 100%; overflow: hidden; contain: layout style; }
+.pager-track { position: relative; height: 100%; width: 100%; }
+.mobile-home-pager.is-pager-moving .pager-track { will-change: transform; }
+.pager-page { position: absolute; top: 0; width: 100%; height: 100%; overflow: hidden; contain: layout style paint; }
+/* 仅隐藏非相邻且不在预览范围内的远端首页栏目；保留相邻 1 页布局就绪，消除起滑首帧样式/重排尖峰。 */
+.pager-page:not(.is-nearby):not(.is-preview-visible) { content-visibility: hidden; }
 /* 旧 WebView 不支持 inert，隐藏栏目也不能接收点击。 */
 .pager-page[aria-hidden='true'] { pointer-events: none; }
 .pager-warning { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 8px 12px; font-size: 12px; color: var(--text-secondary); }
@@ -324,7 +355,9 @@ onUnmounted(() => { unbind(); stopObservingResize?.(); });
   .mobile-home-pager.has-joined-toolbar :deep(.has-follow-subchannels .feed-scroll-container) { scroll-padding-top: 0; }
   .mobile-home-pager.has-joined-toolbar :deep(.has-follow-subchannels .feed-scroll-container::before) { display: none; }
 }
-.pager-page[aria-hidden="true"] :deep(*),
-.pager-page[aria-hidden="true"] :deep(*::before),
-.pager-page[aria-hidden="true"] :deep(*::after) { animation-play-state: paused !important; }
+@supports not (content-visibility: hidden) {
+  .pager-page[aria-hidden="true"] :deep(*),
+  .pager-page[aria-hidden="true"] :deep(*::before),
+  .pager-page[aria-hidden="true"] :deep(*::after) { animation-play-state: paused !important; }
+}
 </style>
